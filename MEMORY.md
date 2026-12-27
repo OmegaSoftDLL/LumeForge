@@ -1,0 +1,30 @@
+# MEMORY — LumeForge
+
+> **Last updated:** 2026-12-27
+> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. Next: the owner's answers to Q3–Q8 in `ROADMAP.md`, then phase 1.
+
+## 1. Mandate (owner, 2026-12-27)
+1. Build a **complete SaaS in Lume, every part**, whose purpose is to **improve the Lume language**.
+2. It must exercise Lume at its **maximum capacity** (`docs/05-LUME-COVERAGE.md` is the measure).
+3. **No code is accepted if it is not Lume.**
+4. Everything of Lume on the development machine may be used, including LumeClaw, LumeOS, LumeScada and LumeDesk.
+5. **Plan and documents first**, then code.
+
+## 2. Rules
+1. Talk to the owner in Portuguese (pt-BR). Documents in English, gaps file in pt-BR (ADR-008, provisional).
+2. Lume only; PostgreSQL is the one thing outside (ADR-002).
+3. The installed `lume` is the source of truth, not the model's memory: `lume manual ai for <word>`, `lume explain <name>`, `lume <command> --help` before writing.
+4. `stable` and `tested` only, never `research` (ADR-004).
+5. Never work around a Lume restriction: `docs/04-LUME-GAPS.pt-BR.md` (ADR-005).
+6. State the real level: `shipped`, `model` or `planned`. Done means a test ran and would have failed otherwise.
+7. Sibling projects are read, never changed. The source tree of Lume itself is not read until the owner answers Q5.
+8. No secrets and no mocks. LF line endings.
+9. Git: its own repository, public, `OmegaSoftDLL/LumeForge` (ADR-010). Nothing private goes in: no local paths, no names of people, no text copied from private repositories.
+
+## 3. Facts
+- Lume `1.3.0`, delivery `2026.52 (2187f5d9)`. `lume channel list` shows no other version installed.
+- `lume new saas DIR` writes the starting project of phase 1.
+- Corpus at hand: LumeScada 490 `.src`, LumeClaw 187, LumeOS 124, LumeDesk (not counted yet), and the 51 gap programs of LumeScada.
+
+## 4. How to resume
+Read `ROADMAP.md` (Progress and open questions), then `memory/DECISIONS.md`.

@@ -1,0 +1,8 @@
+build/
+*.exe
+*.elf
+*.lcert
+*.tmp.*
+.lume/
+.claude/
+.env

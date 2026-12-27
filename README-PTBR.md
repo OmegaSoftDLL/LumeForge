@@ -1,0 +1,25 @@
+# LumeForge
+
+Um SaaS multi-inquilino, escrito inteiro em [Lume](https://github.com/OmegaSoftDLL/Lume), cujo produto é **evidência sobre a própria Lume**: ele compila, testa, prova e faz fuzzing de um corpus de programas Lume reais contra cada entrega da linguagem, e diz qual entrega quebrou o quê, qual lacuna fechou, e quão rápida e quão tipada a linguagem está hoje.
+
+> **Regra de ouro:** toda linha do LumeForge é Lume. A única coisa fora da Lume é o PostgreSQL. Uma restrição da Lume nunca é contornada: vai para [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) com um programa pequeno que a mostra, e o trabalho segue em outro módulo.
+
+**Situação: planejamento.** Ainda não existe programa; este repositório traz o plano e os documentos (em inglês, como nos outros projetos da família).
+
+## Por que este SaaS
+
+| O que falta à Lume | O que o LumeForge entrega |
+|---|---|
+| Só quem usa acha os defeitos; a entrega chega sem resultado de regressão | Cada entrega roda contra o corpus inteiro (LumeScada, LumeClaw, LumeOS, LumeDesk e o programa de cada lacuna) e é comparada com a anterior |
+| As lacunas são acompanhadas à mão num arquivo Markdown | Uma lacuna é um programa mais um "pronto quando"; o LumeForge roda de novo a cada entrega e fecha ou reabre sozinho |
+| Não há contagem publicada de `any`, nem de velocidade, nem fuzzing contínuo | Números por entrega: `any` em assinatura pública, tempo de compilação, tamanho do binário, falhas de fuzzing, vetores de criptografia |
+
+E por ser um SaaS de verdade (inquilinos, login, cobrança, API, filas, aplicação no navegador, linha de comando, desktop, contêineres), construí-lo exercita as partes da Lume que os outros projetos não usam: veja [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md).
+
+## Por onde começar
+
+1. [`ROADMAP.md`](ROADMAP.md): as fases, o "pronto quando" de cada uma e as perguntas em aberto.
+2. [`ARCHITECTURE.md`](ARCHITECTURE.md): os programas e as três fronteiras que não podem cair.
+3. [`docs/00-RESEARCH.md`](docs/00-RESEARCH.md): a pesquisa e por que esta ideia foi a escolhida.
+
+Licença: AGPL-3.0.

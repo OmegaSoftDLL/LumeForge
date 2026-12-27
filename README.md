@@ -1,0 +1,34 @@
+# LumeForge
+
+A multi-tenant SaaS, written entirely in [Lume](https://github.com/OmegaSoftDLL/Lume), whose product is **evidence about Lume itself**: it compiles, tests, proves and fuzzes a corpus of real Lume programs against every delivery of the language, and tells which delivery broke what, which gap is closed, and how fast and how typed the language is today.
+
+> **Golden rule:** every line of LumeForge is Lume. The only thing outside Lume is PostgreSQL. A restriction of Lume is never worked around: it is written in [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) with a small program that shows it, and the work goes on elsewhere.
+
+**Status: planning.** No program exists yet; this repository holds the plan and the documents. Em português: [`README-PTBR.md`](README-PTBR.md).
+
+## Why this SaaS
+
+The LumeScada team wrote down what keeps Lume immature (its gaps file, items D1 to D5). Three of the five are not language features, they are missing *services*:
+
+| What Lume lacks | What LumeForge sells |
+|---|---|
+| D4: "only we find the defects"; a delivery arrives without a regression result | Every delivery is run against the whole corpus (LumeScada, LumeClaw, LumeOS, LumeDesk, the repro program of every gap) and compared with the one before |
+| D3/D4: gaps are tracked by hand in a Markdown file | A gap is a program plus a "done when" check; LumeForge re-runs it on every delivery and closes or reopens it by itself |
+| D1/D5: no published count of `any`, no published speed, no continuous fuzzing | Numbers per delivery: `any` in public signatures, compile time, binary size, fuzz crashes, crypto test vectors |
+
+And because it is a real SaaS (tenants, login, billing, API, jobs, browser app, CLI, desktop, containers), building it exercises the parts of Lume the other projects do not: see [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md).
+
+## Documents
+
+| File | What it is |
+|---|---|
+| [`ROADMAP.md`](ROADMAP.md) | The phases, each with its "done when", and the open questions for the owner |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | The programs, how they talk, how tenants and untrusted code are kept apart |
+| [`docs/00-RESEARCH.md`](docs/00-RESEARCH.md) | What was looked at (web, GitHub, the installed Lume) and what was chosen |
+| [`docs/01-PRODUCT.md`](docs/01-PRODUCT.md) | Who uses it, the features, the plans |
+| [`docs/02-MODULES.md`](docs/02-MODULES.md) | Each module, its border, the Lume modules it uses |
+| [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | The tables |
+| [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) | Restrictions of Lume found here, for the Lume developers |
+| [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md) | Which part of Lume each module exercises: the measure of "maximum capacity" |
+| [`docs/06-SECURITY.md`](docs/06-SECURITY.md) | Threats and the rules that answer them |
+| [`MEMORY.md`](MEMORY.md), [`memory/`](memory/) | Rules, decisions (ADRs) and state for whoever resumes the work |
