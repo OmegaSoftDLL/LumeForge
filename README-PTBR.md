@@ -14,6 +14,8 @@ Um SaaS multi-inquilino, escrito inteiro em [Lume](https://github.com/OmegaSoftD
 | As lacunas são acompanhadas à mão num arquivo Markdown | Uma lacuna é um programa mais um "pronto quando"; o LumeForge roda de novo a cada entrega e fecha ou reabre sozinho |
 | Não há contagem publicada de `any`, nem de velocidade, nem fuzzing contínuo | Números por entrega: `any` em assinatura pública, tempo de compilação, tamanho do binário, falhas de fuzzing, vetores de criptografia |
 
+Ele vai além do que serviços assim fazem por outras linguagens: um programa que falha é encolhido a poucas linhas e ligado ao commit que o quebrou; programas corretos recebem erros de propósito, para contar o que o compilador aceita calado; o manual é executado como uma lista de afirmações; e todo veredito é assinado e pode ser conferido offline, sem confiar no serviço. As dezoito funções estão em [`docs/01-PRODUCT.md`](docs/01-PRODUCT.md).
+
 E por ser um SaaS de verdade (inquilinos, login, cobrança, API, filas, aplicação no navegador, linha de comando, desktop, contêineres), construí-lo exercita as partes da Lume que os outros projetos não usam: veja [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md).
 
 ## Por onde começar

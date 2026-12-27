@@ -16,6 +16,8 @@ The LumeScada team wrote down what keeps Lume immature (its gaps file, items D1 
 | D3/D4: gaps are tracked by hand in a Markdown file | A gap is a program plus a "done when" check; LumeForge re-runs it on every delivery and closes or reopens it by itself |
 | D1/D5: no published count of `any`, no published speed, no continuous fuzzing | Numbers per delivery: `any` in public signatures, compile time, binary size, fuzz crashes, crypto test vectors |
 
+It goes past what such services do for other languages: a failing program is shrunk to a few lines and tied to the commit that broke it; correct programs get errors put in to count what the compiler accepts in silence; the manual is run as a list of claims; and every verdict is signed and can be checked offline, without trusting the service. [`docs/01-PRODUCT.md`](docs/01-PRODUCT.md) has the eighteen features.
+
 And because it is a real SaaS (tenants, login, billing, API, jobs, browser app, CLI, desktop, containers), building it exercises the parts of Lume the other projects do not: see [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md).
 
 ## Documents

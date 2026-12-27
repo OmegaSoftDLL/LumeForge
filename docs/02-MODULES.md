@@ -8,7 +8,7 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `forgedb` | The data: table files, the tenant handle, indexes in memory, backup and restore. The only module that opens a table | — | `persist`, `table`, `query`, `hash` | 1 |
 | `schema` | The numbered changes of the layout, with their way back | `forgedb` | — | 1 |
 | `store` | Every read and write the product does, by name (`member_by_email`, `run_add`). Tenant rows only through a tenant handle | `core`, `forgedb`, `schema` | — | 1 |
-| `auth` | Sign-up, sign-in, sessions, roles, API tokens | `core`, `store` | `session`, `password`, `jwt`, `totp`; later `webauthn`, `oidc`, `saml` | 1, 8 |
+| `auth` | Sign-up, sign-in, sessions, roles, API tokens | `core`, `store` | `session`, `password`, `jwt`, `totp`; later `webauthn`, `oidc`, `saml` | 1, 11 |
 | `api` | Routes, JSON in and out, WebSocket, the OpenAPI file | `core`, `store`, `auth`, `queue` | `httpd`, `json`, `config`, `observe`, `otlp`, `redact` | 1 |
 | `pages` | Pages made by the server (sign-in, reports that must open without scripts) | `core` | `html` | 1 |
 | `queue` | What a job is; putting, taking, giving back when its time passes | `core`, `store` | `cron` | 2 |
@@ -17,19 +17,28 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `runner` | Asking `api` for a job, running a Lume tool confined, sending the answer | `core`, the API only | `confine`, `supervise`, `process`, `par`, `json`, `sh`, `http` | 2 |
 | `compare` | Two runs into verdicts; the report | `core`, `store` | `table`, `query`, `csv` | 3 |
 | `gaps` | Gaps, their cases, state per delivery, the pt-BR export | `core`, `store`, `compare` | — | 4 |
-| `web` | The browser application | the API only, through the typed client | `web` (target `wasm32-web-dom`, `lume serve`) | 5 |
-| `play` | The playground: a snippet as a short-lived case | `queue`, `runner` | `httpd` (WebSocket) | 5 |
-| `metrics` | Compile time, size, `any` count, API diff | `core`, `store`, `runner` | `table`; commands `exports`, `doc --json`, `diff-semver` | 6 |
-| `fuzzing` | Campaigns, crash dedup, re-check | `core`, `queue`, `runner` | command `fuzz` | 7 |
-| `vectors` | Wycheproof / ACVP files turned into cases | `corpus` | `json`, `hash`, `lcrypto_tls`, `encoding` | 7 |
-| `billing` | Plans, the Stripe webhook, invoices | `core`, `store` | `webhook`, `decimal`, `http` | 8 |
-| `notify` | Mail and webhooks out | `core`, `store`, `queue` | `smtp`, `http`, `webhook` | 8 |
-| `secrets` | Where keys come from | — | `config`, `vault`, `kms`, `keychain` | 8 |
-| `cli` | The `lumeforge` command | the API only | `lume new client` (`apiclient`), `keychain`, `sh` | 9 |
-| `mcp` | MCP tools over the API | the API only | command `lume mcp` | 9 |
-| `desk` | Desktop client | the API only | `uikit`, `winsys`, `cocoa` | 9 |
-| `plugins` | Custom checks of a tenant, as WebAssembly with limits | `runner` | `wasmrun` | 10 |
-| `pkgs` | A package registry for Lume | `store`, `blob` | commands `pkg`, `registry` | 10 |
+| `reduce` | Shrinking a failing program while it still fails the same way | `core`, `queue` | `regex`; commands `fmt`, `check --json` | 5 |
+| `bisect` | Finding the delivery, then the commit, where a verdict changed | `core`, `queue`, `store` | `sh`; command `channel` | 5 |
+| `evidence` | The chain of hashes over verdicts, the signed head, the offline check | `core`, `store` | `hash`, the ML-DSA signatures of the library | 6 |
+| `mutate` | Making mutants of correct programs; the soundness score | `core`, `queue`, `corpus` | `regex`; commands `expand`, `query` | 7 |
+| `claims` | Turning the manual, the maturity labels and `what-may-break` into cases | `corpus` | `json`; commands `manual --json`, `help --json`, `explain` | 7 |
+| `answers` | From an error message to its gap | `core`, `store`, `gaps` | `regex`, `table` | 8 |
+| `targets` | One program on several targets, answers compared | `core`, `queue`, `runner` | `wasmrun`; `build --target` | 9 |
+| `aiscore` | The tasks, the calls to a model, the score | `core`, `queue`, `store`, `secrets` | `http`, `sse`, `json` | 13 |
+| `shadow` | A second instance on the new delivery; answers compared with production | `api`, `compare` | `http` | 14 |
+| `web` | The browser application | the API only, through the typed client | `web` (target `wasm32-web-dom`, `lume serve`) | 8 |
+| `play` | The playground: a snippet as a short-lived case | `queue`, `runner` | `httpd` (WebSocket) | 8 |
+| `metrics` | Compile time, size, `any` count, API diff | `core`, `store`, `runner` | `table`; commands `exports`, `doc --json`, `diff-semver` | 9 |
+| `fuzzing` | Campaigns, crash dedup, re-check | `core`, `queue`, `runner` | command `fuzz` | 10 |
+| `vectors` | Wycheproof / ACVP files turned into cases | `corpus` | `json`, `hash`, `lcrypto_tls`, `encoding` | 10 |
+| `billing` | Plans, the Stripe webhook, invoices | `core`, `store` | `webhook`, `decimal`, `http` | 11 |
+| `notify` | Mail and webhooks out | `core`, `store`, `queue` | `smtp`, `http`, `webhook` | 11 |
+| `secrets` | Where keys come from | — | `config`, `vault`, `kms`, `keychain` | 11 |
+| `cli` | The `lumeforge` command | the API only | `lume new client` (`apiclient`), `keychain`, `sh` | 12 |
+| `mcp` | MCP tools over the API | the API only | command `lume mcp` | 12 |
+| `desk` | Desktop client | the API only | `uikit`, `winsys`, `cocoa` | 12 |
+| `plugins` | Custom checks of a tenant, as WebAssembly with limits | `runner` | `wasmrun` | 16 |
+| `pkgs` | A package registry for Lume | `store`, `blob` | commands `pkg`, `registry` | 16 |
 
 ## Rules
 

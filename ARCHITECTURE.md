@@ -57,6 +57,10 @@ Its limits are known and accepted for now (ADR-011): the tables of one `api` are
 4. A case that fails is run twice more: results that differ make it `flaky`.
 5. When every job of the run is done, `core` computes the verdicts against the run of the delivery before, the gap states follow, and the report is written. Tenants get mail and a webhook.
 
+## What grows on this base
+
+Every feature after phase 4 is a new kind of job on the same runner, and a new reader of the same results: shrinking and bisection (`reduce`, `bisect`), mutants (`mutate`), claims of the documents (`claims`), several targets (`targets`), tasks for a model (`aiscore`). `evidence` chains and signs what `compare` writes. `shadow` is a second `api` built with the next delivery. None of them needs a new program or a new border.
+
 ## Deployment
 
 One container image per program, made by `lume package docker` (no Docker needed to build), and a volume for the data. `/health`, `/ready`, metrics for Prometheus, traces by OTLP. Where it runs is open (Q3).

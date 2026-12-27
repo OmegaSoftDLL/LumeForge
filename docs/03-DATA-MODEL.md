@@ -23,7 +23,8 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `runner_node` | A runner: system, architecture, the deliveries it has installed, last seen, the hash of its key |
 | `job` | The queue: what to run, for which tenant and run, state, who took it, until when |
 | `session` | Signed-in sessions |
-| `public_case` | Cases any tenant may read: the repro programs of the public gaps, the conformance vectors |
+| `public_case` | Cases any tenant may read: the repro programs of the public gaps, the conformance vectors, the claims of the documents |
+| `error_signature` | The shape of an error message and the gap it belongs to |
 
 ## Per tenant
 
@@ -40,6 +41,13 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `gap` | Number, title, text for the Lume developers (pt-BR), "done when", public or not |
 | `gap_state` | Gap, delivery, `open` / `closed` / `reopened`, the comparison that says so |
 | `metric` | Delivery, project or case, name (`compile_ms`, `binary_bytes`, `any_public`, ...), value |
+| `cause` | A regressed case: the smallest program that still fails, the delivery and the commit where it began |
+| `evidence_block` | A link of the chain: the hash of the one before, the verdicts it covers, and for the head its signature |
+| `mutant`, `soundness` | The program, the error put in, what the compiler said; the count per delivery and kind of error |
+| `claim` | A sentence of a document of Lume, the case that tests it, true or false per delivery |
+| `target_answer` | Case, target, the answer; the pairs that differ |
+| `ai_task`, `ai_attempt` | The task and its tests; model, delivery, the program it wrote, compiled or not, passed or not |
+| `shadow_diff` | A request answered differently by the shadow instance |
 | `fuzz_campaign`, `fuzz_crash` | Target function, seed, runs; signature, smallest input, first and last delivery where it reproduced |
 | `subscription`, `invoice` | Plan, Stripe ids, period; amounts as `decimal` |
 | `audit_event` | Who did what, when, from where. Only ever added to |

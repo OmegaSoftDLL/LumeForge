@@ -13,7 +13,9 @@ LumeForge compiles and runs programs written by strangers. That is the main thre
 | Forged webhook (Stripe, GitHub) | Signature checked by `std/webhook` before the body is read as JSON |
 | Text typed by a person shown as page code | `std/html` and `std/web` treat it as text; a content security policy from `html_csp` |
 | A secret in a log | `std/redact` on every log line; compiler output of a case is stored as the tenant's data, not logged |
-| A verdict changed to hide a regression | No route writes verdicts; the rule is proven; Enterprise reports are signed |
+| A verdict changed to hide a regression, also by who runs the service | No route writes verdicts; the rule is proven; every verdict is in a chain of hashes with a signed head, checked offline by `lumeforge verify` |
+| A mutant or a program a model wrote does harm | They are cases like any other: only `runner` runs them, confined |
+| The key of the model leaks | It is a secret of `api`; the runner never sees it; calls to the model leave from `api` |
 | A delivery of Lume that is not the real one | A runner checks `MANIFEST.sha256` of the delivery before using it |
 | Too many runs from one tenant | Limits per plan, counted with the tenant locked; a queue per tenant so that one cannot starve the others |
 

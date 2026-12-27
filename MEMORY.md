@@ -1,14 +1,15 @@
 # MEMORY — LumeForge
 
 > **Last updated:** 2026-12-27
-> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. Next: the owner's answers to Q3, Q4, Q6, Q7 in `ROADMAP.md`, then phase 1.
+> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. The owner said: do not start yet. Next: his word to start, and the open questions of `ROADMAP.md`.
 
 ## 1. Mandate (owner, 2026-12-27)
 1. Build a **complete SaaS in Lume, every part**, whose purpose is to **improve the Lume language**.
 2. It must exercise Lume at its **maximum capacity** (`docs/05-LUME-COVERAGE.md` is the measure).
 3. **No code is accepted if it is not Lume.**
 4. Everything of Lume on the development machine may be used, including LumeClaw, LumeOS, LumeScada and LumeDesk.
-5. **Plan and documents first**, then code.
+5. **Plan and documents first**, then code. Do not start coding before the owner says so.
+6. **Nothing is left out** (2026-12-27): all eighteen features of `docs/01-PRODUCT.md` are in the plan (ADR-012).
 
 ## 2. Rules
 1. Talk to the owner in Portuguese (pt-BR). Documents in English, gaps file in pt-BR (ADR-008, provisional).

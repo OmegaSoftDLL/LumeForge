@@ -40,6 +40,10 @@ Together they are about 800 real Lume files that no automatic service compiles w
 
 The searches found no open-source project that joins registry, playground, docs and benchmarks in one service, and nothing on a packages site written in a young language by its own team. Those two points are not confirmed either way.
 
+## 3.1 What Lume already keeps about itself
+
+The public repository of Lume has a request ledger (`docs/47-request-ledger.md`) and a page of every false statement its tools accepted (`docs/62-trust-and-false-statements.md`). That page lists rows with **no test** and calls them a debt, tests that no battery runs, and judges that run by hand on no machine. LumeForge is where those run on every delivery: F10 and F13 come from this page, and F15 ties gaps to ledger rows. The ledger itself was not read yet.
+
 ## 4. Options weighed
 
 | Option | For Lume | Verdict |

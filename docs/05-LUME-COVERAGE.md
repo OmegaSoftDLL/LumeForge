@@ -39,7 +39,9 @@ A part of Lume enters this table only when the product needs it. Using a feature
 | `wasmrun` | `plugins` |
 | `uikit`, `winsys`, `cocoa` | `desk` |
 | `json`, `yaml`, `csv`, `xml`, `table`, `query` | `api`, `corpus`, `compare` |
-| Post-quantum signatures (ML-DSA) | Signed reports (Enterprise plan) |
+| Post-quantum signatures (ML-DSA), chains of hashes | `evidence`: every report |
+| `wasmrun`, the `lumb` machine, `build --target` | `targets` |
+| `http` read as it comes, `sse` | `aiscore` |
 
 ## Tools
 
@@ -49,6 +51,8 @@ A part of Lume enters this table only when the product needs it. Using a feature
 | `fmt`, `lsp`, `debug`, `query` | Daily work on LumeForge |
 | `new saas`, `new client` | The start of `api`; the client of `web`, `cli`, `desk`, `mcp` |
 | `exports`, `doc --json`, `diff-semver` | `metrics` |
+| `manual --json`, `help --json`, `explain`, `expand`, `query` | `claims`, `mutate` |
+| `build --cert`, `verify-binary`, `certify` | The verdict engine and `evidence`, checked by `lumeforge verify` |
 | `channel`, `.lume-version` | `runner` |
 | `package docker`, `build --target` (Linux x86-64 and ARM64, Windows, wasm) | Deployment |
 | `mcp` | `mcp` |

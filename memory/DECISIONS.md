@@ -46,3 +46,8 @@ One entry per decision. A decision is changed by a new entry that names the one 
 **Why:** Lume has its own storage now, and LumeOS is building a database in Lume; a SaaS that leans on PostgreSQL would leave that part of the language untested. LumeScada already exercises the PostgreSQL client.
 **Cost, accepted:** one `api` machine (the files are local); no SQL; the queue, the sessions and the tenant check, which the library gives only over PostgreSQL, are written here; `runner` reaches the data through `api` only. `std/persist` is `tested` and unmeasured: phase 1 measures it before anything is built on it.
 **Later:** when the database of LumeOS can be used by a program, `metrics` moves to it first.
+## ADR-012 — Ten features beyond a regression lab; nothing is left out (2026-12-27)
+**Decision (the owner's):** F9 to F18 of `docs/01-PRODUCT.md` are all in the plan: the cause of a break (shrinking, bisection), the soundness score by mutants, evidence that checks itself, the AI-writable score, true documents, one answer on every target, gaps by impact, answers to an error, tenant zero with a shadow, and forgedb as a package.
+**Why:** a regression lab alone is what Rust already has. These use what only Lume has (proofs, certificates, post-quantum signatures, the claim of being AI-first, its many targets) and answer the debts Lume lists about itself.
+**How:** each is a new kind of job on the same runner or a new reader of the same results. No new program, no new border.
+**Not known yet:** whether a runner can build Lume from a commit (Q9); the cost of the model (Q10); how well a program can be changed without a parser of Lume as a library (`mutate` and `reduce` start on lines and tokens).
