@@ -13,6 +13,7 @@ use std/session
 use std/json
 use std/password
 use std/text
+use std/hash
 use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
@@ -55,3 +56,13 @@ fn auth_login(db, slug: str, email: str, pw: str) =
         {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
     else
         auth_no(if t.err != "" then t.err else m.err)
+
+## a runner shows its key (Authorization: Bearer KEY); it is known by the SHA-256 of the key, which is all that is kept
+fn auth_runner(db, q) =
+    let a = httpd_header(q, "authorization") in
+    if count(a) > 7 and slice(a, 0, 7) == "Bearer " then
+        st_runner(db, sha256(slice(a, 7, count(a))))
+    else
+        {ok: false, name: "", system: ""}
+## the handle of the tenant of a job, for the runner that holds the job (queue: q_take, q_job): a runner reaches a tenant only so
+fn auth_job_handle(db, job) = fdb_tenant(db, if job.ok then job.tenant else 0)

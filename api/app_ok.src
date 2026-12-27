@@ -10,6 +10,7 @@ use ../schema/schema
 use ../store/store
 use ../corpus/tar
 use std/deflate
+use std/hash
 use app
 
 fn ok_is(got, want) =
@@ -146,6 +147,46 @@ fn ok_archive(p) =
     let run = ok_run(p, ca, "2", "2026.52") in
     ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
 
+## a runner (played here by the test) takes the three jobs, reads a file and gives its answers; then the two runs are compared
+fn ok_rgo(p, method, path, key, kv) =
+    ht_go(method, "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), ok_form(kv),
+          http_policy(10000, 0, "any"), 5)
+fn ok_done(p, job, claim, good, output, ms) = ok_rgo(p, "POST", "/runner/jobs/" + job + "/done", "test-runner-key", [ok_kv("claim", claim), ok_kv("ok", good), ok_kv("output", output), ok_kv("ms", ms)])
+fn ok_job(t) = str_between(t.body, "\"job\":", ",")
+fn ok_claim(t) = str_between(t.body, "\"claim\":\"", "\"")
+fn ok_runner(p) =
+    let nokey = ok_rgo(p, "POST", "/runner/take", "", Nil) in
+    let badkey = ok_rgo(p, "POST", "/runner/take", "another-key", Nil) in
+    let t1 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    let hash = str_between(t1.body, "\"hash\":\"", "\"") in
+    let file = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + hash + "?claim=" + ok_esc(ok_claim(t1), 0, strb_new()), "test-runner-key", Nil) in
+    let nofile = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + sha256("print 43") + "?claim=" + ok_esc(ok_claim(t1), 0, strb_new()), "test-runner-key", Nil) in
+    let thief = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + hash + "?claim=someone", "test-runner-key", Nil) in
+    let steal = ok_done(p, ok_job(t1), "someone", "1", "", "1") in
+    let d1 = ok_done(p, ok_job(t1), ok_claim(t1), "1", "42", "12") in
+    let again = ok_done(p, ok_job(t1), ok_claim(t1), "1", "42", "12") in
+    let t2 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    let d2 = ok_done(p, ok_job(t2), ok_claim(t2), "0", "it broke", "not a number") in
+    let t3 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    let d3 = ok_done(p, ok_job(t3), ok_claim(t3), "1", "2 passed", "30") in
+    let t4 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_has(t1.body, "\"command\":\"run\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
+fn ok_compare(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let viewer = ok_go(p, "POST", "/api/comparisons", cd, [ok_kv("before", "1"), ok_kv("after", "2")]) in
+    let same = ok_go(p, "POST", "/api/comparisons", ca, [ok_kv("before", "1"), ok_kv("after", "1")]) in
+    let norun = ok_go(p, "POST", "/api/comparisons", ca, [ok_kv("before", "1"), ok_kv("after", "9")]) in
+    let c = ok_go(p, "POST", "/api/comparisons", ca, [ok_kv("before", "1"), ok_kv("after", "2")]) in
+    let rep = ok_go(p, "GET", "/api/comparisons/1", cd, Nil) in
+    let theirs = ok_go(p, "GET", "/api/comparisons/1", cb, Nil) in
+    let res = ok_go(p, "GET", "/api/runs/2/results", cd, Nil) in
+    let resb = ok_go(p, "GET", "/api/runs/2/results", cb, Nil) in
+    ok_is(str(viewer.status) + " " + str(same.status) + " " + str(norun.status) + " " + str(c.status) + " " + str(theirs.status) + " " + str(resb.status), "403 422 404 201 404 404") and
+    ok_has(rep.body, "\"regressed\":1,\"fixed\":0,\"same_pass\":0,\"same_fail\":0,\"flaky\":0,\"broken_before\":1,\"not_judged\":0") and
+    ok_has(rep.body, "{\"case\":1,\"verdict\":\"regressed\"},{\"case\":2,\"verdict\":\"broken-before\"}") and ok_has(res.body, "\"case\":1,\"attempt\":1,\"outcome\":\"fail\",\"ms\":0")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -158,6 +199,7 @@ fn test_two_teams_over_http() =
     let f = dir + ".port" in
     let y = fs_remove(f) in
     let up = schema_up(fdb_open(dir)) in
+    let rn = st_runner_add(fdb_open(dir), sha256("test-runner-key"), "r1", "linux") in
     let s = {session_new("lumeforge", session_keys(session_key())) with plain: true} in
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
@@ -165,6 +207,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

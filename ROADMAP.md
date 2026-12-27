@@ -9,7 +9,8 @@ Each phase ends when its "done when" is true: a test ran and would have failed o
 | 0. Research, plan, documents | **done** 2026-12-27 |
 | 1. The shell and the data | **done** 2026-12-27: `lume verify` passes on the nine files, on Windows and Linux; 13 tests, 6 proofs. Not in it yet: API tokens, a second factor, removing a member (phase 11 and 12) |
 | 2. Corpus and runner | **in part** 2026-12-27: a case (one file by a form, or a whole project as a tar archive, plain or in gzip, read by a tar reader written here in Lume) kept by the hash of its files, a run, and the queue of jobs, with their routes; `lume verify` passes on the twelve files. Archives of the tar of Windows, of Linux and of `git archive` give the same tree. Blocked: the confined runner ([issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1)), so no job is executed yet. |
-| 3 to 16 | planned |
+| 3. Comparison | **in part** 2026-12-27: the verdict rule proven in `core` (two contracts, five laws), results by attempt, the comparison of two runs and its report, and the side of the server a runner speaks to (take a job, read its files, give the answer); held by a test where the test plays the runner. Not done: the "done when" of the phase (the three regressions of LumeScada found by nobody telling) needs real runs, so it waits for the runner ([issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1)) |
+| 4 to 16 | planned |
 
 ## Phases
 

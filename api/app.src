@@ -10,6 +10,7 @@ use ../store/store
 use ../auth/auth
 use ../corpus/corpus
 use ../queue/queue
+use ../compare/compare
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -139,6 +140,65 @@ fn fa_run_add(q, w) =
         else fa_down(r.err)
 fn fa_run_json(r) = jv_obj([jv_field("number", jv_int(r.number)), jv_field("project", jv_int(r.project)), jv_field("delivery", jv_str(r.delivery))])
 
+## --- the runner side: a runner, known by its key, takes a job, reads its files and gives the answer of the tool. It reaches a tenant
+## only through the job it holds, and never the data ----------------------------------------------------------------------------------------
+fn fa_runner(q, f) = let r = auth_runner(q.env, q) in if r.ok then f(r) else fa_err(401, "the key of a runner, please")
+fn fa_file_json(f) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
+fn fa_job_json(q, j) =
+    let h = auth_job_handle(q.env, j) in
+    let c = st_case(h, j.item) in
+    jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("command", jv_str(c.command)), jv_field("delivery", jv_str(st_run(h, j.run).delivery)),
+            jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
+## a job is the runner's for ten minutes; past them another runner may take it
+fn fa_take(q, r) =
+    let j = q_take(q.env, r.name, os_unix_time(), 600) in
+    if j.ok then
+        httpd_json(200, json_write(fa_job_json(q, j)))
+    else if j.err == "" then
+        httpd_text(204, "")
+    else
+        fa_down(j.err)
+fn fa_job_file(q, r) =
+    let j = q_job(q.env, httpd_int(q, "id"), httpd_query(q, "claim")) in
+    let h = auth_job_handle(q.env, j) in
+    let b = (if j.ok then corpus_file_of(h, st_case(h, j.item).tree, httpd_param(q, "hash")) else {ok: false, data: ""}) in
+    if not j.ok then fa_err(409, "the job is not yours") else if not b.ok then fa_err(404, "no such file of this job") else httpd_answer(200, "application/octet-stream", b.data)
+## the answer of the tool: ok (1 when its status was 0), output (what it wrote), ms. Whether the case passed is decided here, by
+## core_case_met, from what the case expects
+fn fa_job_done(q, r) =
+    let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
+    let h = auth_job_handle(q.env, j) in
+    let c = st_case(h, j.item) in
+    let out = httpd_form(q, "output") in
+    let tool_ok = httpd_form(q, "ok") == "1" in
+    let matches = (c.code == "" or str_find(out, c.code, 0) >= 0) and (c.text == "" or str_find(out, c.text, 0) >= 0) in
+    let outcome = (if core_case_met(c.expect == "fail", tool_ok, matches) then "pass" else "fail") in
+    if not j.ok then fa_err(409, "the job is not yours")
+    else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and q_done(q.env, j.number, j.claim) then
+        httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
+    else fa_down("the result of job " + str(j.number) + " was not written")
+
+## --- results and comparisons, for the team ----------------------------------------------------------------------------------------------
+fn fa_result_json(r) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
+fn fa_results(q, w) =
+    let h = auth_handle(q.env, w) in
+    if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run") else httpd_json(200, json_write(jv_arr(fa_map(st_results(h, httpd_int(q, "id")), fa_result_json))))
+fn fa_compare(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
+        if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
+        else if r.err == "run" then fa_err(404, "no such run")
+        else if r.err == "project" then fa_err(422, "the two runs are of two projects")
+        else if r.err == "same" then fa_err(422, "a run is not compared with itself")
+        else fa_down(r.err)
+fn fa_verdict_json(v) = jv_obj([jv_field("case", jv_int(v.item)), jv_field("verdict", jv_str(v.verdict))])
+fn fa_report(q, w) =
+    let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
+    if not r.ok then fa_err(404, "no such comparison")
+    else httpd_json(200, json_write(jv_obj([jv_field("number", jv_int(r.c.number)), jv_field("before", jv_int(r.c.before)), jv_field("after", jv_int(r.c.after)), jv_field("regressed", jv_int(r.c.regressed)),
+                                           jv_field("fixed", jv_int(r.c.fixed)), jv_field("same_pass", jv_int(r.c.same_pass)), jv_field("same_fail", jv_int(r.c.same_fail)), jv_field("flaky", jv_int(r.c.flaky)),
+                                           jv_field("broken_before", jv_int(r.c.broken_before)), jv_field("not_judged", jv_int(r.c.not_judged)), jv_field("verdicts", jv_arr(fa_map(r.verdicts, fa_verdict_json)))])))
+
 fn forge_app(s) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
@@ -156,6 +216,12 @@ fn forge_app(s) = httpd_app([
     httpd_upload("PUT", "/api/projects/<id:int>/archive", 8388608, fn(q) => fa_api(s, q, fn(w) => fa_archive(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/runs", fn(q) => fa_api(s, q, fn(w) => fa_run_add(q, w))),
     httpd_route("GET", "/api/runs", fn(q) => fa_api(s, q, fn(w) => httpd_json(200, json_write(jv_arr(fa_map(st_runs(auth_handle(q.env, w)), fa_run_json)))))),
+    httpd_route("GET", "/api/runs/<id:int>/results", fn(q) => fa_api(s, q, fn(w) => fa_results(q, w))),
+    httpd_route("POST", "/api/comparisons", fn(q) => fa_api(s, q, fn(w) => fa_compare(q, w))),
+    httpd_route("GET", "/api/comparisons/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_report(q, w))),
+    httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
+    httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
+    httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
     httpd_health("/health"),
     httpd_ready("/ready", fn(q) => schema_check(q.env))
   ], [session_same_site(Nil)])

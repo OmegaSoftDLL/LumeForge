@@ -1,6 +1,7 @@
 ## main.src -- the server of LumeForge. The data are files in a folder (forgedb): there is no database server.
 ##   lumeforge --migrate        applies the changes of the layout that are missing (schema)
 ##   lumeforge --backup DIR     copies every table into DIR, which must not exist
+##   lumeforge --runner-add NAME SYSTEM     a runner more: its key is written once, here, and only its hash is kept
 ##   lumeforge                  the server; it does not start on data of another layout
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
 ## FORGE_PORT (8080), FORGE_WORKERS (0: one for each processor), FORGE_PLAIN (true only for http on a test machine),
@@ -8,6 +9,7 @@
 use std/httpd
 use std/session
 use std/config
+use std/hash
 use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
@@ -28,6 +30,14 @@ fn fm_backup(st, to: str) =
         "the backup failed (the folder must not exist yet)"
     else
         "tables copied: " + str(n)
+fn fm_runner(st, name: str, system: str) =
+    let key = session_key() in
+    if name == "" or system == "" then
+        "a name and a system, please: lumeforge --runner-add NAME SYSTEM"
+    else if st_runner_add(fdb_open(st.data), sha256(key), name, system) then
+        "the key of the runner " + name + " (it is not shown again): " + key
+    else
+        "the runner was not written"
 fn fm_run(st) =
     let db = fdb_open(st.data) in
     let why = schema_check(db) in
@@ -42,4 +52,4 @@ fn fm_run(st) =
 
 let st = config_load([config_env("FORGE_")], fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
-print if what == "--migrate" then fm_migrate(st) else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st)
+print if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st)

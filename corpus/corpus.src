@@ -63,6 +63,17 @@ fn corpus_add_archive(h, plan: str, project: int, data: str, command: str, expec
     let a = tar_unpack(data, 2000, 1048576) in
     if not a.ok then corpus_no("archive: " + a.err) else corpus_add_case(h, plan, project, a.files, command, expect, code, text)
 
+fn corpus_has(fs, hash: str) -> bool = match fs
+    Nil        => false
+    Cons(f, t) => f.hash == hash or corpus_has(t, hash)
+## a file of a case by its hash: only one that the tree of the case names
+fn corpus_file_of(h, tree: str, hash: str) =
+    if corpus_has(corpus_tree(h, tree), hash) then
+        fdb_blob_get(h, hash)
+    else
+        {ok: false, data: ""}
+## what a tool wrote, kept by its hash; at most 64 KiB of it
+fn corpus_log(h, text: str) -> str = fdb_blob_put(h, if count(text) > 65536 then slice(text, 0, 65536) else text)
 ## --- tests ------------------------------------------------------------------------------------------------------------------------
 fn cp_is(got: str, want: str) -> bool =
     if got == want then

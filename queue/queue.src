@@ -75,6 +75,19 @@ fn q_take(db, taker: str, now: int, lease: int) =
     if t.ok != 1 then q_nothing(t.err)
     else let c = persist_change(t, fn(d) => q_take_in(d, claim, now, lease)) in if c.ok == 1 then q_mine(persist_rows(c), claim) else q_nothing(if c.err == "empty" then "" else c.err)
 
+## the job that this claim holds, for the runner that asks for its files or gives its answer
+fn q_job_of(t, number: int, claim: str) = match persist_get(t, [str(number)])
+    {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
+            {ok: true, err: "", number: toint(n), tenant: toint(tn), run: toint(rn), item: toint(it), claim: claim}
+        else
+            q_nothing("")
+    _                                              => q_nothing("")
+fn q_job(db, number: int, claim: str) =
+    let t = q_table(db) in
+    if t.ok != 1 then
+        q_nothing(t.err)
+    else
+        q_job_of(t, number, claim)
 fn q_done_in(d, number: int, claim: str) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
             persist_put(d, [n, tn, rn, it, "done", who, "0"])
