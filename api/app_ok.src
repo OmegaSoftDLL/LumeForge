@@ -10,6 +10,7 @@ use ../schema/schema
 use ../store/store
 use ../corpus/tar
 use std/deflate
+use ../evidence/evidence
 use std/hash
 use app
 
@@ -239,6 +240,17 @@ fn ok_pages(p) =
     ok_has(proj.body, "/app/runs/2") and ok_has(proj.body, ">test<") and ok_hasnt(proj.body, "Run every case") and ok_has(run.body, ">fail<") and ok_has(cmp.body, "1 regressed, 0 fixed") and ok_has(cmp.body, ">regressed<") and
     ok_has(gaps.body, "lume inside the box") and ok_has(gaps.body, "2026.53 closed") and ok_hasnt(bgaps.body, "lume inside the box") and ok_has(after.body, "&lt;script&gt;x&lt;/script&gt;") and ok_hasnt(after.body, "<script>x")
 
+## a signed report: good against the key of the service, refused with one verdict changed; another team gets none
+fn ok_evidence(p, pk) =
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let r = ok_go(p, "GET", "/api/comparisons/1/report", cd, Nil) in
+    let key = ok_go(p, "GET", "/api/key", "", Nil) in
+    let theirs = ok_go(p, "GET", "/api/comparisons/1/report", cb, Nil) in
+    let at = str_find(r.body, "case 1 regressed", 0) in
+    let changed = slice(r.body, 0, at) + "case 1 same-pass" + slice(r.body, at + 16, count(r.body)) in
+    ok_is(str(r.status) + " " + str(theirs.status) + " " + str(str_trim(key.body) == pk) + " [" + ev_check(r.body, pk) + "] " + ev_check(changed, pk) + " " + str(at > 0), "200 404 1 [] head 1")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -250,15 +262,16 @@ fn test_two_teams_over_http() =
     let dir = "app_ok_" + str(os_getpid()) in
     let f = dir + ".port" in
     let y = fs_remove(f) in
+    let sign = ev_key_new() in
     let up = schema_up(fdb_open(dir)) in
     let rn = st_runner_add(fdb_open(dir), sha256("test-runner-key"), "r1", "linux") in
     let s = {session_new("lumeforge", session_keys(session_key())) with plain: true} in
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
     if pid == 0 then
-        (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
+        (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

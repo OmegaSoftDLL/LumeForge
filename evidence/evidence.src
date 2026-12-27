@@ -1,0 +1,83 @@
+## evidence.src -- a report that checks itself: the verdicts of a comparison in a chain of hashes whose head is signed with ML-DSA-65.
+## Who holds the public key of the service checks a report on a machine that never spoke to the service.
+##
+##   ev_key_new() -> {sk, pk}                      a new pair, in hex
+##   ev_report(c, verdicts, sk, pk) -> str         the report of a comparison (c and verdicts as compare gives them), signed
+##   ev_check(report, pk) -> err                   "" when the report is whole and signed by pk. Else "shape", "head" (a line was
+##                                                 changed), "key" (signed by another key) or "signature"
+##
+## A report, line by line:  lumeforge-report-v1 / comparison N before B after A / case I VERDICT ... / head H / key PK / signature S
+use std/hash
+use std/pq
+use std/encoding
+use std/text
+
+fn ev_ctx() = "lumeforge-report-v1"
+## the bytes of a hex text; a text that is not hex gives none, and no signature is good for it
+fn ev_bytes(h: str) -> str = (hex_decode(h)).bytes
+fn ev_key_new() = let k = mldsa_keygen(65) in {sk: hex_encode(k.sk), pk: hex_encode(k.pk)}
+
+fn ev_lines(vs) -> str = match vs
+    Nil        => ""
+    Cons(v, t) => "case " + str(v.item) + " " + v.verdict + "\n" + ev_lines(t)
+fn ev_body(c, vs) -> str = ev_ctx() + "\ncomparison " + str(c.number) + " before " + str(c.before) + " after " + str(c.after) + "\n" + ev_lines(vs)
+## every line is a link: the hash of the link before and of the line
+fn ev_chain(prev: str, lines) -> str = match lines
+    Nil        => prev
+    Cons(l, t) => if l == "" then ev_chain(prev, t) else ev_chain(sha256(prev + "\n" + l), t)
+fn ev_head(body: str) -> str = ev_chain("genesis", str_lines(body))
+fn ev_report(c, vs, sk: str, pk: str) -> str =
+    let body = ev_body(c, vs) in
+    let head = ev_head(body) in
+    body + "head " + head + "\nkey " + pk + "\nsignature " + hex_encode(mldsa_sign(65, ev_bytes(sk), head, ev_ctx())) + "\n"
+
+fn ev_after(line: str, word: str) -> str =
+    if count(line) > count(word) and slice(line, 0, count(word)) == word then
+        slice(line, count(word), count(line))
+    else
+        ""
+fn ev_tail(t: str, pk: str, head: str) -> str = match str_lines(t)
+    [h, k, s]     => ev_tail_of(ev_after(h, "head "), ev_after(k, "key "), ev_after(s, "signature "), pk, head)
+    [h, k, s, ""] => ev_tail_of(ev_after(h, "head "), ev_after(k, "key "), ev_after(s, "signature "), pk, head)
+    _             => "shape"
+fn ev_tail_of(h: str, k: str, s: str, pk: str, head: str) -> str =
+    if h == "" or k == "" or s == "" then
+        "shape"
+    else if h != head then
+        "head"
+    else if k != pk then
+        "key"
+    else if mldsa_verify(65, ev_bytes(pk), head, ev_ctx(), ev_bytes(s)) then
+        ""
+    else
+        "signature"
+fn ev_check(report: str, pk: str) -> str =
+    let at = str_find(report, "\nhead ", 0) in
+    if at < 0 or count(report) < count(ev_ctx()) or slice(report, 0, count(ev_ctx())) != ev_ctx() then
+        "shape"
+    else
+        ev_tail(slice(report, at + 1, count(report)), pk, ev_head(slice(report, 0, at + 1)))
+
+fn et_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn et_tail(r: str) -> str = slice(r, str_find(r, "\nhead ", 0) + 1, count(r))
+fn test_a_changed_report_is_refused() =
+    let k = ev_key_new() in
+    let other = ev_key_new() in
+    let c = {number: 3, before: 1, after: 2} in
+    let vs = [{item: 1, verdict: "regressed"}, {item: 2, verdict: "same-pass"}] in
+    let softer = [{item: 1, verdict: "same-pass"}, {item: 2, verdict: "same-pass"}] in
+    let r = ev_report(c, vs, k.sk, k.pk) in
+    ## one verdict changed by hand, the rest as it was
+    let changed = ev_body(c, softer) + et_tail(r) in
+    ## the forger signs the changed report with a key of their own
+    let forged = ev_report(c, softer, other.sk, other.pk) in
+    ## the head made right for the changed lines, under the signature of the true report
+    let rehead = ev_body(c, softer) + "head " + ev_head(ev_body(c, softer)) + slice(et_tail(r), str_find(et_tail(r), "\nkey ", 0), count(et_tail(r))) in
+    et_is(ev_check(r, k.pk) + "|" + ev_check(changed, k.pk) + "|" + ev_check(forged, k.pk) + "|" + ev_check(rehead, k.pk) + "|" + ev_check("hello", k.pk) + "|" + ev_check(slice(r, 0, count(r) - 40), k.pk) + "|" +
+          ev_check(ev_ctx() + "\nhead x\n", k.pk), "|head|key|signature|shape|signature|shape") and
+    et_is(slice(r, 0, 78), "lumeforge-report-v1\ncomparison 3 before 1 after 2\ncase 1 regressed\ncase 2 same")

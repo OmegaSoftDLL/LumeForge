@@ -12,6 +12,7 @@ use ../corpus/corpus
 use ../queue/queue
 use ../compare/compare
 use ../gaps/gaps
+use ../evidence/evidence
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -262,7 +263,12 @@ fn fa_gap_case_web(q, w) =
     else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
         if e == "" then httpd_redirect(303, "/app/gaps") else if e == "gap" or e == "case" then fa_gaps_page(q, w, "No such gap, or no such case.", 404) else fa_fail(e)
 
-fn forge_app(s) = httpd_app([
+## --- evidence: the report of a comparison, signed; and the public key that checks it. sign: {sk, pk} in hex, empty on a server with no key
+fn fa_signed(q, w, sign) =
+    let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
+    if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report(r.c, r.verdicts, sign.sk, sign.pk))
+
+fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
@@ -282,6 +288,8 @@ fn forge_app(s) = httpd_app([
     httpd_route("GET", "/api/runs/<id:int>/results", fn(q) => fa_api(s, q, fn(w) => fa_results(q, w))),
     httpd_route("POST", "/api/comparisons", fn(q) => fa_api(s, q, fn(w) => fa_compare(q, w))),
     httpd_route("GET", "/api/comparisons/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_report(q, w))),
+    httpd_route("GET", "/api/comparisons/<id:int>/report", fn(q) => fa_api(s, q, fn(w) => fa_signed(q, w, sign))),
+    httpd_route("GET", "/api/key", fn(q) => if sign.pk == "" then fa_err(404, "this server signs no reports") else httpd_text(200, sign.pk + "\n")),
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),

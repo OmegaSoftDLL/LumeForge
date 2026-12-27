@@ -1,6 +1,8 @@
 ## main.src -- the server of LumeForge. The data are files in a folder (forgedb): there is no database server.
 ##   lumeforge --migrate        applies the changes of the layout that are missing (schema)
 ##   lumeforge --backup DIR     copies every table into DIR, which must not exist
+##   lumeforge --sign-key FILE  a new key that signs reports, written once (FORGE_SIGN_KEY names the file to the server)
+##   lumeforge verify REPORT KEY   checks a report against the public key, with no service at hand
 ##   lumeforge --runner-add NAME SYSTEM     a runner more: its key is written once, here, and only its hash is kept
 ##   lumeforge                  the server; it does not start on data of another layout
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
@@ -13,11 +15,13 @@ use std/hash
 use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
+use ../evidence/evidence
+use std/text
 use app
 
 fn fm_settings(c) = {data: config_text(c, "data", ["data"]), keys: config_secret(c, "session.keys", [""]), port: config_port(c, "port", [8080]),
                      workers: config_int(c, "workers", 0, 256, [0]), plain: config_bool(c, "plain", [false]),
-                     cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""])}
+                     sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""])}
 fn fm_migrate(st) =
     let r = schema_up(fdb_open(st.data)) in
     if r.ok == 1 then
@@ -38,18 +42,52 @@ fn fm_runner(st, name: str, system: str) =
         "the key of the runner " + name + " (it is not shown again): " + key
     else
         "the runner was not written"
+## the key that signs reports is a file of two lines, the secret key and the public key in hex (FORGE_SIGN_KEY names it)
+fn fm_no_sign() = {sk: "", pk: ""}
+fn fm_sign(path: str) = if path == "" or fs_path_exists(path) != 1 then fm_no_sign() else match str_lines(fs_read_file(path))
+    [sk, pk]     => {sk: sk, pk: pk}
+    [sk, pk, ""] => {sk: sk, pk: pk}
+    _            => fm_no_sign()
+fn fm_sign_new(path: str) =
+    let k = ev_key_new() in
+    if path == "" then
+        "a file for the key, please: lumeforge --sign-key FILE"
+    else if fs_path_exists(path) == 1 then
+        "that file is there already; a key is not written over"
+    else if fs_write_sync(path, k.sk + "\n" + k.pk + "\n") == 1 then
+        "keep " + path + " secret and set FORGE_SIGN_KEY to it. The public key, for who checks reports:\n" + k.pk
+    else
+        "the key was not written"
+fn fm_good() = "good: the report is whole and signed by that key"
+## KEY: a file that holds the public key in hex (GET /api/key), or the key file itself is not needed: only the public half
+fn fm_first(lines) = match lines
+    Nil        => ""
+    Cons(l, _) => str_trim(l)
+fn fm_verify(report: str, key: str) =
+    if report == "" or key == "" or fs_path_exists(report) != 1 or fs_path_exists(key) != 1 then
+        "a report and the public key, please: lumeforge verify REPORT KEY"
+    else
+        let e = ev_check(fs_read_file(report), fm_first(str_lines(fs_read_file(key)))) in
+        if e == "" then
+            fm_good()
+        else
+            "refused: " + e
 fn fm_run(st) =
     let db = fdb_open(st.data) in
     let why = schema_check(db) in
     if st.keys == "" then "FORGE_SESSION_KEYS is not set"
     else if why != "" then why
     else if not st_repair(db) then "the table of tenants cannot be read"
+    else if st.sign != "" and fm_sign(st.sign).sk == "" then "FORGE_SIGN_KEY names a file that holds no key"
     else
         let s = {session_new("lumeforge", session_keys(st.keys)) with plain: st.plain} in
         let o = {httpd_options("0.0.0.0", st.port) with workers: st.workers, setup: fn(k) => fdb_open(st.data),
                  tls: if st.cert == "" then Nil else [httpd_cert(st.cert, st.key)]} in
-        httpd_run(o, forge_app(s))
+        httpd_run(o, forge_app(s, fm_sign(st.sign)))
 
 let st = config_load([config_env("FORGE_")], fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
-print if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st)
+let out = (if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
+print out
+## a report that is refused ends the program with status 1, so a script can tell
+let status = (if what == "verify" and out != fm_good() then os_exit(1) else 0)
