@@ -5,6 +5,7 @@
 ##   gaps_link(h, gap, item) -> err                    a case more that shows the gap. "" done, "gap", "case", or a failure of ours
 ##   gaps_judge(h, run) -> n                           the states the results of that run changed, written; under 0 when one was not
 ##   gaps_list(h) -> [{number, title, text, done_when, issue, cases, states}]    the gap with the most cases first
+##   gaps_import(h, table) -> {added, skipped}     the rows of a table kept by hand, one gap each; skipped: rows of another shape
 ##   gaps_export(h) -> str                             the list in pt-BR, as it goes to the Lume developers
 use ../core/rules
 use ../forgedb/forgedb
@@ -93,6 +94,18 @@ fn gaps_all_pt(gs) -> str = match gs
     Cons(g, t) => gaps_one_pt(g) + gaps_all_pt(t)
 fn gaps_export(h) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
 
+## --- import: the table a project keeps by hand, "| number | title | situation | what was run |", one gap a row. The situation written
+## by hand goes into the text of the gap and is not a state: a state comes from results only. A row of another shape is counted, not guessed
+fn gaps_import_row(h, line: str) -> int = match str_split(line, "|")
+    [_, n, title, situation, ran, _] => if toint(str_trim(n)) < 1 then 0
+                                        else if gaps_add(h, str_trim(title), "Situação anotada à mão: " + str_trim(situation), str_trim(ran), "item " + str_trim(n)).ok then 1 else 0 - 1
+    _                                => if count(line) > 0 and slice(line, 0, 1) == "|" then 0 - 1 else 0
+fn gaps_import_all(h, lines, added: int, skipped: int) = match lines
+    Nil        => {added: added, skipped: skipped}
+    Cons(l, t) => let r = gaps_import_row(h, l) in
+        gaps_import_all(h, t, added + (if r > 0 then 1 else 0), skipped + (if r < 0 then 1 else 0))
+fn gaps_import(h, table: str) = gaps_import_all(h, str_lines(table), 0, 0)
+
 fn gt_is(got: str, want: str) -> bool =
     if got == want then
         true
@@ -125,3 +138,13 @@ fn test_the_state_of_a_gap_comes_from_results() =
     let r = gt_is(p + cs + g + " " + bad + " [" + l + "] " + str(r1) + str(r2) + str(w1 and w2 and w3) + " " + early + " " + j1 + j2 + " " + gt_order(gaps_list(h)) + " | " + gt_states(h, 2) + " | " + gt_states(h, 1) + " | " + gt_states(h, 3) + " | " + str(list_len(gaps_list(fdb_tenant(db, 2)))), "123123 title done when gap case gap [] 121 1 ainda não julgada 1020 213 | 2026.51.35 aberta (execução 1); 2026.52 fechada (execução 2) | 2026.51.35 fechada (execução 1); 2026.52 reaberta (execução 2) | ainda não julgada | 0") in
     let z = fdb_drop(dir) in
     r and gt_is(str(str_find(out, "## 2. the gap of two cases — issue #16\n\nwhat happens\n\n- **Pronto quando:** both pass\n- **Casos:** 1, 2\n", 0) > 0) + str(str_find(out, "## 3. no case yet\n\n- **Pronto quando:** one day\n- **Casos:** nenhum\n", 0) > 0), "11")
+
+fn test_a_table_kept_by_hand_is_imported() =
+    let dir = "gaps_t2_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let r = gaps_import(h, "# title\n\n| # | Item | Situação | O que rodamos |\n| :-: | :--- | :--- | :--- |\n| 1 | bcrypt | **Resolvido** | O admin entra. |\n| 7 | WebSocket em `std/httpd` | Aberto | A tela ao vivo. |\n" + "| 8 | a row | with | one | cell more |\n| 9 | no way to tell | Aberto | |\n\ntext after\n") in
+    let gs = st_gaps(h) in
+    let out = gaps_export(h) in
+    let z = fdb_drop(dir) in
+    gt_is(str(r.added) + str(r.skipped) + str(list_len(gs)), "222") and gt_is(str(str_find(out, "## 2. WebSocket em `std/httpd` — issue item 7\n\nSituação anotada à mão: Aberto\n\n- **Pronto quando:** A tela ao vivo.\n- **Casos:** nenhum\n- **Estado por entrega:** ainda não julgada", 0) > 0), "1")

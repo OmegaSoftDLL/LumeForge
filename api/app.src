@@ -212,6 +212,9 @@ fn fa_gap_link(q, w) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
         if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "case" then fa_err(404, "no such case") else fa_down(e)
+fn fa_gaps_import(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = gaps_import(auth_handle(q.env, w), httpd_form(q, "table")) in httpd_json(200, json_write(jv_obj([jv_field("added", jv_int(r.added)), jv_field("skipped", jv_int(r.skipped))])))
 fn fa_int_json(i) = jv_int(i)
 fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
@@ -284,6 +287,7 @@ fn forge_app(s) = httpd_app([
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
     httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),
+    httpd_route("POST", "/api/gaps/import", fn(q) => fa_api(s, q, fn(w) => fa_gaps_import(q, w))),
     httpd_route("GET", "/api/gaps/export", fn(q) => fa_api(s, q, fn(w) => fa_gaps_export(q, w))),
     httpd_route("POST", "/api/gaps/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_gap_link(q, w))),
     httpd_route("GET", "/app/projects/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_project_page_of(q, w, "", 200))),
