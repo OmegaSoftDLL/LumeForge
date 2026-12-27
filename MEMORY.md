@@ -31,4 +31,7 @@
 - Corpus at hand: LumeScada 490 `.src`, LumeClaw 187, LumeOS 124, LumeDesk (not counted yet), and the 51 gap programs of LumeScada.
 
 ## 4. How to resume
-Read `ROADMAP.md` (Progress and open questions), then `memory/DECISIONS.md`.
+1. `lume --version`, and compare with section 3.
+2. `ROADMAP.md` (Progress, phases, open questions Q3, Q6, Q7, Q10), then `memory/DECISIONS.md` and `memory/LUME_KNOWLEDGE.md`.
+3. `gh issue list -R OmegaSoftDLL/LumeForge --label lume-toolchain`: issues 1 to 11 were opened on 2026-12-27. What an open issue blocks is not built and not worked around; today that is the confined runner of phase 2 (issue 1).
+4. State at the end of 2026-12-27: no file of the product exists. The owner has not said "start". Phase 1 would begin with `forgedb` (tenants, login, roles, projects), on the pattern of `study/s1.src`.
