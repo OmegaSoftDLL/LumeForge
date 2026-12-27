@@ -10,6 +10,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `bad.src`, `loop.src`, `good.src` | The programs `e1` confines: one that tries the network and the disk, one that never ends, one that is fine |
 | `tg.src`, `w1.src` | One program built native and for `wasm32-wasi`; the second runs the module with `std/wasmrun` |
 | `s1.src` | The base of phase 1 in small: `std/httpd` with two workers, `std/session`, data in `std/persist`; one test, two teams |
+| `l1.src`, `l2.src` | `lume prove`: a law that says "false" (issue 15) and a law about a function with a bool argument (issue 16) are not decided |
 | `wrong2.src`, `wrong3.src` | A wrong call with and without a written type: the first is refused, the second passes `lume check` and stops when it runs |
 
 `e1.src` as it is here is the Windows form; on Linux the limits were `{confine_limits(..) with read: [COPY], write: [COPY/build]}`, COPY being a private copy of the Lume installation.

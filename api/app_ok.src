@@ -187,6 +187,32 @@ fn ok_compare(p) =
     ok_has(rep.body, "\"regressed\":1,\"fixed\":0,\"same_pass\":0,\"same_fail\":0,\"flaky\":0,\"broken_before\":1,\"not_judged\":0") and
     ok_has(rep.body, "{\"case\":1,\"verdict\":\"regressed\"},{\"case\":2,\"verdict\":\"broken-before\"}") and ok_has(res.body, "\"case\":1,\"attempt\":1,\"outcome\":\"fail\",\"ms\":0")
 
+## a gap with the two cases of the project: open or closed by what a runner answers, never by a route
+fn ok_gaps(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let viewer = ok_go(p, "POST", "/api/gaps", cd, [ok_kv("title", "t"), ok_kv("done_when", "d")]) in
+    let nodone = ok_go(p, "POST", "/api/gaps", ca, [ok_kv("title", "t")]) in
+    let g = ok_go(p, "POST", "/api/gaps", ca, [ok_kv("title", "lume inside the box"), ok_kv("text", "o compilador não roda confinado"), ok_kv("done_when", "the two cases pass"), ok_kv("issue", "#1")]) in
+    let l = ok_go(p, "POST", "/api/gaps/1/cases", ca, [ok_kv("case", "1")]) in
+    let l2 = ok_go(p, "POST", "/api/gaps/1/cases", ca, [ok_kv("case", "2")]) in
+    let nocase = ok_go(p, "POST", "/api/gaps/1/cases", ca, [ok_kv("case", "9")]) in
+    let theirs = ok_go(p, "POST", "/api/gaps/1/cases", cb, [ok_kv("case", "1")]) in
+    let run = ok_run(p, ca, "2", "2026.53") in
+    let t1 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    let d1 = ok_done(p, ok_job(t1), ok_claim(t1), "1", "42", "5") in
+    let half = ok_go(p, "GET", "/api/gaps", cd, Nil) in
+    let t2 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
+    let d2 = ok_done(p, ok_job(t2), ok_claim(t2), "1", "2 passed", "5") in
+    let all = ok_go(p, "GET", "/api/gaps", cd, Nil) in
+    let out = ok_go(p, "GET", "/api/gaps/export", cd, Nil) in
+    let b = ok_go(p, "GET", "/api/gaps", cb, Nil) in
+    ok_is(str(viewer.status) + " " + str(nodone.status) + " " + str(g.status) + " " + str(l.status) + str(l2.status) + " " + str(nocase.status) + " " + str(theirs.status) + " " + str(run.status) + " " + d1.body + d2.body + " " + b.body,
+          "403 422 201 201201 404 404 201 {\"outcome\":\"pass\"}{\"outcome\":\"pass\"} []") and
+    ok_has(half.body, "\"cases\":[1,2],\"states\":[]") and ok_has(all.body, "\"states\":[{\"delivery\":\"2026.53\",\"state\":\"closed\",\"run\":3}]") and
+    ok_has(out.body, "## 1. lume inside the box — issue #1\n\no compilador não roda confinado\n\n- **Pronto quando:** the two cases pass\n- **Casos:** 1, 2\n- **Estado por entrega:** 2026.53 fechada (execução 3)")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -207,6 +233,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

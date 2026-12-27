@@ -17,7 +17,7 @@ fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name"
 ## for forgedb's backup
 fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -377,3 +377,53 @@ fn test_results_attempts_and_a_comparison() =
                   "1 23 12230 12 12110 7:regressed 8:flaky | 7:fixed | 00 runner one0") in
     let z = so_rm(dir) in
     r
+
+## --- gaps (phase 4): what is asked of the Lume developers, the cases that show it, and its state on each delivery -------------------------
+fn st_gap_def() = fdb_def("gap", [st_col("number", "int"), st_col("title", "str"), st_col("text", "str"), st_col("done_when", "str"), st_col("issue", "str"), st_col("created", "int")], 1)
+fn st_gap_case_def() = fdb_def("gap_case", [st_col("gap", "int"), st_col("item", "int")], 2)
+fn st_gap_state_def() = fdb_def("gap_state", [st_col("gap", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("run", "int")], 2)
+
+## the number of the gap, 0 when it could not be written
+fn st_gap_add(h, title: str, text: str, done_when: str, issue: str) -> int =
+    let t = fdb_table(h, st_gap_def()) in
+    if t.ok != 1 then 0
+    else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), title, text, done_when, issue, str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
+fn st_gaps_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, title, text, done_when, issue, _] => Cons({number: toint(n), title: title, text: text, done_when: done_when, issue: issue}, st_gaps_of(t))
+        _                                     => st_gaps_of(t)
+fn st_gaps(h) = let t = fdb_table(h, st_gap_def()) in if t.ok != 1 then Nil else st_gaps_of(persist_rows(t))
+fn st_gap_link(h, gap: int, item: int) -> bool =
+    let t = fdb_table(h, st_gap_case_def()) in
+    t.ok == 1 and persist_set(t, [str(gap), str(item)]).ok == 1
+fn st_gap_items_of(rows, gap: str) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [g, i] => if g == gap then Cons(toint(i), st_gap_items_of(t, gap)) else st_gap_items_of(t, gap)
+        _      => st_gap_items_of(t, gap)
+## the cases of a gap
+fn st_gap_items(h, gap: int) =
+    let t = fdb_table(h, st_gap_case_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_gap_items_of(persist_rows(t), str(gap))
+## the state of a gap on a delivery, with the run that says so; written by `gaps` only
+fn st_gap_state_set(h, gap: int, delivery: str, state: str, run: int) -> bool =
+    let t = fdb_table(h, st_gap_state_def()) in
+    t.ok == 1 and persist_set(t, [str(gap), delivery, state, str(run)]).ok == 1
+fn st_gap_states_of(rows, gap: str) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [g, delivery, state, run] => if g == gap then
+                Cons({delivery: delivery, state: state, run: toint(run)}, st_gap_states_of(t, gap))
+            else
+                st_gap_states_of(t, gap)
+        _                         => st_gap_states_of(t, gap)
+fn st_gap_states(h, gap: int) =
+    let t = fdb_table(h, st_gap_state_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_gap_states_of(persist_rows(t), str(gap))

@@ -1,0 +1,9 @@
+## l2.src -- a law about a function that takes a bool is not decided; the same function with an int in its place is (lume prove l2.src)
+fn state(fails: int, was: bool) -> int = if fails > 0 then (if was then 3 else 1) else 0
+fn state_n(fails: int, was: int) -> int = if fails > 0 then (if was == 1 then 3 else 1) else 0
+
+law a_failure_keeps_it_open(fails: int) =
+  if fails > 0 then state(fails, false) == 1 else 1 == 1
+
+law a_failure_keeps_it_open_n(fails: int) =
+  if fails > 0 then state_n(fails, 0) == 1 else 1 == 1

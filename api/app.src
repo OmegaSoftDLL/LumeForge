@@ -11,6 +11,7 @@ use ../auth/auth
 use ../corpus/corpus
 use ../queue/queue
 use ../compare/compare
+use ../gaps/gaps
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -174,7 +175,7 @@ fn fa_job_done(q, r) =
     let matches = (c.code == "" or str_find(out, c.code, 0) >= 0) and (c.text == "" or str_find(out, c.text, 0) >= 0) in
     let outcome = (if core_case_met(c.expect == "fail", tool_ok, matches) then "pass" else "fail") in
     if not j.ok then fa_err(409, "the job is not yours")
-    else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and q_done(q.env, j.number, j.claim) then
+    else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
         httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
     else fa_down("the result of job " + str(j.number) + " was not written")
 
@@ -199,6 +200,25 @@ fn fa_report(q, w) =
                                            jv_field("fixed", jv_int(r.c.fixed)), jv_field("same_pass", jv_int(r.c.same_pass)), jv_field("same_fail", jv_int(r.c.same_fail)), jv_field("flaky", jv_int(r.c.flaky)),
                                            jv_field("broken_before", jv_int(r.c.broken_before)), jv_field("not_judged", jv_int(r.c.not_judged)), jv_field("verdicts", jv_arr(fa_map(r.verdicts, fa_verdict_json)))])))
 
+## --- gaps: what is asked of the Lume developers. Their state is written by `gaps` from results (fa_job_done); no route sets it ------------
+fn fa_gap_add(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = gaps_add(auth_handle(q.env, w), str_trim(httpd_form(q, "title")), httpd_form(q, "text"), str_trim(httpd_form(q, "done_when")), str_trim(httpd_form(q, "issue"))) in
+        if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
+        else if r.err == "title" then fa_err(422, "a title of 1 to 200 characters, please")
+        else if r.err == "done when" then fa_err(422, "a gap says when it is done")
+        else fa_down(r.err)
+fn fa_gap_link(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
+        if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "case" then fa_err(404, "no such case") else fa_down(e)
+fn fa_int_json(i) = jv_int(i)
+fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
+fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
+                            jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
+fn fa_gaps(q, w) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
+fn fa_gaps_export(q, w) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))
+
 fn forge_app(s) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
@@ -222,6 +242,10 @@ fn forge_app(s) = httpd_app([
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
+    httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
+    httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),
+    httpd_route("GET", "/api/gaps/export", fn(q) => fa_api(s, q, fn(w) => fa_gaps_export(q, w))),
+    httpd_route("POST", "/api/gaps/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_gap_link(q, w))),
     httpd_health("/health"),
     httpd_ready("/ready", fn(q) => schema_check(q.env))
   ], [session_same_site(Nil)])

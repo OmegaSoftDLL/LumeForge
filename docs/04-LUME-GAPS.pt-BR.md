@@ -29,6 +29,20 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** a lei não foi reescrita numa forma que o provador aceite. Ela saiu de `core/rules.src` com um comentário e o número da issue, a regra fica garantida por teste (`test_jobs`), e a lei volta como está escrita quando a issue fechar.
 - **Pronto quando:** `lume prove study/l1.src` responde `proven` nas duas.
 
+### 3. `lume prove` não decide uma lei sobre uma função que ramifica num argumento `bool` — [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16)
+
+- **Programa:** `study/l2.src`
+- **Comando:** `lume prove study/l2.src`
+- **Esperado:** as duas leis `proven` (é a mesma regra, uma com `bool`, outra com `int`).
+- **Aconteceu:** com `was: bool` a lei é `runtime_checked`, sem contraexemplo; com `was: int` é `proven`. Visto na entrega 2026.52.2.
+- **Por que importa:** o estado de uma lacuna é `core_gap_state(cases, passes, fails, was_closed: bool)`. "Um caso que falha mantém a lacuna aberta" e "lacuna fechada que falha de novo é reaberta" são as duas leis que o produto promete, e as duas que não se provam.
+- **O que não fazemos:** o parâmetro não virou `int` para agradar o provador. As duas leis saíram de `core/rules.src` com um comentário e o número da issue, a regra fica garantida por teste (`test_gap_states`), e voltam como estão escritas quando a issue fechar.
+- **Pronto quando:** `lume prove study/l2.src` responde `proven` nas duas.
+
+### Conferido na entrega 2026.52.2 (27/12/2026)
+
+Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
+
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:

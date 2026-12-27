@@ -1,0 +1,127 @@
+## gaps.src -- what is asked of the Lume developers: a gap, the cases that show it, and its state on each delivery. The state comes from
+## the results of the cases (core_gap_state): no function here, and no route, sets one by hand.
+##
+##   gaps_add(h, title, text, done_when, issue) -> {ok, err, number}    err: "title", "done when" (a gap says when it is done), or ours
+##   gaps_link(h, gap, item) -> err                    a case more that shows the gap. "" done, "gap", "case", or a failure of ours
+##   gaps_judge(h, run) -> n                           the states the results of that run changed, written; under 0 when one was not
+##   gaps_list(h) -> [{number, title, text, done_when, issue, cases, states}]    the gap with the most cases first
+##   gaps_export(h) -> str                             the list in pt-BR, as it goes to the Lume developers
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+
+fn gaps_no(err: str) = {ok: false, err: err, number: 0}
+fn gaps_add(h, title: str, text: str, done_when: str, issue: str) =
+    if count(title) < 1 or count(title) > 200 then
+        gaps_no("title")
+    else if count(done_when) < 1 then
+        gaps_no("done when")
+    else
+        let n = st_gap_add(h, title, text, done_when, issue) in
+        if n < 1 then
+            gaps_no("the gap was not written")
+        else
+            {ok: true, err: "", number: n}
+fn gaps_link(h, gap: int, item: int) -> str =
+    if gap < 1 or gap > list_len(st_gaps(h)) then "gap" else if not st_case(h, item).ok then "case" else if st_gap_link(h, gap, item) then "" else "the case of the gap was not written"
+
+fn gaps_count(items, rs, want: int) -> int = match items
+    Nil        => 0
+    Cons(i, t) => (if st_outcome(rs, i) == want then 1 else 0) + gaps_count(t, rs, want)
+## closed on a delivery before this one?
+fn gaps_was_closed(states, delivery: str) -> bool = match states
+    Nil        => false
+    Cons(s, t) => s.state == "closed" and core_version_less(s.delivery, delivery) or gaps_was_closed(t, delivery)
+fn gaps_stored(states, delivery: str) -> str = match states
+    Nil        => ""
+    Cons(s, t) => if s.delivery == delivery then s.state else gaps_stored(t, delivery)
+## a case of another project did not run in this run, so a gap with one is not closed by it; a flaky case neither passes nor fails
+fn gaps_judge_one(h, gap: int, run: int, delivery: str, rs) -> int =
+    let items = st_gap_items(h, gap) in
+    let states = st_gap_states(h, gap) in
+    let s = core_gap_state(list_len(items), gaps_count(items, rs, 1), gaps_count(items, rs, 2), gaps_was_closed(states, delivery)) in
+    if s == 0 or core_gap_state_name(s) == gaps_stored(states, delivery) then
+        0
+    else if st_gap_state_set(h, gap, delivery, core_gap_state_name(s), run) then
+        1
+    else
+        0 - 1
+fn gaps_judge_all(h, gs, run: int, delivery: str, rs, n: int) -> int = match gs
+    Nil        => n
+    Cons(g, t) => let r = gaps_judge_one(h, g.number, run, delivery, rs) in
+        if r < 0 then
+            r
+        else
+            gaps_judge_all(h, t, run, delivery, rs, n + r)
+fn gaps_judge(h, run: int) -> int =
+    let r = st_run(h, run) in
+    if not r.ok then
+        0
+    else
+        gaps_judge_all(h, st_gaps(h), run, r.delivery, st_results(h, run), 0)
+
+fn gaps_full(h, gs) = match gs
+    Nil        => Nil
+    Cons(g, t) => Cons({number: g.number, title: g.title, text: g.text, done_when: g.done_when, issue: g.issue, cases: st_gap_items(h, g.number), states: st_gap_states(h, g.number)}, gaps_full(h, t))
+## the order: the gap that holds back the most cases first; among equals, the older first
+fn gaps_into(g, sorted) = match sorted
+    Nil        => [g]
+    Cons(x, t) => if list_len(g.cases) > list_len(x.cases) then Cons(g, sorted) else Cons(x, gaps_into(g, t))
+fn gaps_sort(gs, sorted) = match gs
+    Nil        => sorted
+    Cons(g, t) => gaps_sort(t, gaps_into(g, sorted))
+fn gaps_list(h) = gaps_sort(gaps_full(h, st_gaps(h)), Nil)
+
+fn gaps_pt(state: str) -> str =
+    if state == "open" then
+        "aberta"
+    else if state == "closed" then
+        "fechada"
+    else if state == "reopened" then
+        "reaberta"
+    else
+        state
+fn gaps_cases_pt(items) -> str = match items
+    Nil        => "nenhum"
+    Cons(i, t) => str(i) + (if t == Nil then "" else ", " + gaps_cases_pt(t))
+fn gaps_states_pt(states) -> str = match states
+    Nil        => "ainda não julgada"
+    Cons(s, t) => s.delivery + " " + gaps_pt(s.state) + " (execução " + str(s.run) + ")" + (if t == Nil then "" else "; " + gaps_states_pt(t))
+fn gaps_one_pt(g) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue == "" then "" else " — issue " + g.issue) + "\n\n" + (if g.text == "" then "" else g.text + "\n\n") + "- **Pronto quando:** " + g.done_when + "\n- **Casos:** " + gaps_cases_pt(g.cases) + "\n- **Estado por entrega:** " + gaps_states_pt(g.states) + "\n\n"
+fn gaps_all_pt(gs) -> str = match gs
+    Nil        => ""
+    Cons(g, t) => gaps_one_pt(g) + gaps_all_pt(t)
+fn gaps_export(h) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
+
+fn gt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn gt_case(h) = (st_case_add(h, "free", 1, "tree", "check", "pass", "", "")).number
+fn gt_states(h, gap: int) = gaps_states_pt(st_gap_states(h, gap))
+fn gt_order(gs) = match gs
+    Nil        => ""
+    Cons(g, t) => str(g.number) + gt_order(t)
+fn test_the_state_of_a_gap_comes_from_results() =
+    let dir = "gaps_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") in
+    let cs = str(gt_case(h)) + str(gt_case(h)) + str(gt_case(h)) in
+    let g = str((gaps_add(h, "a small gap", "", "its case passes", "")).number) + str((gaps_add(h, "the gap of two cases", "what happens", "both pass", "#16")).number) + str((gaps_add(h, "no case yet", "", "one day", "")).number) in
+    let bad = (gaps_add(h, "", "", "x", "")).err + " " + (gaps_add(h, "t", "", "", "")).err + " " + gaps_link(h, 9, 1) + " " + gaps_link(h, 1, 9) + " " + gaps_link(fdb_tenant(db, 2), 1, 1) in
+    let l = gaps_link(h, 2, 1) + gaps_link(h, 2, 2) + gaps_link(h, 1, 3) in
+    let r1 = st_run_add(h, 1, "2026.51.35", 1) in
+    let r2 = st_run_add(h, 1, "2026.52", 1) in
+    let w1 = st_result_add(h, 1, 1, true, "pass", 1, "") and st_result_add(h, 1, 3, true, "pass", 1, "") in
+    let early = str(gaps_judge(h, 1)) + " " + gt_states(h, 2) in
+    let w2 = st_result_add(h, 1, 2, false, "fail", 1, "") in
+    let j1 = str(gaps_judge(h, 1)) + str(gaps_judge(h, 1)) in
+    let w3 = st_result_add(h, 2, 1, true, "pass", 1, "") and st_result_add(h, 2, 2, true, "pass", 1, "") and st_result_add(h, 2, 3, false, "fail", 1, "") in
+    let j2 = str(gaps_judge(h, 2)) + str(gaps_judge(h, 9)) in
+    let out = gaps_export(h) in
+    let r = gt_is(p + cs + g + " " + bad + " [" + l + "] " + str(r1) + str(r2) + str(w1 and w2 and w3) + " " + early + " " + j1 + j2 + " " + gt_order(gaps_list(h)) + " | " + gt_states(h, 2) + " | " + gt_states(h, 1) + " | " + gt_states(h, 3) + " | " + str(list_len(gaps_list(fdb_tenant(db, 2)))), "123123 title done when gap case gap [] 121 1 ainda não julgada 1020 213 | 2026.51.35 aberta (execução 1); 2026.52 fechada (execução 2) | 2026.51.35 fechada (execução 1); 2026.52 reaberta (execução 2) | ainda não julgada | 0") in
+    let z = fdb_drop(dir) in
+    r and gt_is(str(str_find(out, "## 2. the gap of two cases — issue #16\n\nwhat happens\n\n- **Pronto quando:** both pass\n- **Casos:** 1, 2\n", 0) > 0) + str(str_find(out, "## 3. no case yet\n\n- **Pronto quando:** one day\n- **Casos:** nenhum\n", 0) > 0), "11")
