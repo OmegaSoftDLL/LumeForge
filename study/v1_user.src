@@ -1,0 +1,7 @@
+## v1_user.src -- uses v1_rank.src and std/table. Here the same contract is "runtime_checked" (lume certify v1_user.src), and
+## lume verify says: not proven in imported modules: rank. Without the line `use std/table`, or with three comparisons in rank, it is "proven".
+use std/table
+use v1_rank
+
+fn may(role: str) -> bool = rank(role) >= 1
+fn test_may() = may("owner") and not may("")

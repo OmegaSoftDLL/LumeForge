@@ -1,0 +1,14 @@
+## v1_rank.src -- a contract over a text with four comparisons, proven in this file:
+##   lume certify v1_rank.src      "name":"rank","kind":"contract","status":"proven"
+fn rank(role: str) -> int
+  ensures result >= 0 and result <= 4
+= if role == "owner" then
+        4
+    else if role == "admin" then
+        3
+    else if role == "member" then
+        2
+    else if role == "viewer" then
+        1
+    else
+        0

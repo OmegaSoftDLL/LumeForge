@@ -4,7 +4,7 @@ Um SaaS multi-inquilino, escrito inteiro em [Lume](https://github.com/OmegaSoftD
 
 > **Regra de ouro:** toda linha do LumeForge é Lume, o banco de dados também: os dados ficam num armazenamento escrito em Lume, e não há servidor de banco de dados. Uma restrição da Lume nunca é contornada: vai para [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) com um programa pequeno que a mostra, e o trabalho segue em outro módulo.
 
-**Situação: planejamento.** O produto ainda não foi começado; este repositório traz o plano, os documentos (em inglês, como nos outros projetos da família) e os programas de estudo da linguagem (`study/`).
+**Situação: fase 1 de 16 pronta** (inquilinos, login, papéis e projetos, com os dados em arquivos e sem servidor de banco; `lume verify` passa em todos os arquivos). Este repositório traz o plano, os documentos (em inglês, como nos outros projetos da família) e os programas de estudo da linguagem (`study/`).
 
 ## Por que este SaaS
 

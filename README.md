@@ -4,7 +4,7 @@ A multi-tenant SaaS, written entirely in [Lume](https://github.com/OmegaSoftDLL/
 
 > **Golden rule:** every line of LumeForge is Lume, the database included: the data is kept by a store written in Lume, and there is no database server. A restriction of Lume is never worked around: it is written in [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) with a small program that shows it, and the work goes on elsewhere.
 
-**Status: planning.** The product is not started; this repository holds the plan, the documents and the study programs. Em português: [`README-PTBR.md`](README-PTBR.md).
+**Status: phase 1 of 16 done.** Tenants, sign-in, roles and projects, with the data in files and no database server; `lume verify` passes on every file. Run it: `lume build api/main.src -o lumeforge`, then `lumeforge --migrate` and `lumeforge`, with `FORGE_SESSION_KEYS` set to a key of `session_key()` (and `FORGE_PLAIN=true` for http on a test machine); the settings are at the top of `api/main.src`. The tests: `lume test api/app_ok.src`. Em português: [`README-PTBR.md`](README-PTBR.md).
 
 ## Why this SaaS
 

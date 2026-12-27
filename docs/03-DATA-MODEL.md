@@ -64,6 +64,16 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 7. Logs and archives are files named by their SHA-256 under the tenant's folder, or objects in a store reached by `std/s3`.
 8. Retention: results for ever (they are the history of the language); logs and binaries for a time set by the plan.
 
-## To be measured in phase 1
+## Measured in phase 1
 
-`std/persist` is `tested`, not `stable`, and nobody here has loaded it yet. Before phase 2: how many rows a table holds before reading it takes more than 100 ms, what two programs writing at once cost, and what a kill in the middle of a change leaves. What fails goes to `04-LUME-GAPS.pt-BR.md`.
+`std/persist` is `tested`, not `stable`. Measured with `study/p1.src` and `study/p2.src` (Windows, delivery 2026.52, rows of three columns), and held by the tests of `forgedb`:
+
+| Question | Answer |
+|---|---|
+| How many rows before opening a table takes more than 100 ms | about 7,000 (1,000 rows 25 ms, 10,000 rows 136 ms, 100,000 rows 1,057 ms) |
+| One row by its key, table open | about 25 µs |
+| Several programs writing at once | exact (4 programs, 300 changes each: 1200), about 31 ms a change |
+| A program killed while it writes | nothing acknowledged is lost, and the table opens (`test_a_kill_loses_nothing_acknowledged`) |
+| A backup | restores (`test_a_backup_restores`); each table is copied under its own lock, so two tables of a backup may be of two moments |
+
+What follows for the layout: a table that a request opens stays under a few thousand rows, which is why the large ones are one folder per run. The cost of a change and of opening are in [issue #9](https://github.com/OmegaSoftDLL/LumeForge/issues/9).

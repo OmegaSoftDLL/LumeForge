@@ -9,7 +9,15 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 
 ## Itens abertos
 
-Nenhum ainda. O LumeForge não foi começado; só os programas de estudo foram escritos.
+### 1. Um contrato provado no próprio arquivo vira `runtime_checked` em quem o usa junto com `std/table` — [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12)
+
+- **Programa:** `study/v1_rank.src` e `study/v1_user.src`
+- **Comando:** `lume certify study/v1_rank.src` e `lume certify study/v1_user.src`
+- **Esperado:** o contrato de `rank` com o mesmo estado nos dois.
+- **Aconteceu:** `proven` no arquivo dele; `runtime_checked` no arquivo que o usa, e `lume verify` diz `not proven in imported modules: rank`. Sem `use std/table`, ou com três comparações em vez de quatro, é `proven`.
+- **Por que importa:** as regras do LumeForge ficam no módulo `core`, provadas lá; todo módulo que usa `core` e `std/persist` mostra `core_role_rank` como não provado. O certificado do motor de vereditos (fase 6) não pode dizer isso de algo provado.
+- **O que não fazemos:** não reescrevemos a regra para caber (seria contorno). `core` segue provado no próprio arquivo; a fase 6 espera esta issue.
+- **Pronto quando:** `lume certify study/v1_user.src` responde `proven` para `rank`.
 
 ## Observações da fase de estudo (27/12/2026)
 
