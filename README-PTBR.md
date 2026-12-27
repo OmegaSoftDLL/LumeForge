@@ -2,7 +2,7 @@
 
 Um SaaS multi-inquilino, escrito inteiro em [Lume](https://github.com/OmegaSoftDLL/Lume), cujo produto é **evidência sobre a própria Lume**: ele compila, testa, prova e faz fuzzing de um corpus de programas Lume reais contra cada entrega da linguagem, e diz qual entrega quebrou o quê, qual lacuna fechou, e quão rápida e quão tipada a linguagem está hoje.
 
-> **Regra de ouro:** toda linha do LumeForge é Lume. A única coisa fora da Lume é o PostgreSQL. Uma restrição da Lume nunca é contornada: vai para [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) com um programa pequeno que a mostra, e o trabalho segue em outro módulo.
+> **Regra de ouro:** toda linha do LumeForge é Lume, o banco de dados também: os dados ficam num armazenamento escrito em Lume, e não há servidor de banco de dados. Uma restrição da Lume nunca é contornada: vai para [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) com um programa pequeno que a mostra, e o trabalho segue em outro módulo.
 
 **Situação: planejamento.** Ainda não existe programa; este repositório traz o plano e os documentos (em inglês, como nos outros projetos da família).
 

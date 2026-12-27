@@ -8,9 +8,10 @@ Done on 2026-12-27. Three sources: the web, the installed Lume, and the sibling 
 
 What matters for a SaaS:
 
-- **A SaaS template exists** (`lume new saas DIR`, maturity `tested`): sign-up, sign-in, panel, JSON API, migrations, tenants kept apart by PostgreSQL row level security through `std/pgtenant`, Argon2id passwords, `lume package docker`. LumeForge starts from it (ADR-003).
+- **A SaaS template exists** (`lume new saas DIR`, maturity `tested`): sign-up, sign-in, panel, JSON API, Argon2id passwords, `lume package docker`. It keeps its data in PostgreSQL. LumeForge starts from it and replaces that part (ADR-003, ADR-011).
+- **Lume keeps data without a server:** `std/persist` (`tested`): tables in a file, typed columns, a key, changes whole or not at all, a lock between programs, a hash on each record, compaction and repair; `std/kv` (`stable`): keys and values; `std/table` and `std/query`: filters, groups and sums over rows in memory. `lume manual ai for database` lists only the PostgreSQL tools, so these are easy to miss.
 - **Maturity is written beside each thing:** `stable`, `tested`, `research`. `lume build --profile release` refuses `research` modules with [E0221]. LumeForge uses `stable` and `tested` only (ADR-004).
-- **The library covers the whole SaaS shell:** `httpd` (HTTP/2, HTTP/3, WebSocket, TLS), `pgsql`, `pgschema`, `pgtenant`, `jobs`, `cron`, `pgshare`, `session`, `oidc`, `saml`, `webauthn`, `jwt`, `totp`, `password`, `config`, `vault`, `observe`, `otlp`, `redact`, `webhook` (Stripe, GitHub), `smtp`, `s3`, `decimal`, `html`, `web` (browser, `wasm32-web-dom`), `wasmrun`, `confine`, `supervise`, `cells`, `ocimage`.
+- **The library covers the whole SaaS shell:** `httpd` (HTTP/2, HTTP/3, WebSocket, TLS), `persist`, `table`, `query`, `cron`, `session`, `oidc`, `saml`, `webauthn`, `jwt`, `totp`, `password`, `config`, `vault`, `observe`, `otlp`, `redact`, `webhook` (Stripe, GitHub), `smtp`, `s3`, `decimal`, `html`, `web` (browser, `wasm32-web-dom`), `wasmrun`, `confine`, `supervise`, `cells`, `ocimage`.
 - **The tools a language lab needs are commands already:** `check --json`, `test --coverage`, `prove`, `certify`, `build --cert`, `verify-binary`, `fuzz`, `exports`, `doc --json`, `diff-semver`, `channel` (versions side by side), `.lume-version` (a file that picks the delivery), `mcp`, `new client` (typed client from OpenAPI).
 - **`lume channel list` answers "no versions in /c/Lume/versions".** Comparing two deliveries needs the older ones installed with `lume channel add`. This is open question Q4.
 - **38 targets**; the ones a service needs are `shipped`: `x86_64-linux-elf`, `aarch64-linux-elf`, `x86_64-windows-pe`, `wasm32-web-dom`, `wasm32-wasi`.
@@ -19,11 +20,11 @@ What matters for a SaaS:
 
 | Project | `.src` files | What it tells us |
 |---|---:|---|
-| LumeScada | 490 | 51 gaps written for the Lume developers, each with a repro program, and the five design debts D1–D5. Its rules (Lume only, never work around a gap, state the real level) are taken over here. |
+| LumeScada | 490 | Uses PostgreSQL, with the client written in Lume. 51 gaps written for the Lume developers, each with a repro program, and the five design debts D1–D5. Its rules (Lume only, never work around a gap, state the real level) are taken over here. |
 | [LumeClaw](https://github.com/OmegaSoftDLL/LumeClaw) | 187 | A personal AI system, 100% Lume, with `.lcert` certificates and post-quantum crypto. |
-| LumeOS | 124 | An operating system in Lume; boots in QEMU. Exercises the freestanding targets. |
+| LumeOS | 124 | An operating system in Lume; boots in QEMU. Exercises the freestanding targets. It is building its own database in Lume (samples in order on the disk, in the kernel today). |
 
-File counts are ours (excluding `referencia/` and `build/`). The source tree of Lume itself was **not** read: LumeScada marks it off-limits, and nothing here needs it (question Q5). [LumeDesk](https://github.com/OmegaSoftDLL/LumeDesk) (remote access, mesh VPN and RMM, 100% Lume) is a fourth corpus; its files were not counted.
+File counts are ours (excluding `referencia/` and `build/`). The source tree of Lume itself was not read for this research; the owner has since said it may be used as corpus. [LumeDesk](https://github.com/OmegaSoftDLL/LumeDesk) (remote access, mesh VPN and RMM, 100% Lume) is a fourth corpus; its files were not counted.
 
 Together they are about 800 real Lume files that no automatic service compiles when a new delivery comes. That is the corpus.
 

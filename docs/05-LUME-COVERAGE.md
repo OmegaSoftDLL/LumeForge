@@ -27,7 +27,7 @@ A part of Lume enters this table only when the product needs it. Using a feature
 | Part | Where |
 |---|---|
 | `httpd`: HTTP/1.1, HTTP/2, HTTP/3, TLS, WebSocket, uploads, metrics | `api`, `play` |
-| `pgsql`, `pgschema`, `pgtenant`, `jobs`, `cron`, `pgshare` | `store`, `schema`, `queue` |
+| `persist` (tables in files), `table`, `query`, `kv`, `cron` | `forgedb`, `store`, `queue` |
 | `session`, `password`, `totp`, `jwt`, `webauthn`, `oidc`, `saml` | `auth` |
 | `web` in the browser, `wasm32-web-dom`, `lume serve` | `web` |
 | `html` | `pages` |
@@ -47,7 +47,6 @@ A part of Lume enters this table only when the product needs it. Using a feature
 |---|---|
 | `check --json`, `test --coverage`, `prove`, `certify`, `fuzz`, `build`, `verify` | They are what `runner` runs, and what our own CI runs on LumeForge |
 | `fmt`, `lsp`, `debug`, `query` | Daily work on LumeForge |
-| `db` (migrations, checked queries, tenants) | `schema`, `store` |
 | `new saas`, `new client` | The start of `api`; the client of `web`, `cli`, `desk`, `mcp` |
 | `exports`, `doc --json`, `diff-semver` | `metrics` |
 | `channel`, `.lume-version` | `runner` |
@@ -59,5 +58,6 @@ A part of Lume enters this table only when the product needs it. Using a feature
 ## Left out on purpose
 
 - Every `research` command and module (`sentience`, the `lume_*` engines, `lconcurrency`, `ai_runtime`, `capsule`): the release build refuses them.
+- The clients of database servers (`pgsql`, `pgschema`, `pgtenant`, `jobs`, `pgshare`, `mysql`, `redis`) and `lume db`: the data is kept in Lume (ADR-011). LumeScada exercises the PostgreSQL client.
 - Modules that run foreign code (`cpython`, `jvm`, `clr`, `napi`, `cabi`, `lchameleon`, `sqlite`, `duckdb`, `opus`): they would break "Lume only".
 - Kernel, FPGA, GPU, quantum and embedded targets: a SaaS has no need of them. LumeOS covers the kernel side. LumeForge does *run* cases for those targets when a tenant's corpus has them.

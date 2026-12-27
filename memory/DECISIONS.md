@@ -6,11 +6,11 @@ One entry per decision. A decision is changed by a new entry that names the one 
 **Decision:** LumeForge runs a corpus of Lume programs against every delivery and reports regressions, gap states and numbers.
 **Why:** it answers D3, D4 and D5 of the LumeScada gaps file, has a corpus (about 800 files in three projects) and users from the first day, and needs a complete SaaS around it. A generic business SaaS would exercise the shell and teach the language nothing. See `docs/00-RESEARCH.md` section 4.
 
-## ADR-002 — Lume only; PostgreSQL is the one thing outside (2026-12-27)
+## ADR-002 — Lume only; PostgreSQL is the one thing outside (2026-12-27; the PostgreSQL part is replaced by ADR-011)
 **Decision:** every program, test, tool and script is Lume. No module of the library that runs foreign code (`cpython`, `jvm`, `clr`, `napi`, `cabi`, `lchameleon`, `sqlite`, `duckdb`). The object store is reached by its protocol through `std/s3`.
 **Why:** the owner's mandate: "no code is accepted if it is not Lume".
 
-## ADR-003 — Start from `lume new saas` (2026-12-27)
+## ADR-003 — Start from `lume new saas` (2026-12-27; its tenant design is replaced by ADR-011)
 **Decision:** phase 1 begins with the project the installed Lume writes, and keeps its tenant design (row level security through `std/pgtenant`, the start-up check).
 **Why:** it is tested by Lume's own suite, and writing it again would be new code for no gain.
 
@@ -41,3 +41,8 @@ One entry per decision. A decision is changed by a new entry that names the one 
 ## ADR-010 — A public repository, AGPL-3.0 (2026-12-27)
 **Decision:** `OmegaSoftDLL/LumeForge`, public, on the owner's request. License AGPL-3.0-only, the one LumeDesk and LumeScada use.
 **Why:** it is a network service: AGPL makes whoever runs a changed copy as a service publish the changes. Because the repository is public, no local path, name of a person or text of a private repository goes into it.
+## ADR-011 — The database is Lume: forgedb on std/persist, no PostgreSQL (2026-12-27)
+**Decision (the owner's):** nothing is outside Lume. The data is kept by `forgedb`, a module of LumeForge on `std/persist`, with `std/table` and `std/query` for queries. Replaces "PostgreSQL is the one thing outside" of ADR-002, and the tenant design of the template in ADR-003: tenants are kept apart by a folder each and a handle, not by row level security.
+**Why:** Lume has its own storage now, and LumeOS is building a database in Lume; a SaaS that leans on PostgreSQL would leave that part of the language untested. LumeScada already exercises the PostgreSQL client.
+**Cost, accepted:** one `api` machine (the files are local); no SQL; the queue, the sessions and the tenant check, which the library gives only over PostgreSQL, are written here; `runner` reaches the data through `api` only. `std/persist` is `tested` and unmeasured: phase 1 measures it before anything is built on it.
+**Later:** when the database of LumeOS can be used by a program, `metrics` moves to it first.

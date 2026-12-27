@@ -1,17 +1,31 @@
 # 03 — Data model
 
-PostgreSQL 14 or newer. Schema changes only by migration (`lume db new`, `up`, `down`), each with its way back. Every table marked **T** has `tenant_id` and a row level security policy, forced on the owner too; `lume db tenants` checks it in the tests.
+The data is kept by `forgedb`, a module of LumeForge written in Lume on `std/persist` (ADR-011). There is no database server. A table is a file; a change to it happens whole or not at all, and is on the disk before it is acknowledged.
+
+## Layout on the disk
+
+```
+data/
+  schema.tbl                 the version of the layout, and each change applied
+  shared/                    tables without a tenant
+  tenant/<number>/           everything of one tenant, and nothing of another
+    run/<number>/            the large tables, one folder per run
+```
+
+A tenant's number is made by the server. Nothing a person types becomes part of a path.
 
 ## Shared (no tenant)
 
 | Table | Holds |
 |---|---|
-| `tenant` | Name, slug, plan, created. The role of `api` may read it and add to it only |
+| `tenant` | Name, slug, plan, created |
 | `delivery` | Version (`2026.52`), hash, date, the text of its `what-may-break` section |
-| `runner_node` | A runner: system, architecture, the deliveries it has installed, last seen |
+| `runner_node` | A runner: system, architecture, the deliveries it has installed, last seen, the hash of its key |
+| `job` | The queue: what to run, for which tenant and run, state, who took it, until when |
+| `session` | Signed-in sessions |
 | `public_case` | Cases any tenant may read: the repro programs of the public gaps, the conformance vectors |
 
-## Per tenant (T)
+## Per tenant
 
 | Table | Holds |
 |---|---|
@@ -20,9 +34,9 @@ PostgreSQL 14 or newer. Schema changes only by migration (`lume db new`, `up`, `
 | `project` | Name, source (archive or git address and revision), the commands that judge it |
 | `corpus_case` | A file tree by its hash, the command, the expectation (kind, code, file, line, text), the project or gap it belongs to |
 | `run` | Delivery, target, who asked, state, start, end |
-| `case_result` | Run, case, status of the tool, diagnostics (JSON), time in ms, peak memory, where the log is, attempt number |
+| `run/<n>/case_result` | Case, status of the tool, diagnostics (JSON), time in ms, peak memory, where the log is, attempt number |
 | `comparison` | Two runs; counts per verdict; where the report is |
-| `verdict` | Comparison, case, one of `regressed`, `fixed`, `same-pass`, `same-fail`, `flaky`, `broken-before` |
+| `run/<n>/verdict` | Comparison, case, one of `regressed`, `fixed`, `same-pass`, `same-fail`, `flaky`, `broken-before` |
 | `gap` | Number, title, text for the Lume developers (pt-BR), "done when", public or not |
 | `gap_state` | Gap, delivery, `open` / `closed` / `reopened`, the comparison that says so |
 | `metric` | Delivery, project or case, name (`compile_ms`, `binary_bytes`, `any_public`, ...), value |
@@ -31,11 +45,17 @@ PostgreSQL 14 or newer. Schema changes only by migration (`lume db new`, `up`, `
 | `audit_event` | Who did what, when, from where. Only ever added to |
 | `outbox` | Mail and webhooks to send, so that sending is retried and never lost |
 
-The queue tables are those `std/jobs` makes. Sessions shared between `api` machines use `std/pgshare`.
-
 ## Rules
 
-1. A verdict and a gap state are written by `compare` and `gaps` only, from results. There is no route that edits them.
-2. `case_result` rows are never changed after they are written; a re-run is a new attempt.
-3. Logs and archives are in the object store under `tenant/<id>/...`, named by SHA-256; the database keeps the name.
-4. Retention: results for ever (they are the history of the language); logs and binaries for a time set by the plan.
+1. Only `forgedb` opens a table file. Tenant tables are reached through a tenant handle (see `ARCHITECTURE.md`).
+2. The layout changes only by a numbered change in `schema`, with its way back; `api` refuses to start on a layout newer than it knows.
+3. A verdict and a gap state are written by `compare` and `gaps` only, from results. There is no route that edits them.
+4. `case_result` rows are never changed after they are written; a re-run is a new attempt.
+5. A change that touches two tables (a job taken and a run updated) is ordered so that stopping in the middle leaves something a restart repairs, and a test stops it there.
+6. Backup is a copy of `data/` taken under the locks; a test restores one and compares.
+7. Logs and archives are files named by their SHA-256 under the tenant's folder, or objects in a store reached by `std/s3`.
+8. Retention: results for ever (they are the history of the language); logs and binaries for a time set by the plan.
+
+## To be measured in phase 1
+
+`std/persist` is `tested`, not `stable`, and nobody here has loaded it yet. Before phase 2: how many rows a table holds before reading it takes more than 100 ms, what two programs writing at once cost, and what a kill in the middle of a change leaves. What fails goes to `04-LUME-GAPS.pt-BR.md`.

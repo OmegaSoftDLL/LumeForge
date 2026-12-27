@@ -1,7 +1,7 @@
 # MEMORY — LumeForge
 
 > **Last updated:** 2026-12-27
-> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. Next: the owner's answers to Q3–Q8 in `ROADMAP.md`, then phase 1.
+> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. Next: the owner's answers to Q3, Q4, Q6, Q7 in `ROADMAP.md`, then phase 1.
 
 ## 1. Mandate (owner, 2026-12-27)
 1. Build a **complete SaaS in Lume, every part**, whose purpose is to **improve the Lume language**.
@@ -12,12 +12,12 @@
 
 ## 2. Rules
 1. Talk to the owner in Portuguese (pt-BR). Documents in English, gaps file in pt-BR (ADR-008, provisional).
-2. Lume only; PostgreSQL is the one thing outside (ADR-002).
+2. Lume only, the database too: `forgedb` on `std/persist`, no PostgreSQL (ADR-011, the owner's word of 2026-12-27).
 3. The installed `lume` is the source of truth, not the model's memory: `lume manual ai for <word>`, `lume explain <name>`, `lume <command> --help` before writing.
 4. `stable` and `tested` only, never `research` (ADR-004).
 5. Never work around a Lume restriction: `docs/04-LUME-GAPS.pt-BR.md` (ADR-005).
 6. State the real level: `shipped`, `model` or `planned`. Done means a test ran and would have failed otherwise.
-7. Sibling projects are read, never changed. The source tree of Lume itself is not read until the owner answers Q5.
+7. Every Lume project is the owner's and may be read as corpus, the source tree of Lume included (his word, 2026-12-27). They are read, never changed from here.
 8. No secrets and no mocks. LF line endings.
 9. Git: its own repository, public, `OmegaSoftDLL/LumeForge` (ADR-010). Nothing private goes in: no local paths, no names of people, no text copied from private repositories.
 

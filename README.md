@@ -2,7 +2,7 @@
 
 A multi-tenant SaaS, written entirely in [Lume](https://github.com/OmegaSoftDLL/Lume), whose product is **evidence about Lume itself**: it compiles, tests, proves and fuzzes a corpus of real Lume programs against every delivery of the language, and tells which delivery broke what, which gap is closed, and how fast and how typed the language is today.
 
-> **Golden rule:** every line of LumeForge is Lume. The only thing outside Lume is PostgreSQL. A restriction of Lume is never worked around: it is written in [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) with a small program that shows it, and the work goes on elsewhere.
+> **Golden rule:** every line of LumeForge is Lume, the database included: the data is kept by a store written in Lume, and there is no database server. A restriction of Lume is never worked around: it is written in [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) with a small program that shows it, and the work goes on elsewhere.
 
 **Status: planning.** No program exists yet; this repository holds the plan and the documents. Em português: [`README-PTBR.md`](README-PTBR.md).
 

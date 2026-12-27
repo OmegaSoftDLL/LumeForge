@@ -5,15 +5,16 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | Module | What it owns | May use | Lume library | Phase |
 |---|---|---|---|:-:|
 | `core` | Pure rules: plans, roles, expectations, the verdict of a case, the state of a gap, crash signatures. No I/O | — | `decimal`, `datetime`, `regex` | 1 |
-| `schema` | Migrations with their way back | — | `pgschema` (`lume db`) | 1 |
-| `store` | Every query. Tenant rows only inside `pgtenant_run` | `core`, `schema` | `pgsql`, `pgtenant` | 1 |
+| `forgedb` | The data: table files, the tenant handle, indexes in memory, backup and restore. The only module that opens a table | — | `persist`, `table`, `query`, `hash` | 1 |
+| `schema` | The numbered changes of the layout, with their way back | `forgedb` | — | 1 |
+| `store` | Every read and write the product does, by name (`member_by_email`, `run_add`). Tenant rows only through a tenant handle | `core`, `forgedb`, `schema` | — | 1 |
 | `auth` | Sign-up, sign-in, sessions, roles, API tokens | `core`, `store` | `session`, `password`, `jwt`, `totp`; later `webauthn`, `oidc`, `saml` | 1, 8 |
 | `api` | Routes, JSON in and out, WebSocket, the OpenAPI file | `core`, `store`, `auth`, `queue` | `httpd`, `json`, `config`, `observe`, `otlp`, `redact` | 1 |
 | `pages` | Pages made by the server (sign-in, reports that must open without scripts) | `core` | `html` | 1 |
-| `queue` | What a job is; putting and taking | `core`, `store` | `jobs`, `cron` | 2 |
+| `queue` | What a job is; putting, taking, giving back when its time passes | `core`, `store` | `cron` | 2 |
 | `corpus` | Receiving a project or a case, unpacking, hashing | `core`, `store`, `blob` | `deflate`, `zstd`, `hash`, `yaml` | 2 |
 | `blob` | Logs and archives in an object store | — | `s3` | 2 |
-| `runner` | Taking a job, running a Lume tool confined, reading its answer | `core`, `queue`, `blob` | `confine`, `supervise`, `process`, `par`, `json`, `sh` | 2 |
+| `runner` | Asking `api` for a job, running a Lume tool confined, sending the answer | `core`, the API only | `confine`, `supervise`, `process`, `par`, `json`, `sh`, `http` | 2 |
 | `compare` | Two runs into verdicts; the report | `core`, `store` | `table`, `query`, `csv` | 3 |
 | `gaps` | Gaps, their cases, state per delivery, the pt-BR export | `core`, `store`, `compare` | — | 4 |
 | `web` | The browser application | the API only, through the typed client | `web` (target `wasm32-web-dom`, `lume serve`) | 5 |
@@ -34,6 +35,6 @@ Each module is a folder with its own tests. A module imports only the ones liste
 
 1. `core` has no `use` of anything that does I/O. Every function there with a rule in it has `requires`/`ensures` or a `law`, and `lume prove core/...` is part of `lume verify`.
 2. `web`, `cli`, `desk` and `mcp` know the server only through the client generated from the OpenAPI file. The file is written once, in `api`.
-3. `runner` never imports `auth`, `billing` or `secrets`.
+3. `runner` never imports `forgedb`, `store`, `auth`, `billing` or `secrets`.
 4. A module of the library with state `tested` is named as such in the module's own README, with what its row in `lume manual ai` says it was run on. `research` is never used (ADR-004).
 5. Done means a test ran and would have failed otherwise.
