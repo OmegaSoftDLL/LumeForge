@@ -1,0 +1,2 @@
+fn spin(n: int) -> int = spin(n + 1)
+print spin(0)

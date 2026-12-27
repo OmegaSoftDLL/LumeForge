@@ -1,0 +1,33 @@
+## p1.src -- how std/persist behaves with n rows: one change of n rows, opening again, one more row, reading one.
+##   lume run p1.src FILE N
+use std/persist
+
+fn ms(a: int, b: int) -> int = (b - a) / 1000000
+
+fn fill(d, i: int, n: int) = if i >= n then d else fill(persist_put(d, [str(i), "member " + str(i), str(i * 7)]), i + 1, n)
+
+fn main()
+    let path = os_arg_at(1)
+    let n = toint(os_arg_at(2))
+    let cols = [{name: "id", type: "int"}, {name: "name", type: "str"}, {name: "score", type: "int"}]
+    let t0 = os_monotonic_ns()
+    let t = persist_table(path, cols, 1)
+    print "open empty ok={t.ok} err={t.err}"
+    let t1 = os_monotonic_ns()
+    let u = persist_change(t, fn(d) => fill(d, 0, n))
+    let t2 = os_monotonic_ns()
+    print "one change of {n} rows: {ms(t1, t2)} ms ok={u.ok} err={u.err} count={persist_count(u)}"
+    let v = persist_table(path, cols, 1)
+    let t3 = os_monotonic_ns()
+    print "open again: {ms(t2, t3)} ms count={persist_count(v)}"
+    let w = persist_set(v, [str(n), "one more", "1"])
+    let t4 = os_monotonic_ns()
+    print "one row more: {ms(t3, t4)} ms ok={w.ok}"
+    let g = persist_get(w, [str(n / 2)])
+    let t5 = os_monotonic_ns()
+    print "get one: {(t5 - t4) / 1000} us ok={g.ok}"
+    let rows = persist_rows(w)
+    let t6 = os_monotonic_ns()
+    print "rows in key order: {ms(t5, t6)} ms n={count(rows)}"
+
+main()

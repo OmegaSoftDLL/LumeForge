@@ -1,0 +1,12 @@
+## w1.src -- runs a wasm32-wasi build of a Lume program inside Lume, and prints what it wrote
+use std/wasmrun
+fn main()
+    let bytes = buf_from_str(fs_read_file(os_arg_at(1)))
+    let r = wasm_load(bytes)
+    if r.ok != 1 then
+        print "load failed at {r.at}: {r.err}"
+    else
+        let a = wasi_run(r.mod, wasi_options(), wasm_limits())
+        print "ok={a.ok} kind={a.kind} code={a.code} used={a.used} err=[{a.err}]"
+        print a.out
+main()

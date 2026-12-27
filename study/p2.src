@@ -1,0 +1,34 @@
+## p2.src -- std/persist with several programs, and with a program that is killed.
+##   p2 inc FILE N     N times: read the counter and write it plus one, as one change
+##   p2 spam FILE ACK  for ever: write row i, then append i to ACK (what was acknowledged)
+##   p2 count FILE     the counter, and how many rows
+use std/persist
+
+fn cols() = [{name: "k", type: "str"}, {name: "v", type: "int"}]
+
+fn now(d) -> int = match persist_get(d, ["counter"])
+    {ok: 1, row: [_, v]} => toint(v)
+    _                    => 0
+
+fn inc(t, i: int, n: int) = if i >= n then t else inc(persist_change(t, fn(d) => persist_put(d, ["counter", str(now(d) + 1)])), i + 1, n)
+
+fn spam(t, i: int, ack: str) =
+    let u = persist_set(t, ["row" + str(i), str(i)])
+    let z = if u.ok == 1 then fs_append_sync(ack, str(i) + "\n") else 0
+    if u.ok == 1 then spam(u, i + 1, ack) else u
+
+fn main()
+    let what = os_arg_at(1)
+    let t = persist_table(os_arg_at(2), cols(), 1)
+    if t.ok != 1 then
+        print "cannot open: {t.err}"
+    else if what == "inc" then
+        let u = inc(t, 0, toint(os_arg_at(3)))
+        print "inc done ok={u.ok} err={u.err} counter={now(u)}"
+    else if what == "spam" then
+        let u = spam(t, 0, os_arg_at(3))
+        print "spam stopped: {u.err}"
+    else
+        print "counter={now(t)} rows={persist_count(t)}"
+
+main()

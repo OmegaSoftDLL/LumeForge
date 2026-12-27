@@ -1,0 +1,8 @@
+type Shape = enum Circle(r: int) | Square(side: int)
+fn area(s: Shape) -> int = match s
+    Circle(r)    => 3 * r * r
+    Square(side) => side * side
+fn fib(n: int) -> int = if n < 2 then n else fib(n - 1) + fib(n - 2)
+fn total(xs: [int]) -> int = xs.fold(0, fn(acc, x) => acc + x)
+print "area {area(Circle(2))} {area(Square(5))} fib {fib(20)} total {total([1, 2, 3].map(fn(x) => x * 2))}"
+print "text {"abc".upper()} {slice("lumeforge", 4, 9)} {7 / 2} {0 - 7 / 2} {7 % 3}"

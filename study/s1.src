@@ -1,0 +1,73 @@
+## s1.src -- the base of phase 1, in small: std/httpd with two worker processes, std/session, and the data in std/persist
+## (no database server). Two teams sign up; each sees only itself; a counter of each team is raised by both workers at once.
+##   lume test s1.src
+use std/httpd
+use std/http
+use std/session
+use std/json
+use std/persist
+use std/text
+
+fn s1_teams(dir) = persist_table(dir + "/team.tbl", [{name: "slug", type: "str"}, {name: "hits", type: "int"}], 1)
+fn s1_hits(d, slug) -> int = match persist_get(d, [slug])
+    {ok: 1, row: [_, n]} => toint(n)
+    _                    => 0 - 1
+fn s1_who(s, q) = let v = session_get(s, q) in if json_is_null(v) or not json_has(v, "t") then "" else json_str(json_get(v, "t"))
+
+fn s1_signup(s, q) =
+    let slug = str_trim(httpd_form(q, "slug")) in
+    let t = persist_change(s1_teams(q.env), fn(d) => if s1_hits(d, slug) >= 0 then persist_refuse(d, "taken") else persist_put(d, [slug, "0"])) in
+    if t.ok == 1 then session_start(s, q, httpd_text(201, "welcome " + slug + "\n"), jv_obj([jv_field("t", jv_str(slug))]))
+    else if t.err == "taken" then httpd_text(409, "taken\n") else httpd_text(503, t.err + "\n")
+fn s1_hit(s, q) =
+    let slug = s1_who(s, q) in
+    if slug == "" then httpd_text(401, "sign in first\n")
+    else let t = persist_change(s1_teams(q.env), fn(d) => persist_put(d, [slug, str(s1_hits(d, slug) + 1)])) in httpd_text(if t.ok == 1 then 200 else 503, str(s1_hits(t, slug)) + "\n")
+fn s1_me(s, q) = let slug = s1_who(s, q) in if slug == "" then httpd_text(401, "sign in first\n") else httpd_text(200, slug + " " + str(s1_hits(s1_teams(q.env), slug)) + "\n")
+
+fn s1_app(s) = httpd_app([
+    httpd_route("POST", "/signup", fn(q) => s1_signup(s, q)),
+    httpd_route("POST", "/hit", fn(q) => s1_hit(s, q)),
+    httpd_route("GET", "/me", fn(q) => s1_me(s, q)),
+    httpd_health("/health")
+  ], [session_same_site(Nil)])
+
+## --- the test: a client of std/http against the server in another process ---
+fn s1_kv(k, v) = {k: k, v: v}
+fn s1_go(p, method, path, cookie, body) =
+    let hs = Cons(s1_kv("Content-Type", "application/x-www-form-urlencoded"), if cookie == "" then Nil else [s1_kv("Cookie", cookie)]) in
+    ht_go(method, "http://127.0.0.1:" + str(p) + path, hs, body, http_policy(10000, 0, "any"), 5)
+fn s1_cookie(r) = let c = http_header(r, "set-cookie") in let i = str_find(c, ";", 0) in if i < 0 then c else slice(c, 0, i)
+fn s1_many(p, cookie, n) = if n <= 0 then "" else let r = s1_go(p, "POST", "/hit", cookie, "") in if n == 1 then str_trim(r.body) else s1_many(p, cookie, n - 1)
+fn s1_is(got, want) = if got == want then true else let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in false
+
+fn s1_flows(p) =
+    let a = s1_go(p, "POST", "/signup", "", "slug=acme") in
+    let b = s1_go(p, "POST", "/signup", "", "slug=beta") in
+    let again = s1_go(p, "POST", "/signup", "", "slug=acme") in
+    let ca = s1_cookie(a) in
+    let cb = s1_cookie(b) in
+    let nobody = s1_go(p, "GET", "/me", "", "") in
+    let forged = s1_go(p, "GET", "/me", slice(ca, 0, count(ca) - 3) + "abc", "") in
+    let ha = s1_many(p, ca, 25) in
+    let hb = s1_many(p, cb, 7) in
+    let ma = s1_go(p, "GET", "/me", ca, "") in
+    let mb = s1_go(p, "GET", "/me", cb, "") in
+    s1_is(str(a.status) + " " + str(b.status) + " " + str(again.status) + " " + str(nobody.status) + " " + str(forged.status), "201 201 409 401 401") and
+    s1_is(ha + " " + hb, "25 7") and s1_is(str_trim(ma.body) + " | " + str_trim(mb.body), "acme 25 | beta 7")
+
+fn s1_port(f, n) = let p = toint(fs_read_file(f)) in if p > 0 or n == 0 then p else let z = os_sleep_ms(50) in s1_port(f, n - 1)
+fn test_two_teams_two_workers_no_database() =
+    let dir = "s1_data_" + str(os_getpid()) in
+    let f = dir + ".port" in
+    let y = fs_mkdir(dir) + fs_remove(f) in
+    let s = {session_new("s1", session_keys(session_key())) with plain: true} in
+    let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => dir, ready: fn(p) => fs_write_sync(f, str(p))} in
+    let pid = (unsafe os_fork()) in
+    if pid == 0 then
+        (let r = httpd_run(o, s1_app(s)) in let e = os_exit(0) in false)
+    else
+        let p = s1_port(f, 200) in
+        let r = p > 0 and s1_flows(p) in
+        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + fs_remove(dir + "/team.tbl") + fs_remove(dir + "/team.tbl.lock") + fs_remove(dir) in
+        r

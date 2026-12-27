@@ -1,7 +1,7 @@
 # MEMORY — LumeForge
 
 > **Last updated:** 2026-12-27
-> **Phase marker:** `PHASE_0_PLAN_DONE` — documents written, no program yet. The owner said: do not start yet. Next: his word to start, and the open questions of `ROADMAP.md`.
+> **Phase marker:** `PHASE_0_STUDY_DONE` — documents written, the language studied by running it (`study/`), the product not started. The owner said: do not start yet. Next: his word to start, and the open questions of `ROADMAP.md`.
 
 ## 1. Mandate (owner, 2026-12-27)
 1. Build a **complete SaaS in Lume, every part**, whose purpose is to **improve the Lume language**.
@@ -23,7 +23,7 @@
 9. Git: its own repository, public, `OmegaSoftDLL/LumeForge` (ADR-010). Nothing private goes in: no local paths, no names of people, no text copied from private repositories.
 
 ## 3. Facts
-- Lume `1.3.0`, delivery `2026.52 (2187f5d9)`. `lume channel list` shows no other version installed.
+- Lume `1.3.0`, delivery `2026.52.1 (df4d069f)` since 2026-12-27 (the study ran on `2026.52`). What was run and learned: `memory/LUME_KNOWLEDGE.md`, programs in `study/`.
 - `lume new saas DIR` writes the starting project of phase 1.
 - Corpus at hand: LumeScada 490 `.src`, LumeClaw 187, LumeOS 124, LumeDesk (not counted yet), and the 51 gap programs of LumeScada.
 

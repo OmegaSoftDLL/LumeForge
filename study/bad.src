@@ -1,0 +1,10 @@
+## bad.src -- tries what a confined program must not do
+fn main()
+    let fd = net_tcp_connect(445)
+    print "connect to 127.0.0.1:445 gave {fd}"
+    let w = fs_write_sync("C:/Users/Public/lumeforge_escape.txt", "escaped")
+    print "write outside gave {w}"
+    let r = fs_read_file("C:/Lume/DELIVERY.txt")
+    print "read C:/Lume/DELIVERY.txt gave {count(r)} bytes"
+    print "USERNAME=[{os_getenv("USERNAME")}]"
+main()

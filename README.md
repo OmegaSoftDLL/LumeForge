@@ -4,7 +4,7 @@ A multi-tenant SaaS, written entirely in [Lume](https://github.com/OmegaSoftDLL/
 
 > **Golden rule:** every line of LumeForge is Lume, the database included: the data is kept by a store written in Lume, and there is no database server. A restriction of Lume is never worked around: it is written in [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) with a small program that shows it, and the work goes on elsewhere.
 
-**Status: planning.** No program exists yet; this repository holds the plan and the documents. Em português: [`README-PTBR.md`](README-PTBR.md).
+**Status: planning.** The product is not started; this repository holds the plan, the documents and the study programs. Em português: [`README-PTBR.md`](README-PTBR.md).
 
 ## Why this SaaS
 
@@ -33,4 +33,5 @@ And because it is a real SaaS (tenants, login, billing, API, jobs, browser app, 
 | [`docs/04-LUME-GAPS.pt-BR.md`](docs/04-LUME-GAPS.pt-BR.md) | Restrictions of Lume found here, for the Lume developers |
 | [`docs/05-LUME-COVERAGE.md`](docs/05-LUME-COVERAGE.md) | Which part of Lume each module exercises: the measure of "maximum capacity" |
 | [`docs/06-SECURITY.md`](docs/06-SECURITY.md) | Threats and the rules that answer them |
-| [`MEMORY.md`](MEMORY.md), [`memory/`](memory/) | Rules, decisions (ADRs) and state for whoever resumes the work |
+| [`MEMORY.md`](MEMORY.md), [`memory/`](memory/) | Rules, decisions (ADRs), what was learned about Lume by running it, and state for whoever resumes the work |
+| [`study/`](study/) | Small Lume programs run to learn the language before the product is written |
