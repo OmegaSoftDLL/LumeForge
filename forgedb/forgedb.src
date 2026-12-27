@@ -9,9 +9,10 @@
 ##   fdb_tenant(db, number) -> h                 the handle of a tenant. Only `auth` calls it, with a number the server made:
 ##                                               nothing a person types becomes part of a path
 ##   fdb_table(h, def) -> t                      a table of that tenant
+##   fdb_run(h, run) -> h                        the handle of the folder of one run of that tenant, for its large tables (fdb_table)
 ##   fdb_tenants(db) -> [number]                 the tenants that have a folder
-##   fdb_backup(db, to, shared, tenant) -> n     copies every table there is, each one under its own lock, into the folder
-##                                               `to` (same layout); shared and tenant are the lists of defs. n: tables copied, -1 on failure
+##   fdb_backup(db, to, shared, tenant, runs) -> n     copies every table there is, each one under its own lock, into the folder
+##                                               `to` (same layout); shared, tenant and runs are the lists of defs. n: tables copied, -1 on failure
 ##   fdb_restore(from, dir) -> n                 a backup becomes the data of `dir`, which must not exist yet
 ##   fdb_blob_put(h, data) -> hash               a file of that tenant named by the SHA-256 of what it holds; fdb_blob_get(h, hash) -> {ok, data}
 ##   fdb_drop(dir)                               takes the data of a folder away, all of it
@@ -88,6 +89,15 @@ fn fdb_copy_blobs(from: str, to: str) -> int =
         let z = fs_mkdir(to) in
         fdb_copy_names(from, to, str_lines(fs_read_dir(from)))
 
+## --- the folder of one run of a tenant, for its large tables: tenant/<number>/run/<run>/ ---------------------------------------------
+fn fdb_run(h, run: int) =
+    if h.number < 1 or run < 1 then
+        {dir: h.dir, number: 0}
+    else
+        let z = fs_mkdir(h.dir) + fs_mkdir(h.dir + "/run") in
+        {dir: h.dir + "/run/" + str(run), number: h.number}
+fn fdb_runs_in(folder: str) = fdb_numbers(str_lines(fs_read_dir(folder + "/run")))
+
 ## --- backup: each table copied while no program writes it; the files by hash as they are -------------------------------------------------
 fn fdb_copy_one(folder: str, def, to: str) -> int =
     let p = folder + "/" + def.name + ".tbl" in
@@ -98,20 +108,32 @@ fn fdb_copy_one(folder: str, def, to: str) -> int =
 fn fdb_copy_all(folder: str, defs, to: str, n: int) -> int = match defs
     Nil        => n
     Cons(h, t) => let r = fdb_copy_one(folder, h, to) in if r < 0 then r else fdb_copy_all(folder, t, to, n + r)
-fn fdb_copy_tenant(from: str, defs, to: str) -> int =
+fn fdb_copy_runs(from: str, ids, defs, to: str, n: int) -> int = match ids
+    Nil        => n
+    Cons(h, t) => let z = fs_mkdir(to + "/run") + fs_mkdir(to + "/run/" + str(h)) in
+        let r = fdb_copy_all(from + "/run/" + str(h), defs, to + "/run/" + str(h), 0) in
+        if r < 0 then
+            r
+        else
+            fdb_copy_runs(from, t, defs, to, n + r)
+fn fdb_copy_tenant(from: str, defs, runs, to: str) -> int =
     let z = fs_mkdir(to) in
     if fdb_copy_blobs(from + "/blob", to + "/blob") < 0 then
         0 - 1
     else
-        fdb_copy_all(from, defs, to, 0)
-fn fdb_copy_tenants(db, ids, defs, to: str, n: int) -> int = match ids
+        let a = fdb_copy_all(from, defs, to, 0) in
+        if a < 0 then
+            a
+        else
+            fdb_copy_runs(from, fdb_runs_in(from), runs, to, a)
+fn fdb_copy_tenants(db, ids, defs, runs, to: str, n: int) -> int = match ids
     Nil        => n
-    Cons(h, t) => let r = fdb_copy_tenant(db.dir + "/tenant/" + str(h), defs, to + "/tenant/" + str(h)) in
+    Cons(h, t) => let r = fdb_copy_tenant(db.dir + "/tenant/" + str(h), defs, runs, to + "/tenant/" + str(h)) in
         if r < 0 then
             r
         else
-            fdb_copy_tenants(db, t, defs, to, n + r)
-fn fdb_backup(db, to: str, shared, tenant) -> int =
+            fdb_copy_tenants(db, t, defs, runs, to, n + r)
+fn fdb_backup(db, to: str, shared, tenant, runs) -> int =
     if fs_path_exists(to) == 1 then
         0 - 1
     else
@@ -120,7 +142,7 @@ fn fdb_backup(db, to: str, shared, tenant) -> int =
         if a < 0 then
             a
         else
-            fdb_copy_tenants(db, fdb_tenants(db), tenant, to, a)
+            fdb_copy_tenants(db, fdb_tenants(db), tenant, runs, to, a)
 
 ## --- restore: the files of a backup, as they are, into a folder that is not there yet ---------------------------------------------------
 fn fdb_tbl(name: str) -> bool = count(name) > 4 and slice(name, count(name) - 4, count(name)) == ".tbl"
@@ -134,9 +156,23 @@ fn fdb_put_folder(from: str, dir: str) -> int =
         0 - 1
     else
         fdb_put_files(from, dir, str_lines(fs_read_dir(from)), 0)
+fn fdb_put_runs(from: str, dir: str, ids, n: int) -> int = match ids
+    Nil        => n
+    Cons(h, t) => let z = fs_mkdir(dir + "/run") in
+        let r = fdb_put_folder(from + "/run/" + str(h), dir + "/run/" + str(h)) in
+        if r < 0 then
+            r
+        else
+            fdb_put_runs(from, dir, t, n + r)
+fn fdb_put_tenant(from: str, dir: str) -> int =
+    let a = fdb_put_folder(from, dir) in
+    if a < 0 then
+        a
+    else
+        fdb_put_runs(from, dir, fdb_runs_in(from), a)
 fn fdb_put_tenants(from: str, dir: str, ids, n: int) -> int = match ids
     Nil        => n
-    Cons(h, t) => let r = fdb_put_folder(from + "/tenant/" + str(h), dir + "/tenant/" + str(h)) in
+    Cons(h, t) => let r = fdb_put_tenant(from + "/tenant/" + str(h), dir + "/tenant/" + str(h)) in
         if r < 0 then
             r
         else
@@ -157,9 +193,13 @@ fn fdb_rm_files(dir: str, names) = match names
     Nil        => 0
     Cons(h, t) => fs_remove(dir + "/" + h) + fdb_rm_files(dir, t)
 fn fdb_rm_folder(dir: str) = fdb_rm_files(dir, str_lines(fs_read_dir(dir))) + fs_rmdir(dir)
+fn fdb_rm_runs(folder: str, ids) = match ids
+    Nil        => 0
+    Cons(h, t) => fdb_rm_folder(folder + "/run/" + str(h)) + fdb_rm_runs(folder, t)
+fn fdb_rm_tenant(folder: str) = fdb_rm_runs(folder, fdb_runs_in(folder)) + fdb_rm_folder(folder + "/run") + fdb_rm_folder(folder + "/blob") + fdb_rm_folder(folder)
 fn fdb_rm_ids(dir: str, ids) = match ids
     Nil        => 0
-    Cons(h, t) => fdb_rm_folder(dir + "/tenant/" + str(h) + "/blob") + fdb_rm_folder(dir + "/tenant/" + str(h)) + fdb_rm_ids(dir, t)
+    Cons(h, t) => fdb_rm_tenant(dir + "/tenant/" + str(h)) + fdb_rm_ids(dir, t)
 fn fdb_drop(dir: str) = fdb_rm_ids(dir, fdb_tenants({dir: dir})) + fdb_rm_folder(dir + "/tenant") + fdb_rm_folder(dir + "/shared") + fdb_rm_folder(dir)
 ## --- tests ------------------------------------------------------------------------------------------------------------------------
 fn ft_is(got: str, want: str) -> bool =
@@ -193,8 +233,8 @@ fn test_a_backup_restores() =
     let s = persist_set(fdb_shared(db, ft_def()), ["1", "shared"]) in
     let a = persist_set(persist_set(fdb_table(fdb_tenant(db, 1), ft_def()), ["1", "a"]), ["2", "b"]) in
     let b = persist_set(fdb_table(fdb_tenant(db, 12), ft_def()), ["9", "z"]) in
-    let n = fdb_backup(db, dir + "_bak", [ft_def()], [ft_def()]) in
-    let twice = fdb_backup(db, dir + "_bak", [ft_def()], [ft_def()]) in
+    let n = fdb_backup(db, dir + "_bak", [ft_def()], [ft_def()], [ft_def()]) in
+    let twice = fdb_backup(db, dir + "_bak", [ft_def()], [ft_def()], [ft_def()]) in
     let later = persist_set(fdb_table(fdb_tenant(db, 1), ft_def()), ["2", "changed after the backup"]) in
     let m = fdb_restore(dir + "_bak", dir + "_new") in
     let over = fdb_restore(dir + "_bak", dir) in
@@ -242,9 +282,25 @@ fn test_files_by_hash_are_of_their_tenant_and_in_the_backup() =
     let other = fdb_blob_get(fdb_tenant(db, 2), k) in
     let bad = fdb_blob_get(fdb_tenant(db, 1), "../../shared/x") in
     let none = fdb_blob_put(fdb_tenant(db, 0), "x") in
-    let n = fdb_backup(db, dir + "_bak", Nil, Nil) in
+    let n = fdb_backup(db, dir + "_bak", Nil, Nil, Nil) in
     let m = fdb_restore(dir + "_bak", dir + "_new") in
     let got = fdb_blob_get(fdb_tenant({dir: dir + "_new"}, 1), k) in
     let r = ft_is(str(count(k)) + " " + str(k == again) + str(other.ok) + str(bad.ok) + " [" + none + "] " + str(n) + str(m) + " " + got.data, "64 100 [] 00 fn main() = 1\n") in
     let z = ft_rm(dir) + ft_rm(dir + "_bak") + ft_rm(dir + "_new") in
     r and ft_is(str(fs_path_exists(dir)) + str(fs_path_exists(dir + "_new")), "00")
+
+fn test_the_tables_of_a_run_are_in_its_folder_and_in_the_backup() =
+    let dir = "fdb_t5_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let a = persist_set(fdb_table(fdb_run(h, 1), ft_def()), ["1", "of run one"]) in
+    let b = persist_set(fdb_table(fdb_run(h, 12), ft_def()), ["1", "of run twelve"]) in
+    let none = fdb_table(fdb_run(h, 0), ft_def()) in
+    let other = fdb_table(fdb_run(fdb_tenant(db, 2), 1), ft_def()) in
+    let n = fdb_backup(db, dir + "_bak", Nil, Nil, [ft_def()]) in
+    let m = fdb_restore(dir + "_bak", dir + "_new") in
+    let nh = fdb_tenant({dir: dir + "_new"}, 1) in
+    let r = ft_is(str(a.ok) + str(b.ok) + str(none.ok) + " " + ft_name(other, 1) + " " + str(n) + str(m) + " " + ft_name(fdb_table(fdb_run(nh, 1), ft_def()), 1) + " | " + ft_name(fdb_table(fdb_run(nh, 12), ft_def()), 1),
+                  "110 (none) 33 of run one | of run twelve") in
+    let z = ft_rm(dir) + ft_rm(dir + "_bak") + ft_rm(dir + "_new") in
+    r and ft_is(str(fs_path_exists(dir)) + str(fs_path_exists(dir + "_bak")) + str(fs_path_exists(dir + "_new")), "000")

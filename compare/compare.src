@@ -1,0 +1,57 @@
+## compare.src -- two runs of a project into verdicts. The verdict of a case is core_verdict of its outcome before and after: no
+## function here, and no route, sets one by hand.
+##
+##   cmp_runs(h, before, after) -> {ok, err, number}     the comparison of two runs of the same project, over the cases the project
+##                                  has now. err: "run" (one of them is not a run of this tenant), "project" (they are of two
+##                                  projects), "same" (one run against itself), or a failure of ours
+##   cmp_report(h, number) -> {ok, c, verdicts}          c: the comparison with its counts; verdicts: [{item, verdict}]
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+
+fn cmp_verdicts(cases, rb, ra) = match cases
+    Nil        => Nil
+    Cons(c, t) => Cons({item: c.number, verdict: core_verdict_name(core_verdict(st_outcome(rb, c.number), st_outcome(ra, c.number)))}, cmp_verdicts(t, rb, ra))
+fn cmp_no(err: str) = {ok: false, err: err, number: 0}
+fn cmp_write(h, before: int, after: int, project: int) =
+    let n = st_comparison_add(h, before, after, cmp_verdicts(st_cases(h, project), st_results(h, before), st_results(h, after))) in
+    if n < 1 then
+        cmp_no("the comparison was not written")
+    else
+        {ok: true, err: "", number: n}
+fn cmp_runs(h, before: int, after: int) =
+    let b = st_run(h, before) in
+    let a = st_run(h, after) in
+    if (not b.ok) or not a.ok then cmp_no("run")
+    else if b.project != a.project then cmp_no("project")
+    else if before == after then cmp_no("same")
+    else cmp_write(h, before, after, a.project)
+fn cmp_report(h, number: int) = let c = st_comparison(h, number) in {ok: c.ok, c: c, verdicts: st_verdicts(h, c)}
+
+fn cmt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn cmt_vs(vs) = match vs
+    Nil        => ""
+    Cons(h, t) => str(h.item) + ":" + h.verdict + " " + cmt_vs(t)
+fn cmt_case(h, command: str) = (st_case_add(h, "free", 1, "tree", command, "pass", "", "")).number
+fn test_two_runs_become_verdicts() =
+    let dir = "compare_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") + st_project_add(h, "free", "two", "", "") in
+    let cs = str(cmt_case(h, "check")) + str(cmt_case(h, "test")) + str(cmt_case(h, "run")) + str(cmt_case(h, "prove")) + str(cmt_case(h, "build")) + str(cmt_case(h, "check")) in
+    let r1 = st_run_add(h, 1, "2026.51.35", 1) in
+    let r2 = st_run_add(h, 1, "2026.52", 1) in
+    let r3 = st_run_add(h, 2, "2026.52", 1) in
+    let w = st_result_add(h, 1, 1, true, "pass", 1, "") and st_result_add(h, 2, 1, false, "fail", 1, "") and st_result_add(h, 1, 2, false, "fail", 1, "") and st_result_add(h, 2, 2, true, "pass", 1, "") and st_result_add(h, 1, 3, true, "pass", 1, "") and st_result_add(h, 2, 3, true, "pass", 1, "") and st_result_add(h, 1, 4, false, "fail", 1, "") and st_result_add(h, 2, 4, false, "fail", 1, "") and st_result_add(h, 1, 5, true, "pass", 1, "") and st_result_add(h, 2, 5, true, "pass", 1, "") and st_result_add(h, 2, 5, false, "fail", 1, "") and st_result_add(h, 2, 6, true, "pass", 1, "") in
+    let c = cmp_runs(h, 1, 2) in
+    let rep = cmp_report(h, c.number) in
+    let back = cmp_report(h, (cmp_runs(h, 2, 1)).number) in
+    let bad = (cmp_runs(h, 1, 9)).err + " " + (cmp_runs(h, 1, 3)).err + " " + (cmp_runs(h, 2, 2)).err + " " + (cmp_runs(fdb_tenant(db, 2), 1, 2)).err in
+    let r = cmt_is(p + cs + str(r1) + str(r2) + str(r3) + str(w) + " " + str(c.ok) + str(c.number) + " " + cmt_vs(rep.verdicts) + "| " + str(rep.c.regressed) + str(rep.c.fixed) + str(rep.c.same_pass) + str(rep.c.same_fail) + str(rep.c.flaky) + str(rep.c.broken_before) + str(rep.c.not_judged), "1234561231 11 1:regressed 2:fixed 3:same-pass 4:same-fail 5:flaky 6:broken-before | 1111110") in
+    let z = fdb_drop(dir) in
+    r and cmt_is(cmt_vs(back.verdicts) + "| " + bad + " " + str((cmp_report(fdb_tenant(db, 2), 1)).ok), "1:fixed 2:regressed 3:same-pass 4:same-fail 5:flaky 6:not-judged | run project same run 0")

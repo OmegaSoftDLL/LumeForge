@@ -23,7 +23,7 @@ fn fm_migrate(st) =
     else
         "the change of layout failed: " + r.err
 fn fm_backup(st, to: str) =
-    let n = if to == "" then 0 - 1 else fdb_backup(fdb_open(st.data), to, Cons(schema_def(), st_shared_defs()), st_tenant_defs()) in
+    let n = if to == "" then 0 - 1 else fdb_backup(fdb_open(st.data), to, Cons(schema_def(), st_shared_defs()), st_tenant_defs(), st_run_defs()) in
     if n < 0 then
         "the backup failed (the folder must not exist yet)"
     else

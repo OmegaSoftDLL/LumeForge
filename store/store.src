@@ -15,8 +15,9 @@ fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", 
 fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() = [st_tenant_def(), st_job_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def()]
+fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def()]
+fn st_run_defs() = [st_result_def(), st_verdict_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -236,5 +237,143 @@ fn test_cases_and_runs_of_a_project() =
     let r2 = st_run_add(h, 1, "2026.52", 1) in
     let gone = st_project_remove(h, 2) in
     let r = so_is(p + str(a.number) + str(b.number) + str(c.number) + a.err + " " + so_cases(st_cases(h, 1)) + "| " + so_cases(st_cases(h, 2)) + "| " + so_cases(st_cases(fdb_tenant(db, 2), 1)) + "| " + str(r1) + str(r2) + " " + str(list_len(st_runs(h))) + " " + str((st_project(h, 1)).ok) + str((st_project(h, 2)).ok) + str((st_project(h, 9)).ok) + str((st_project(fdb_tenant(db, 2), 1)).ok), "123 1:check/pass 3:test/pass | 2:run/fail | | 12 2 1000") in
+    let z = so_rm(dir) in
+    r
+
+## --- results, verdicts, comparisons, runners (phase 3). A result is never changed: a case run again is one attempt more. The results and
+## the verdicts of a run are in the folder of that run (fdb_run) ----------------------------------------------------------------------------
+fn st_result_def() = fdb_def("case_result", [st_col("item", "int"), st_col("attempt", "int"), st_col("tool_ok", "int"), st_col("outcome", "str"), st_col("ms", "int"), st_col("log", "str"), st_col("created", "int")], 2)
+fn st_verdict_def() = fdb_def("verdict", [st_col("comparison", "int"), st_col("item", "int"), st_col("verdict", "str")], 2)
+fn st_comparison_def() = fdb_def("comparison", [st_col("number", "int"), st_col("before", "int"), st_col("after", "int"), st_col("regressed", "int"), st_col("fixed", "int"), st_col("same_pass", "int"),
+                                                st_col("same_fail", "int"), st_col("flaky", "int"), st_col("broken_before", "int"), st_col("not_judged", "int"), st_col("created", "int")], 1)
+fn st_runner_def() = fdb_def("runner_node", [st_col("key_hash", "str"), st_col("name", "str"), st_col("system", "str"), st_col("created", "int")], 1)
+
+fn st_no_run() = {ok: false, number: 0, project: 0, delivery: ""}
+fn st_run_row(t, number: int) = match persist_get(t, [str(number)])
+    {ok: 1, row: [_, p, delivery, _, _]} => {ok: true, number: number, project: toint(p), delivery: delivery}
+    _                                    => st_no_run()
+fn st_run(h, number: int) =
+    let t = fdb_table(h, st_run_def()) in
+    if t.ok != 1 then
+        st_no_run()
+    else
+        st_run_row(t, number)
+fn st_no_case() = {ok: false, number: 0, project: 0, tree: "", command: "", expect: "", code: "", text: ""}
+fn st_case_row(t, number: int) = match persist_get(t, [str(number)])
+    {ok: 1, row: [_, p, tree, command, expect, code, text, "active", _]} => {ok: true, number: number, project: toint(p), tree: tree, command: command, expect: expect, code: code, text: text}
+    _                                                                   => st_no_case()
+fn st_case(h, number: int) =
+    let t = fdb_table(h, st_case_def()) in
+    if t.ok != 1 then
+        st_no_case()
+    else
+        st_case_row(t, number)
+
+fn st_attempts(rows, item: str) -> int = match rows
+    Nil        => 0
+    Cons(h, t) => match h
+        [i, _, _, _, _, _, _] => (if i == item then 1 else 0) + st_attempts(t, item)
+        _                     => st_attempts(t, item)
+## one attempt more of a case in a run; outcome: "pass" or "fail"; log: the hash of what the tool wrote
+fn st_result_add(h, run: int, item: int, tool_ok: bool, outcome: str, ms: int, log: str) -> bool =
+    let t = fdb_table(fdb_run(h, run), st_result_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(item), str(st_attempts(persist_rows(d), str(item)) + 1), (if tool_ok then "1" else "0"), outcome, str(ms), log, str(os_unix_time())])).ok == 1
+fn st_results_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [i, a, ok, outcome, ms, log, _] => Cons({item: toint(i), attempt: toint(a), tool_ok: ok == "1", outcome: outcome, ms: toint(ms), log: log}, st_results_of(t))
+        _                               => st_results_of(t)
+fn st_results(h, run: int) =
+    let t = fdb_table(fdb_run(h, run), st_result_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_results_of(persist_rows(t))
+fn st_count_of(rs, item: int, outcome: str) -> int = match rs
+    Nil        => 0
+    Cons(h, t) => (if h.item == item and h.outcome == outcome then 1 else 0) + st_count_of(t, item, outcome)
+## the outcome of a case in the results of a run: 0 not run, 1 pass, 2 fail, 3 flaky (core_outcome)
+fn st_outcome(rs, item: int) -> int = core_outcome(st_count_of(rs, item, "pass"), st_count_of(rs, item, "fail"))
+
+## the verdicts of a comparison, written whole in one change over what an unfinished one left; then its row. vs: [{item, verdict}]
+fn st_verdicts_drop(d, rows, c: str) = match rows
+    Nil        => d
+    Cons(h, t) => match h
+        [k, i, _] => st_verdicts_drop(if k == c then persist_del(d, [k, i]) else d, t, c)
+        _         => st_verdicts_drop(d, t, c)
+fn st_verdicts_put(d, vs, c: str) = match vs
+    Nil        => d
+    Cons(h, t) => st_verdicts_put(persist_put(d, [c, str(h.item), h.verdict]), t, c)
+fn st_count_v(vs, name: str) -> int = match vs
+    Nil        => 0
+    Cons(h, t) => (if h.verdict == name then 1 else 0) + st_count_v(t, name)
+fn st_comparison_row(n: int, before: int, after: int, vs) = [str(n), str(before), str(after), str(st_count_v(vs, "regressed")), str(st_count_v(vs, "fixed")), str(st_count_v(vs, "same-pass")),
+    str(st_count_v(vs, "same-fail")), str(st_count_v(vs, "flaky")), str(st_count_v(vs, "broken-before")), str(st_count_v(vs, "not-judged")), str(os_unix_time())]
+## the number of the comparison, 0 when it could not be written
+fn st_comparison_add(h, before: int, after: int, vs) -> int =
+    let ct = fdb_table(h, st_comparison_def()) in
+    let n = (if ct.ok == 1 then list_len(persist_rows(ct)) + 1 else 0) in
+    let vt = fdb_table(fdb_run(h, after), st_verdict_def()) in
+    if n < 1 or vt.ok != 1 then 0
+    else if persist_change(vt, fn(d) => st_verdicts_put(st_verdicts_drop(d, persist_rows(d), str(n)), vs, str(n))).ok != 1 then 0
+    else if persist_change(ct, fn(d) => if list_len(persist_rows(d)) + 1 == n then persist_put(d, st_comparison_row(n, before, after, vs)) else persist_refuse(d, "another comparison took the number")).ok == 1 then n
+    else 0
+fn st_no_comparison() = {ok: false, number: 0, before: 0, after: 0, regressed: 0, fixed: 0, same_pass: 0, same_fail: 0, flaky: 0, broken_before: 0, not_judged: 0}
+fn st_comparison_of(t, number: int) = match persist_get(t, [str(number)])
+    {ok: 1, row: [_, b, a, reg, fix, sp, sf, fl, bb, nj, _]} => {ok: true, number: number, before: toint(b), after: toint(a), regressed: toint(reg), fixed: toint(fix), same_pass: toint(sp), same_fail: toint(sf),
+                                                                  flaky: toint(fl), broken_before: toint(bb), not_judged: toint(nj)}
+    _                                                        => st_no_comparison()
+fn st_comparison(h, number: int) =
+    let t = fdb_table(h, st_comparison_def()) in
+    if t.ok != 1 then
+        st_no_comparison()
+    else
+        st_comparison_of(t, number)
+fn st_verdicts_of(rows, c: str) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [k, i, v] => if k == c then Cons({item: toint(i), verdict: v}, st_verdicts_of(t, c)) else st_verdicts_of(t, c)
+        _         => st_verdicts_of(t, c)
+fn st_verdicts(h, c) =
+    let t = fdb_table(fdb_run(h, c.after), st_verdict_def()) in
+    if (not c.ok) or t.ok != 1 then
+        Nil
+    else
+        st_verdicts_of(persist_rows(t), str(c.number))
+
+## a runner is known by the SHA-256 of its key; the key itself is never kept
+fn st_runner_add(db, key_hash: str, name: str, system: str) -> bool =
+    let t = fdb_shared(db, st_runner_def()) in
+    t.ok == 1 and persist_set(t, [key_hash, name, system, str(os_unix_time())]).ok == 1
+fn st_runner_row(t, key_hash: str) = match persist_get(t, [key_hash])
+    {ok: 1, row: [_, name, system, _]} => {ok: true, name: name, system: system}
+    _                                  => {ok: false, name: "", system: ""}
+fn st_runner(db, key_hash: str) =
+    let t = fdb_shared(db, st_runner_def()) in
+    if t.ok != 1 then
+        {ok: false, name: "", system: ""}
+    else
+        st_runner_row(t, key_hash)
+
+fn so_vs(vs) = match vs
+    Nil        => ""
+    Cons(h, t) => str(h.item) + ":" + h.verdict + " " + so_vs(t)
+fn test_results_attempts_and_a_comparison() =
+    let dir = "store_t4_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let w = st_result_add(h, 1, 7, true, "pass", 120, "log-a") and st_result_add(h, 1, 8, false, "fail", 90, "log-b") and st_result_add(h, 2, 7, false, "fail", 130, "log-c") and
+            st_result_add(h, 2, 8, false, "fail", 95, "log-d") and st_result_add(h, 2, 8, true, "pass", 96, "log-e") in
+    let r1 = st_results(h, 1) in
+    let r2 = st_results(h, 2) in
+    let vs = [{item: 7, verdict: "regressed"}, {item: 8, verdict: "flaky"}] in
+    let n = st_comparison_add(h, 1, 2, vs) in
+    let m = st_comparison_add(h, 2, 1, [{item: 7, verdict: "fixed"}]) in
+    let c = st_comparison(h, n) in
+    let ok = st_runner_add(db, "hash-of-a-key", "runner one", "linux") in
+    let r = so_is(str(w) + " " + str(list_len(r1)) + str(list_len(r2)) + " " + str(st_outcome(r1, 7)) + str(st_outcome(r1, 8)) + str(st_outcome(r2, 7)) + str(st_outcome(r2, 8)) + str(st_outcome(r2, 9)) + " " +
+                  str(n) + str(m) + " " + str(c.before) + str(c.after) + str(c.regressed) + str(c.flaky) + str(c.fixed) + " " + so_vs(st_verdicts(h, c)) + "| " + so_vs(st_verdicts(h, st_comparison(h, m))) + "| " +
+                  str(st_comparison(fdb_tenant(db, 2), 1).ok) + str(list_len(st_results(fdb_tenant(db, 2), 1))) + " " + st_runner(db, "hash-of-a-key").name + str(st_runner(db, "another").ok),
+                  "1 23 12230 12 12110 7:regressed 8:flaky | 7:fixed | 00 runner one0") in
     let z = so_rm(dir) in
     r
