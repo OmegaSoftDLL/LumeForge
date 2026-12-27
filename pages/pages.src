@@ -26,7 +26,7 @@ fn pg_project(p, can) = h_div([h_class("item")], [
     h_p([], [h_text(p.source)]),
     h_p([], [h_small([], [h_text(p.commands)])]),
     html_when(can, pg_form("/app/projects/" + str(p.number) + "/remove", [], "Remove"))])
-fn pg_person(m) = h_li([], [h_text(m.email + " (" + m.role + ")")])
+fn pg_person(m) = h_li([], [h_text(m.email + " (" + m.role + ")"), html_when(m.role != "owner", pg_form("/app/members/remove", [h_input([h_name("email"), h_type("hidden"), h_attr("value", m.email)])], "Remove"))])
 
 ## w: who is signed in; manager and writer: what the role may
 fn pg_panel(w, projects, people, msg, manager, writer) = pg_page(w.name, [

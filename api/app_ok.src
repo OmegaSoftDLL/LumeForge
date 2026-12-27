@@ -268,6 +268,27 @@ fn ok_tokens(p) =
     ok_is(str(count(ta) > 40) + " " + str(noname.status) + " " + str(me.status) + " " + str(gaps.status) + " " + str(vwrite.status) + " " + str(awrite.status) + " " + str(bad.status) + " " + str(asrunner.status) + " " +
           str(runnerkey.status), "1 422 200 200 403 201 401 401 401") and ok_has(me.body, "ana@example.com") and ok_has(gaps.body, "lume inside the box")
 
+## a removed member is out at the next request: the session, the password and the tokens stop; the place in the plan is free again
+fn ok_removal(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let td = str_between(ok_go(p, "POST", "/api/tokens", cd, [ok_kv("name", "t")]).body, "\"token\":\"", "\"") in
+    let before = str(ok_go(p, "GET", "/api/me", cd, Nil).status) + str(ok_rgo(p, "GET", "/api/me", td, Nil).status) in
+    let bymember = ok_go(p, "POST", "/app/members/remove", cc, [ok_kv("email", "dani@example.com")]) in
+    let self = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "ana@example.com")]) in
+    let nobody = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "zed@example.com")]) in
+    let full = ok_member(p, ca, "gil@example.com", "gil pass 1234", "viewer") in
+    let gone = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "dani@example.com")]) in
+    let after = str(ok_go(p, "GET", "/api/me", cd, Nil).status) + str(ok_rgo(p, "GET", "/api/me", td, Nil).status) + str(ok_login(p, "acme", "dani@example.com", "dani pass 12").status) in
+    let panel = ok_go(p, "GET", "/app", ca, Nil) in
+    let again = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "dani@example.com")]) in
+    let back = ok_member(p, ca, "dani@example.com", "another pass 9", "member") in
+    let cd2 = ok_cookie(ok_login(p, "acme", "dani@example.com", "another pass 9")) in
+    let me = ok_go(p, "GET", "/api/me", cd2, Nil) in
+    ok_is(before + " " + str(bymember.status) + " " + str(self.status) + " " + str(nobody.status) + " " + str(full.status) + " " + str(gone.status) + " " + after + " " + str(again.status) + " " + str(back.status) + " " +
+          str(me.status), "200200 403 422 404 409 303 401401401 404 303 200") and ok_hasnt(panel.body, "dani@example.com") and ok_has(panel.body, "caio@example.com") and ok_has(me.body, "member")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -289,6 +310,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

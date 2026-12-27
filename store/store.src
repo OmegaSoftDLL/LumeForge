@@ -67,7 +67,10 @@ fn st_repair(db) -> bool =
 ## --- members ----------------------------------------------------------------------------------------------------------------------
 fn st_no_member(err: str) = {ok: false, err: err, number: 0, pass: "", role: ""}
 fn st_member_row(t, email: str) = match persist_get(t, [email])
-    {ok: 1, row: [_, n, pass, role]} => {ok: true, err: "", number: toint(n), pass: pass, role: role}
+    {ok: 1, row: [_, n, pass, role]} => if role == "removed" then
+            st_no_member("")
+        else
+            {ok: true, err: "", number: toint(n), pass: pass, role: role}
     _                                => st_no_member("")
 fn st_member(h, email: str) =
     let t = fdb_table(h, st_member_def()) in
@@ -78,18 +81,37 @@ fn st_member(h, email: str) =
 fn st_people(rows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
-        [email, n, _, role] => Cons({number: toint(n), email: email, role: role}, st_people(t))
+        [email, n, _, role] => if role == "removed" then
+                st_people(t)
+            else
+                Cons({number: toint(n), email: email, role: role}, st_people(t))
         _                   => st_people(t)
 fn st_members(h) = let t = fdb_table(h, st_member_def()) in if t.ok != 1 then Nil else st_people(persist_rows(t))
 ## counted and added in one change, so that two requests at once cannot both take the last place of the plan
 fn st_member_add_in(d, plan: str, email: str, pass: str, role: str) =
     let n = list_len(persist_rows(d)) in
+    let room = core_may_add(list_len(st_people(persist_rows(d))), core_plan_members(plan)) in
     match persist_get(d, [email])
-        {ok: 1, row: _} => persist_refuse(d, "taken")
-        _               => if core_may_add(n, core_plan_members(plan)) then
+        {ok: 1, row: [_, old, _, "removed"]} => if room then
+                persist_put(d, [email, old, pass, role])
+            else
+                persist_refuse(d, "full")
+        {ok: 1, row: _}                      => persist_refuse(d, "taken")
+        _                                    => if room then
                 persist_put(d, [email, str(n + 1), pass, role])
             else
                 persist_refuse(d, "full")
+## a removed member keeps the row and the number, because runs name who started them; the password is not kept
+fn st_member_remove_in(d, email: str) = match persist_get(d, [email])
+    {ok: 1, row: [_, _, _, "owner"]}   => persist_refuse(d, "owner")
+    {ok: 1, row: [_, _, _, "removed"]} => persist_refuse(d, "none")
+    {ok: 1, row: [_, n, _, _]}         => persist_put(d, [email, n, "", "removed"])
+    _                                  => persist_refuse(d, "none")
+## "": removed. "none" (no such member), "owner" (the owner is not removed), or what the table said
+fn st_member_remove(h, email: str) -> str =
+    let t = fdb_table(h, st_member_def()) in
+    if t.ok != 1 then "the data: " + t.err
+    else let c = persist_change(t, fn(d) => st_member_remove_in(d, email)) in if c.ok == 1 then "" else if c.err == "none" or c.err == "owner" then c.err else "the data: " + c.err
 ## "": added. "taken", "full", or what the table said
 fn st_member_add(h, plan: str, email: str, pass: str, role: str) -> str =
     let t = fdb_table(h, st_member_def()) in

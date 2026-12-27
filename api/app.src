@@ -80,6 +80,16 @@ fn fa_member_by(s, q, w) =
         if e == "" then fa_back() else if e == "full" then fa_panel(s, q, "The plan of the team holds no more members.", 409)
         else if e == "taken" then fa_panel(s, q, "That person is a member already.", 409) else fa_fail(e)
 
+## a manager removes whom they could have added; nobody removes themselves, and the owner stays
+fn fa_unmember_by(s, q, w) =
+    let email = core_email_norm(httpd_form(q, "email")) in
+    let m = st_member(auth_handle(q.env, w), email) in
+    if not core_may_manage(w.role) then fa_no()
+    else if email == w.email then fa_panel(s, q, "Nobody removes themselves.", 422)
+    else if not m.ok then fa_panel(s, q, "No such member.", 404)
+    else if not core_may_give(w.role, m.role) then fa_no()
+    else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then fa_back() else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
+
 ## JSON, for the other clients (the session cookie for now; tokens come with them)
 fn fa_map(xs, f) = match xs
     Nil        => Nil
@@ -286,6 +296,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/app", fn(q) => fa_panel(s, q, "", 200)),
     httpd_route("POST", "/app/projects", fn(q) => fa_in(s, q, fn(w) => fa_project_by(s, q, w))),
     httpd_route("POST", "/app/projects/<id:int>/remove", fn(q) => fa_in(s, q, fn(w) => fa_unproject_by(q, w))),
+    httpd_route("POST", "/app/members/remove", fn(q) => fa_in(s, q, fn(w) => fa_unmember_by(s, q, w))),
     httpd_route("POST", "/app/members", fn(q) => fa_in(s, q, fn(w) => fa_member_by(s, q, w))),
     httpd_route("GET", "/api/me", fn(q) => fa_json(s, q, fa_me)),
     httpd_route("GET", "/api/projects", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_projects(auth_handle(q.env, w)), fa_project_json)))),

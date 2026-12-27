@@ -20,13 +20,17 @@ use ../store/store
 
 fn auth_nobody() = {signed: false, t: 0, slug: "", name: "", plan: "", u: 0, email: "", role: ""}
 fn auth_person(t, u: int, email: str, role: str) = {signed: true, t: t.number, slug: t.slug, name: t.name, plan: t.plan, u: u, email: email, role: role}
-## shortcut: the role and the plan are the ones of the sign-in until the session ends; read them from the store at each request
-## when a member can be removed or a plan changed (phase 11).
+## the session says who signed in; the team, the role and the plan are read now, so a removed member is out at the next request
+fn auth_now(db, slug: str, email: str) =
+    let t = st_tenant(db, slug) in
+    let m = if t.ok then st_member(fdb_tenant(db, t.number), email) else st_no_member("") in
+    if m.ok then
+        auth_person(t, m.number, email, m.role)
+    else
+        auth_nobody()
 fn auth_who(s, q) =
     let v = session_get(s, q) in
-    if json_is_null(v) or not json_has(v, "t") then auth_nobody()
-    else {signed: true, t: json_int(json_get(v, "t")), slug: json_str(json_get(v, "s")), name: json_str(json_get(v, "n")), plan: json_str(json_get(v, "p")),
-          u: json_int(json_get(v, "u")), email: json_str(json_get(v, "e")), role: json_str(json_get(v, "r"))}
+    if json_is_null(v) or not json_has(v, "t") then auth_nobody() else auth_now(q.env, json_str(json_get(v, "s")), json_str(json_get(v, "e")))
 fn auth_data(w) = jv_obj([jv_field("t", jv_int(w.t)), jv_field("s", jv_str(w.slug)), jv_field("n", jv_str(w.name)), jv_field("p", jv_str(w.plan)),
                           jv_field("u", jv_int(w.u)), jv_field("e", jv_str(w.email)), jv_field("r", jv_str(w.role))])
 fn auth_start(s, q, answer, w) = session_start(s, q, answer, auth_data(w))
@@ -75,13 +79,7 @@ fn auth_token_new(db, w, name: str) -> str =
     else
         ""
 ## who a token speaks for (Authorization: Bearer TOKEN). The team, the role and the plan are read now, not when the token was made
-fn auth_bearer_of(db, tk) =
-    let t = if tk.ok then st_tenant(db, tk.slug) else st_no_tenant("") in
-    let m = if t.ok then st_member(fdb_tenant(db, t.number), tk.email) else st_no_member("") in
-    if m.ok then
-        auth_person(t, m.number, tk.email, m.role)
-    else
-        auth_nobody()
+fn auth_bearer_of(db, tk) = if tk.ok then auth_now(db, tk.slug, tk.email) else auth_nobody()
 fn auth_bearer(db, q) =
     let a = httpd_header(q, "authorization") in
     if count(a) > 7 and slice(a, 0, 7) == "Bearer " then
