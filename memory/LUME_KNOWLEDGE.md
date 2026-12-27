@@ -35,7 +35,7 @@ What it means for the design: a change is safe and exact between programs, and *
 
 **`lume` itself inside the box:** `lume check` and `lume run` fail with "native bundling cannot copy source" on both systems, because the compiler writes its cache inside its own installation (`build/cache`, `build/driver-cache`) and a confined program may not write there. On Linux it works when the job gets **a copy of the delivery of its own** (241 MB) with `read` on the copy and `write` on its `build` folder: `lume check` took 0.9 s and `lume run` printed its answer. On Windows `read` and `write` grants are refused by `std/confine`, so this way is closed there.
 
-Consequence: **the runner is Linux first** (the owner left the choice of system to us, 2026-12-27). A copy of the delivery per job, never shared between tenants, also keeps one tenant from poisoning the cache another reads. Windows waits for a way to give the compiler its installation inside the box (gap note 3).
+Consequence (owner's rule of 2026-12-27: a problem of the language is never worked around): the copy of the delivery per job was a study result and is **not** used in the product. The runner that compiles the code of a customer waits for [issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1).
 
 ### Signed evidence: `std/pq`, `std/hash` (ran, Windows) — `study/e1.src`
 
@@ -55,7 +55,7 @@ The installation carries the source of the compiler (`compiler/stage1/lumec.src`
 
 ### The base of phase 1: server, session and data without a database server (ran, Linux and Windows) — `study/s1.src`
 
-`std/httpd` with two worker processes, `std/session` (the session sealed in a cookie) and a table of `std/persist` opened by each request. Two teams sign up, a third try at a taken name is 409, a request without a cookie and one with a changed cookie are 401, 25 and 7 requests raise each team's own counter through both workers, and each team reads only its own number. One test, `lume test s1.src`, passes on both systems; the server runs in a process made by `os_fork`, as the test of the `lume new saas` template does. On Windows the test left its folder of data behind, empty: `fs_remove` took the files and not the folder; the cause was not looked for.
+`std/httpd` with two worker processes, `std/session` (the session sealed in a cookie) and a table of `std/persist` opened by each request. Two teams sign up, a third try at a taken name is 409, a request without a cookie and one with a changed cookie are 401, 25 and 7 requests raise each team's own counter through both workers, and each team reads only its own number. One test, `lume test s1.src`, passes on both systems; the server runs in a process made by `os_fork`, as the test of the `lume new saas` template does. A folder is removed with `fs_rmdir`, not `fs_remove` (our mistake in the first version of the test, which left an empty folder behind).
 
 ### The judges from outside, in Lean (ran, Linux)
 

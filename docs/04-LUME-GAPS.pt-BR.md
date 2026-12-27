@@ -1,8 +1,11 @@
 # 04 — Restrições da Lume encontradas pelo LumeForge
 
-Para os desenvolvedores da Lume. Cada item traz um programa pequeno que mostra o defeito, o que esperávamos, o que aconteceu, e "pronto quando". Uma restrição nunca é contornada com outra linguagem: fica escrita aqui e o trabalho segue em outro módulo.
+Para os desenvolvedores da Lume. Cada item traz um programa pequeno que mostra o defeito, o que esperávamos, o que aconteceu, e "pronto quando". Duas regras de ouro do dono (27/12/2026):
 
-Entrega instalada: `lume 1.3.0`, `2026.52 (2187f5d9)`.
+1. **Nada entra neste documento sem issue no GitHub.** Cada pendência, dívida ou pedido tem a sua, com o rótulo `lume-toolchain`, e o número fica ao lado do item.
+2. **Um problema da linguagem nunca é contornado**, nem com outra linguagem nem com um desvio em Lume. O que depende dele para, com o número da issue, e o trabalho segue em outra parte até a solução vir dos desenvolvedores da Lume.
+
+Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026.52 (2187f5d9)`.
 
 ## Itens abertos
 
@@ -10,7 +13,19 @@ Nenhum ainda. O LumeForge não foi começado; só os programas de estudo foram e
 
 ## Observações da fase de estudo (27/12/2026)
 
-Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Estas observações ainda não são pedidos: cada uma vira item, com seu programa, quando o módulo que depende dela começar.
+Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:
+
+| Observação | Issue |
+|---|---|
+| 1 | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) |
+| 2 | [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
+| 3 | [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) |
+| 4 | [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2) |
+| 5 | [#4](https://github.com/OmegaSoftDLL/LumeForge/issues/4) |
+| 6 | [#11](https://github.com/OmegaSoftDLL/LumeForge/issues/11) |
+| 7 | [#8](https://github.com/OmegaSoftDLL/LumeForge/issues/8) |
+| 8 | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
+| 9 | não é problema: registra que uma nota antiga não se confirmou |
 
 1. **`lume` não roda dentro de `std/confine`.** `confine_run_in(box, lume, ["check", arquivo], "", limites)` responde `native bundling cannot copy source`, no Windows e no Linux, porque o compilador grava o cache dentro da própria instalação (`build/cache`, `build/driver-cache`). No Linux funciona dando ao programa uma cópia só dele da instalação (241 MB), com `read` na cópia e `write` na pasta `build` dela. No Windows `std/confine` recusa `read` e `write`, então não há caminho. O que ajudaria: uma variável que aponte o cache para outra pasta (por exemplo a pasta da caixa), ou `read`/`write` no Windows. Programa: `study/e1.src`.
 2. **`lume channel add 1.2.0 --from=PASTA` recusa a versão pública 1.2.0**, porque o `what-may-break.md` dela não tem a seção `## 1.2.0`. As versões anteriores à regra não entram como canal; rodam só da própria pasta.
@@ -24,6 +39,16 @@ Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Estas
 ## Pedidos de desenho: onde a Lume vai custar ao LumeForge (27/12/2026)
 
 Sete pontos que pesam no projeto inteiro, não num programa só. Cada um diz o que vimos, quem viu (nós, rodando; ou o LumeScada, no arquivo de lacunas dele), o que pedimos e quando consideramos pronto. Os programas citados estão em `study/`.
+
+| Pedido | Issue |
+|---|---|
+| P1 nomes | [#10](https://github.com/OmegaSoftDLL/LumeForge/issues/10) |
+| P2 tipos | [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2) |
+| P3 dialeto | [#5](https://github.com/OmegaSoftDLL/LumeForge/issues/5) |
+| P4 entregas | [#6](https://github.com/OmegaSoftDLL/LumeForge/issues/6), [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
+| P5 documentação | [#8](https://github.com/OmegaSoftDLL/LumeForge/issues/8) |
+| P6 escala | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
+| P7 confinamento | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) |
 
 ### P1. Resolução de nomes: um nome num módulo muda o sentido de código em outro
 

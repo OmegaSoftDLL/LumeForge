@@ -69,5 +69,5 @@ fn test_two_teams_two_workers_no_database() =
     else
         let p = s1_port(f, 200) in
         let r = p > 0 and s1_flows(p) in
-        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + fs_remove(dir + "/team.tbl") + fs_remove(dir + "/team.tbl.lock") + fs_remove(dir) in
+        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + fs_remove(dir + "/team.tbl") + fs_remove(dir + "/team.tbl.lock") + fs_rmdir(dir) in
         r

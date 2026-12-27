@@ -22,6 +22,9 @@
 8. No secrets and no mocks. LF line endings.
 9. Git: its own repository, public, `OmegaSoftDLL/LumeForge` (ADR-010). Nothing private goes in: no local paths, no names of people, no text copied from private repositories.
 
+- **Golden rule (owner, 2026-12-27): no pendency, debt or request goes to `docs/04-LUME-GAPS.pt-BR.md` without a GitHub issue** (this repository, label `lume-toolchain`); the number stands beside the item.
+- **Golden rule (owner, 2026-12-27): a problem of the language is never worked around**, not even in Lume. What depends on it stops, with the issue number, and the work goes on elsewhere until the Lume developers solve it.
+
 ## 3. Facts
 - Lume `1.3.0`, delivery `2026.52.1 (df4d069f)` since 2026-12-27 (the study ran on `2026.52`). What was run and learned: `memory/LUME_KNOWLEDGE.md`, programs in `study/`.
 - `lume new saas DIR` writes the starting project of phase 1.
