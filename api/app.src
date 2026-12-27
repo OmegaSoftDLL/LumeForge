@@ -219,6 +219,46 @@ fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("titl
 fn fa_gaps(q, w) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
 fn fa_gaps_export(q, w) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))
 
+## --- the pages of a project, a run, a comparison and the gaps; what is of another team is not found -----------------------------------------
+fn fa_none() = httpd_text(404, "not found\n")
+fn fa_project_page_of(q, w, msg, status) =
+    let h = auth_handle(q.env, w) in
+    let p = st_project(h, httpd_int(q, "id")) in
+    if not p.ok then fa_none() else httpd_html(status, pg_project_page(w, p, st_cases(h, p.number), st_runs(h), msg, core_may_write(w.role)))
+fn fa_run_web(q, w) =
+    if not core_may_write(w.role) then fa_no()
+    else let r = q_start_run(q.env, auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "delivery")), w.u) in
+        if r.ok then httpd_redirect(303, "/app/projects/" + str(httpd_int(q, "id")))
+        else if r.err == "project" then fa_none()
+        else if r.err == "delivery" then fa_project_page_of(q, w, "The delivery is a version of Lume, as 2026.52.1.", 422)
+        else if r.err == "empty" then fa_project_page_of(q, w, "The project has no case to run.", 409)
+        else fa_fail(r.err)
+fn fa_compare_web(q, w) =
+    if not core_may_write(w.role) then fa_no()
+    else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
+        if r.ok then httpd_redirect(303, "/app/comparisons/" + str(r.number))
+        else if r.err == "run" or r.err == "project" or r.err == "same" then fa_project_page_of(q, w, "Two different runs of this project, please.", 422)
+        else fa_fail(r.err)
+fn fa_run_page(q, w) =
+    let h = auth_handle(q.env, w) in
+    let r = st_run(h, httpd_int(q, "id")) in
+    if not r.ok then fa_none() else httpd_html(200, pg_run_page(w, r, st_results(h, r.number)))
+fn fa_comparison_page(q, w) =
+    let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
+    if not r.ok then
+        fa_none()
+    else
+        httpd_html(200, pg_comparison_page(w, r.c, r.verdicts))
+fn fa_gaps_page(q, w, msg, status) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
+fn fa_gap_web(q, w) =
+    if not core_may_write(w.role) then fa_no()
+    else let r = gaps_add(auth_handle(q.env, w), str_trim(httpd_form(q, "title")), httpd_form(q, "text"), str_trim(httpd_form(q, "done_when")), str_trim(httpd_form(q, "issue"))) in
+        if r.ok then httpd_redirect(303, "/app/gaps") else if r.err == "title" or r.err == "done when" then fa_gaps_page(q, w, "A gap takes a title of 1 to 200 characters and says when it is done.", 422) else fa_fail(r.err)
+fn fa_gap_case_web(q, w) =
+    if not core_may_write(w.role) then fa_no()
+    else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
+        if e == "" then httpd_redirect(303, "/app/gaps") else if e == "gap" or e == "case" then fa_gaps_page(q, w, "No such gap, or no such case.", 404) else fa_fail(e)
+
 fn forge_app(s) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
@@ -246,6 +286,14 @@ fn forge_app(s) = httpd_app([
     httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),
     httpd_route("GET", "/api/gaps/export", fn(q) => fa_api(s, q, fn(w) => fa_gaps_export(q, w))),
     httpd_route("POST", "/api/gaps/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_gap_link(q, w))),
+    httpd_route("GET", "/app/projects/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_project_page_of(q, w, "", 200))),
+    httpd_route("POST", "/app/projects/<id:int>/runs", fn(q) => fa_in(s, q, fn(w) => fa_run_web(q, w))),
+    httpd_route("POST", "/app/projects/<id:int>/comparisons", fn(q) => fa_in(s, q, fn(w) => fa_compare_web(q, w))),
+    httpd_route("GET", "/app/runs/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_run_page(q, w))),
+    httpd_route("GET", "/app/comparisons/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_comparison_page(q, w))),
+    httpd_route("GET", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gaps_page(q, w, "", 200))),
+    httpd_route("POST", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gap_web(q, w))),
+    httpd_route("POST", "/app/gaps/<id:int>/cases", fn(q) => fa_in(s, q, fn(w) => fa_gap_case_web(q, w))),
     httpd_health("/health"),
     httpd_ready("/ready", fn(q) => schema_check(q.env))
   ], [session_same_site(Nil)])

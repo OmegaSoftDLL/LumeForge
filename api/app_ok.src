@@ -213,6 +213,32 @@ fn ok_gaps(p) =
     ok_has(half.body, "\"cases\":[1,2],\"states\":[]") and ok_has(all.body, "\"states\":[{\"delivery\":\"2026.53\",\"state\":\"closed\",\"run\":3}]") and
     ok_has(out.body, "## 1. lume inside the box — issue #1\n\no compilador não roda confinado\n\n- **Pronto quando:** the two cases pass\n- **Casos:** 1, 2\n- **Estado por entrega:** 2026.53 fechada (execução 3)")
 
+## the pages: a person sees the cases, the runs, a comparison and the gaps of their team, and of no other
+fn ok_pages(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let proj = ok_go(p, "GET", "/app/projects/2", cd, Nil) in
+    let run = ok_go(p, "GET", "/app/runs/2", cd, Nil) in
+    let cmp = ok_go(p, "GET", "/app/comparisons/1", cd, Nil) in
+    let gaps = ok_go(p, "GET", "/app/gaps", cd, Nil) in
+    let theirs = str(ok_go(p, "GET", "/app/projects/2", cb, Nil).status) + str(ok_go(p, "GET", "/app/runs/2", cb, Nil).status) + str(ok_go(p, "GET", "/app/comparisons/1", cb, Nil).status) in
+    let bgaps = ok_go(p, "GET", "/app/gaps", cb, Nil) in
+    let out = ok_go(p, "GET", "/app/projects/2", "", Nil) in
+    let vrun = ok_go(p, "POST", "/app/projects/2/runs", cd, [ok_kv("delivery", "2026.54")]) in
+    let badrun = ok_go(p, "POST", "/app/projects/2/runs", ca, [ok_kv("delivery", "x y")]) in
+    let newrun = ok_go(p, "POST", "/app/projects/2/runs", ca, [ok_kv("delivery", "2026.54")]) in
+    let badcmp = ok_go(p, "POST", "/app/projects/2/comparisons", ca, [ok_kv("before", "2"), ok_kv("after", "2")]) in
+    let newcmp = ok_go(p, "POST", "/app/projects/2/comparisons", ca, [ok_kv("before", "2"), ok_kv("after", "3")]) in
+    let gap = ok_go(p, "POST", "/app/gaps", ca, [ok_kv("title", "<script>x</script>"), ok_kv("done_when", "never")]) in
+    let nogap = ok_go(p, "POST", "/app/gaps", ca, [ok_kv("title", "t")]) in
+    let nocase = ok_go(p, "POST", "/app/gaps/2/cases", ca, [ok_kv("case", "99")]) in
+    let after = ok_go(p, "GET", "/app/gaps", cd, Nil) in
+    ok_is(str(proj.status) + str(run.status) + str(cmp.status) + str(gaps.status) + " " + theirs + " " + str(out.status) + " " + str(vrun.status) + " " + str(badrun.status) + " " + str(newrun.status) + " " + str(badcmp.status) +
+          " " + str(newcmp.status) + " " + str(gap.status) + str(nogap.status) + str(nocase.status), "200200200200 404404404 303 403 422 303 422 303 303422404") and
+    ok_has(proj.body, "/app/runs/2") and ok_has(proj.body, ">test<") and ok_hasnt(proj.body, "Run every case") and ok_has(run.body, ">fail<") and ok_has(cmp.body, "1 regressed, 0 fixed") and ok_has(cmp.body, ">regressed<") and
+    ok_has(gaps.body, "lume inside the box") and ok_has(gaps.body, "2026.53 closed") and ok_hasnt(bgaps.body, "lume inside the box") and ok_has(after.body, "&lt;script&gt;x&lt;/script&gt;") and ok_hasnt(after.body, "<script>x")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -233,6 +259,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

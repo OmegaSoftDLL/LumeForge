@@ -22,7 +22,7 @@ fn pg_home(msg) = pg_page("LumeForge", [
                         pg_field("Your e-mail", "email", "email"), pg_field("Password (10 characters or more)", "password", "password")], "Create the team")])
 
 fn pg_project(p, can) = h_div([h_class("item")], [
-    h_strong([], [h_text(p.name)]), h_text(" "), h_small([], [h_text("project " + str(p.number))]),
+    h_strong([], [pg_link("/app/projects/" + str(p.number), p.name)]), h_text(" "), h_small([], [h_text("project " + str(p.number))]),
     h_p([], [h_text(p.source)]),
     h_p([], [h_small([], [h_text(p.commands)])]),
     html_when(can, pg_form("/app/projects/" + str(p.number) + "/remove", [], "Remove"))])
@@ -33,6 +33,7 @@ fn pg_panel(w, projects, people, msg, manager, writer) = pg_page(w.name, [
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
+    h_p([], [pg_link("/app/gaps", "Gaps")]),
     h_h2([], [h_text("Projects")]),
     h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
     html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
@@ -41,3 +42,56 @@ fn pg_panel(w, projects, people, msg, manager, writer) = pg_page(w.name, [
         h_h2([], [h_text("Members")]),
         h_ul([], html_each(people, pg_person)),
         pg_form("/app/members", [pg_field("E-mail", "email", "email"), pg_field("First password", "password", "password"), pg_field("Role (admin, member or viewer)", "role", "text")], "Add the member")]))])
+
+## --- the pages of a project, a run, a comparison and the gaps ---------------------------------------------------------------------------
+fn pg_link(url, text) = h_a([h_href(url)], [h_text(text)])
+fn pg_cell(c) = h_td([], [h_text(c)])
+fn pg_row(cells) = h_tr([], html_each(cells, pg_cell))
+fn pg_table(head, rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
+fn pg_top(w) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · " + w.email + " (" + w.role + ")")])
+fn pg_run_row(r) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
+
+fn pg_project_page(w, p, cases, runs, msg, writer) = pg_page(p.name, [
+    pg_top(w),
+    h_h1([], [h_text(p.name)]),
+    pg_say(msg),
+    h_h2([], [h_text("Cases")]),
+    pg_table(["Case", "Command", "Expects"], html_each(cases, fn(c) => pg_row([str(c.number), c.command, c.expect]))),
+    h_h2([], [h_text("Runs")]),
+    pg_table(["Run", "Delivery of Lume"], html_each(runs, fn(r) => html_when(r.project == p.number, pg_run_row(r)))),
+    html_when(writer, h_section([], [
+        pg_form("/app/projects/" + str(p.number) + "/runs", [pg_field("Delivery of Lume (for example 2026.52.1)", "delivery", "text")], "Run every case"),
+        pg_form("/app/projects/" + str(p.number) + "/comparisons", [pg_field("Run before", "before", "number"), pg_field("Run after", "after", "number")], "Compare the two runs")]))])
+
+fn pg_run_page(w, run, results) = pg_page("Run " + str(run.number), [
+    pg_top(w),
+    h_h1([], [h_text("Run " + str(run.number) + " on Lume " + run.delivery)]),
+    h_p([], [pg_link("/app/projects/" + str(run.project), "its project")]),
+    pg_table(["Case", "Attempt", "Outcome", "Time (ms)"], html_each(results, fn(r) => pg_row([str(r.item), str(r.attempt), r.outcome, str(r.ms)])))])
+
+fn pg_comparison_page(w, c, verdicts) = pg_page("Comparison " + str(c.number), [
+    pg_top(w),
+    h_h1([], [h_text("Run " + str(c.before) + " against run " + str(c.after))]),
+    h_p([], [h_text(str(c.regressed) + " regressed, " + str(c.fixed) + " fixed, " + str(c.same_pass) + " still pass, " + str(c.same_fail) + " still fail, " + str(c.flaky) + " flaky, " + str(c.broken_before) +
+                    " with nothing before, " + str(c.not_judged) + " not judged")]),
+    pg_table(["Case", "Verdict"], html_each(verdicts, fn(v) => pg_row([str(v.item), v.verdict])))])
+
+fn pg_numbers(xs) = match xs
+    Nil        => ""
+    Cons(h, t) => str(h) + (if t == Nil then "" else ", " + pg_numbers(t))
+fn pg_states(xs) = match xs
+    Nil        => "not judged yet"
+    Cons(s, t) => s.delivery + " " + s.state + (if t == Nil then "" else "; " + pg_states(t))
+fn pg_gap(g, writer) = h_div([h_class("item")], [
+    h_strong([], [h_text(str(g.number) + ". " + g.title)]), h_text(" "), h_small([], [h_text(g.issue)]),
+    h_p([], [h_text(g.text)]),
+    h_p([], [h_text("Done when: " + g.done_when)]),
+    h_p([], [h_small([], [h_text("Cases: " + pg_numbers(g.cases) + " — " + pg_states(g.states))])]),
+    html_when(writer, pg_form("/app/gaps/" + str(g.number) + "/cases", [pg_field("A case that shows it", "case", "number")], "Add the case"))])
+fn pg_gaps_page(w, gaps, msg, writer) = pg_page("Gaps", [
+    pg_top(w),
+    h_h1([], [h_text("Gaps")]),
+    h_p([], [h_text("What is asked of the Lume developers. The state of a gap comes from the results of its cases. "), pg_link("/api/gaps/export", "The list in Portuguese")]),
+    pg_say(msg),
+    h_section([], html_each(gaps, fn(g) => pg_gap(g, writer))),
+    html_when(writer, pg_form("/app/gaps", [pg_field("Title", "title", "text"), pg_free("What happens", "text"), pg_field("Done when", "done_when", "text"), pg_free("Issue", "issue")], "Add the gap"))])
