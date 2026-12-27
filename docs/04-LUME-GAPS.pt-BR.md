@@ -21,6 +21,58 @@ Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Estas
 7. **`std/persist` não tem texto no `lume explain` nem no `lume manual ai persist`** além dos nomes das funções; o uso está só no cabeçalho de `compiler/stage1/persist.src`. `lume manual ai for database` não o lista.
 8. **`std/persist` é lento em mudanças avulsas com vários programas:** 4 programas fazendo 300 mudanças de uma linha cada levaram 37 s (cerca de 31 ms por mudança, Windows). O resultado é exato (1200). Programa: `study/p2.src`.
 9. `lume help --json` e `lume <comando> --help` responderam no Windows nesta entrega; a nota que dizia depender do driver de Linux não se confirmou aqui.
+## Pedidos de desenho: onde a Lume vai custar ao LumeForge (27/12/2026)
+
+Sete pontos que pesam no projeto inteiro, não num programa só. Cada um diz o que vimos, quem viu (nós, rodando; ou o LumeScada, no arquivo de lacunas dele), o que pedimos e quando consideramos pronto. Os programas citados estão em `study/`.
+
+### P1. Resolução de nomes: um nome num módulo muda o sentido de código em outro
+
+- **O que vimos.** Não rodamos um caso nosso ainda. O LumeScada registrou a família inteira: um campo `get` num registro quebra o `.get(..)` dos mapas do programa todo, uma função livre `listen` toma o lugar do método de um `trait`, construtores de `enum` num espaço só, duas `pub fn` de mesmo nome em módulos visíveis (itens 26, 33, 42, 48, 49 e pendência D2 dele).
+- **Por que importa aqui.** O LumeForge terá cerca de 35 módulos com fronteiras fixas. Sem isolamento de nomes, cada módulo novo pode quebrar outro que não o conhece, e o erro aponta para um terceiro arquivo.
+- **O que pedimos.** O mesmo que a D2: uma regra escrita de resolução, com ordem fixa; campos, métodos, funções livres e construtores em espaços separados; nenhum nome de um módulo alcança outro sem `use`. E um aviso do compilador quando uma declaração nova passa a esconder um nome que outro módulo usa.
+- **Pronto quando:** a regra está na documentação e um teste da Lume mostra que declarar `get`, `set`, `listen` ou um construtor repetido num módulo não muda o que outro módulo compila ou faz.
+
+### P2. Buracos de tipo: sem tipo escrito, o erro só aparece em execução
+
+- **O que vimos (rodamos).** `fn half(x) = x / 2` com `half("ten")` dá `OK` no `lume check` e para em execução com "arithmetic needs integers" (`study/wrong3.src`). Com `x: int` é recusado (`study/wrong2.src`). O LumeScada relata o mesmo em partes da biblioteca que são `any` (D1).
+- **Por que importa aqui.** O LumeForge promete evidência confiável; o próprio serviço não pode cair em execução por um erro que o compilador viu passar. E a nota de solidez (F10) vai contar exatamente estes casos.
+- **O que pedimos.** (1) `lume check --no-any`, ou equivalente, que recuse parâmetro sem tipo e `any` em assinatura pública, ligável por projeto no `lume.toml`. (2) Inferir o tipo do parâmetro pelo uso quando ele é único (`x / 2` pede número) e recusar a chamada com texto. (3) Tipar `std/json`, `std/httpd`, `std/session` e `std/persist`, que são a base de um serviço.
+- **Pronto quando:** `study/wrong3.src` é recusado no `lume check` com a linha da chamada, e um projeto consegue exigir zero `any` nas próprias assinaturas.
+
+### P3. O dialeto é estreito: o código é moldado pelo compilador
+
+- **O que vimos.** Rodamos: `fn show(what, r) = print ".."` não compila (`[P0003]`), a função precisa de bloco. Do LumeScada (itens 23, 29, 30 dele): cerca de dez `?` por função antes de o tempo de compilação dobrar a cada um; `push` em vários laços de uma função torna a compilação lenta.
+- **Por que importa aqui.** Funções de rota e de armazenamento têm muitas chamadas que podem falhar; parti-las por causa do compilador espalha a lógica.
+- **O que pedimos.** (1) Tempo de compilação que cresce com o tamanho da função, não com o número de `?` ou de `push`. (2) `print` aceito como corpo de função de uma linha, ou uma mensagem que diga isso em vez de "a new statement starts in the middle of line". (3) Uma página do manual com os limites práticos conhecidos, mantida a cada entrega.
+- **Pronto quando:** uma função com 30 `?` e uma com `push` em cinco laços compilam em tempo proporcional às de 10 e de um laço.
+
+### P4. A linguagem muda rápido: uma entrega chega no meio do trabalho
+
+- **O que vimos (rodamos).** A 2026.52.1 foi instalada em `C:\Lume` enquanto rodávamos o estudo; por alguns minutos o comando `lume` não existiu, e a pasta antiga ficou como `C:\Lume.old33`. O LumeScada relata uma entrega que impediu o gateway de compilar (item 48 dele) e três regressões entre a 34 e a 35 (D4).
+- **Por que importa aqui.** O LumeForge existe para medir isso, mas também é construído sobre a Lume: precisa escolher quando troca de entrega.
+- **O que pedimos.** (1) Instalação que não deixa o comando ausente: a nova entra ao lado e a troca é um passo só. (2) `lume channel add` aceitar as versões públicas antigas (hoje recusa a 1.2.0 por faltar a seção no `what-may-break.md`). (3) As entregas intermediárias (2026.51.34, 35 ...) publicadas para baixar, não só as versões 1.x, para que se possa comparar duas quaisquer. (4) A suíte de regressão da D4, que o LumeForge se propõe a rodar.
+- **Pronto quando:** uma instalação nova não interrompe um `lume test` em andamento, e duas entregas quaisquer podem ser instaladas lado a lado a partir de arquivos publicados.
+
+### P5. Documentação desigual: o uso de um módulo está só na fonte
+
+- **O que vimos (rodamos).** `lume explain persist_table` e `lume manual ai persist` mostram só os nomes das funções. O que cada uma recebe e responde está no cabeçalho de `compiler/stage1/persist.src`. `lume manual ai for database` não lista `std/persist` nem `std/kv`. O mesmo vale para `std/confine` e `std/wasmrun`: aprendemos pelos cabeçalhos.
+- **Por que importa aqui.** A regra da Lume é "pergunte ao `lume` instalado". Para estes módulos ele não responde, e uma IA que siga a regra conclui que não existe banco sem servidor.
+- **O que pedimos.** (1) `lume manual ai <módulo>` e `lume explain <função>` mostrarem o texto do cabeçalho do módulo e a linha de cada função. (2) `lume manual ai for database` (e `for storage`, `for table`) listar `persist` e `kv`. (3) Um exemplo executado pela bateria para cada módulo `tested`.
+- **Pronto quando:** `lume explain persist_change` diz o que são `t` e `body` e o que volta, sem abrir a fonte.
+
+### P6. Limites de escala que decidem a arquitetura
+
+- **O que vimos (rodamos, `study/p1.src`, `study/p2.src`).** `std/persist` guarda a tabela inteira na memória: abrir 100.000 linhas leva cerca de 1 s. Quatro programas fazendo mudanças de uma linha levam cerca de 31 ms por mudança (Windows). O resultado é sempre exato, e nada confirmado se perdeu em cinco quedas forçadas. Do manual: um programa tem uma thread; outros processadores só por processos.
+- **Por que importa aqui.** Obriga gravação em lote, tabelas separadas por execução e uma só máquina de API. Serve para os primeiros inquilinos; não serve para milhares.
+- **O que pedimos.** (1) Um banco em Lume com índice em disco, leitura sem carregar tudo, e acesso por mais de uma máquina; o `timedb` do LumeOS e o `std/persist` são as duas metades de um. (2) Em `std/persist`, mudanças avulsas mais baratas sob disputa (agrupar o `fsync` de quem espera a trava) e leitura de uma chave sem abrir a tabela inteira. (3) Fila, sessões compartilhadas e trava entre máquinas sem PostgreSQL: hoje `std/jobs` e `std/pgshare` só existem sobre ele.
+- **Pronto quando:** uma tabela de 10 milhões de linhas abre em menos de 1 s e responde uma chave em menos de 1 ms, e dois servidores em máquinas diferentes usam os mesmos dados.
+
+### P7. Windows fica atrás no confinamento: o compilador não roda dentro da caixa
+
+- **O que vimos (rodamos, `study/e1.src`).** O confinamento em si funciona nos dois sistemas: rede, escrita fora da caixa e programa sem fim são barrados. Mas `lume check` e `lume run` dentro de `confine_run_in` respondem `native bundling cannot copy source`, porque o compilador grava o cache dentro da própria instalação. No Linux contornamos sem sair da Lume: uma cópia da instalação por tarefa (241 MB), com `read` nela e `write` na pasta `build`. No Windows `std/confine` recusa `read` e `write`, e não há caminho.
+- **Por que importa aqui.** Compilar o programa de um estranho é o trabalho central do executor. Sem isso no Windows, o LumeForge não mede a Lume no Windows com código de terceiros.
+- **O que pedimos.** (1) Uma variável (`LUME_CACHE_DIR` ou o que for) que mande o cache e os arquivos de trabalho do compilador para outra pasta, por exemplo a da caixa: resolve nos dois sistemas e dispensa a cópia de 241 MB. (2) `read` e `write` em `std/confine` no Windows. (3) Um modo do compilador que não grave nada fora da pasta de saída.
+- **Pronto quando:** `confine_run_in(box, lume, ["check", arquivo], "", confine_limits(..))` responde `OK` no Windows e no Linux, com a instalação só para leitura e compartilhada entre tarefas.
 ## Modelo de item
 
 ```
