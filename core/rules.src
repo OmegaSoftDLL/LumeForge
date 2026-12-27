@@ -84,3 +84,32 @@ fn test_emails() = core_email_norm("  Ana@Example.COM ") == "ana@example.com" an
     (not core_email_ok("ana@@example.com")) and (not core_email_ok("ana@.com")) and (not core_email_ok("a na@example.com"))
 fn test_plans() = core_plan_members("free") == 3 and core_plan_members("pro") == 50 and core_plan_projects("free") == 5 and core_plan_ok("pro") and not core_plan_ok("gold")
 fn test_names() = core_name_ok("Acme & Co") and (not core_name_ok("")) and (not core_name_ok("a\nb")) and core_password_ok("a long pass 1") and not core_password_ok("short")
+
+## --- cases, runs and jobs (phase 2) -------------------------------------------------------------------------------------------------
+fn core_plan_cases(plan: str) -> int = if plan == "pro" then 20000 else 200
+## the tool of Lume that judges a case, and what is expected of it
+fn core_command_ok(c: str) -> bool = c == "check" or c == "test" or c == "prove" or c == "build" or c == "run"
+fn core_expect_ok(e: str) -> bool = e == "pass" or e == "fail"
+## the path of a file of a case: relative, of letters, digits, "-", "_", "." and "/", no part that begins with a dot
+fn core_path_char(c: int) -> bool = c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 45 or c == 46 or c == 95 or c == 47
+fn core_path_all(s: str, i: int) -> bool = i >= count(s) or core_path_char(ord_at(s, i)) and core_path_all(s, i + 1)
+fn core_path_ok(s: str) -> bool = count(s) >= 1 and count(s) <= 200 and core_path_all(s, 0) and ord_at(s, 0) != 47 and ord_at(s, 0) != 46 and ord_at(s, count(s) - 1) != 47 and str_find(s, "//", 0) < 0 and str_find(s, "/.", 0) < 0
+## the version of a delivery of Lume: digits and dots, a digit first ("2026.52.1")
+fn core_version_char(c: int) -> bool = c >= 48 and c <= 57 or c == 46
+fn core_version_all(s: str, i: int) -> bool = i >= count(s) or core_version_char(ord_at(s, i)) and core_version_all(s, i + 1)
+fn core_version_ok(s: str) -> bool = count(s) >= 1 and count(s) <= 24 and core_version_all(s, 0) and ord_at(s, 0) != 46
+
+## a job may be taken when nobody has it, or when the time of who took it has passed
+fn core_job_free(taken: bool, until: int, now: int) -> bool = if taken then until < now else true
+
+## The other half, "a job before its time is kept" (if lease >= 0 then not core_job_free(true, now + lease, now)), is true and is not a
+## law here yet: lume prove does not decide a law that says a function is false (issue 15, study/l1.src). test_jobs holds it by examples
+## until then; the law comes back, as it is written above, when the issue is closed.
+law core_a_job_past_its_time_is_free(now: int, until: int) =
+  if until < now then core_job_free(true, until, now) else 1 == 1
+
+fn test_cases() = core_command_ok("prove") and (not core_command_ok("rm")) and core_expect_ok("fail") and (not core_expect_ok("")) and core_path_ok("src/main.src") and core_path_ok("a_b-1.src") and
+    (not core_path_ok("/etc/passwd")) and (not core_path_ok("../x")) and (not core_path_ok("a/../x")) and (not core_path_ok(".git/config")) and (not core_path_ok("a/.env")) and
+    (not core_path_ok("a//b")) and (not core_path_ok("a b")) and (not core_path_ok("dir/")) and (not core_path_ok("c:\\x")) and (not core_path_ok("")) and
+    core_version_ok("2026.52.1") and (not core_version_ok(".1")) and (not core_version_ok("1;rm")) and (not core_version_ok(""))
+fn test_jobs() = core_job_free(false, 0, 100) and (not core_job_free(true, 110, 100)) and (not core_job_free(true, 100, 100)) and core_job_free(true, 99, 100)

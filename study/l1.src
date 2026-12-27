@@ -1,0 +1,8 @@
+## l1.src -- a law that says a function answers true is proven; the law that says it answers false is not (lume prove l1.src)
+fn free(taken: bool, until: int, now: int) -> bool = if taken then until < now else true
+
+law past_its_time_is_free(now: int, until: int) =
+  if until < now then free(true, until, now) else 1 == 1
+
+law before_its_time_is_kept(now: int, until: int) =
+  if until >= now then not free(true, until, now) else 1 == 1

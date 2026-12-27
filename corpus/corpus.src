@@ -1,0 +1,90 @@
+## corpus.src -- receiving a case: its files, the tool of Lume that judges it and what is expected of it. The files are kept by the
+## hash of what they hold (forgedb), and the case names the hash of their list, its tree: the same files are the same tree.
+##
+##   corpus_file(path, data) -> file
+##   corpus_add_case(h, plan, project, files, command, expect, code, text) -> {ok, err, number}
+##        command: check, test, prove, build or run; expect: pass or fail; code and text: the code and a piece of the message
+##        expected of a failure ("" for any). err: "project", "command", "expect", "files" (none, more than 64, a path that is not
+##        right or given twice, a file over 256 KiB), "text" (over 500 bytes), "full" (the plan), or a failure of ours
+##   corpus_tree(h, tree) -> [{path, hash}]     the files of a case, for who will run it; Nil when the tree is not of this tenant
+use std/text
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+
+fn corpus_file(path: str, data: str) = {path: path, data: data}
+fn corpus_twice(files, path: str) -> bool = match files
+    Nil        => false
+    Cons(h, t) => h.path == path or corpus_twice(t, path)
+fn corpus_files_ok(files, n: int) -> bool = match files
+    Nil        => n >= 1
+    Cons(h, t) => n < 64 and core_path_ok(h.path) and count(h.data) <= 262144 and (not corpus_twice(t, h.path)) and corpus_files_ok(t, n + 1)
+## the list of the files: a line "hash path" for each, in the order given; "" when one could not be kept
+fn corpus_list(h, files, acc) = match files
+    Nil        => strb_text(acc)
+    Cons(f, t) => let k = fdb_blob_put(h, f.data) in
+        if k == "" then
+            ""
+        else
+            corpus_list(h, t, strb_add(acc, k + " " + f.path + "\n"))
+
+fn corpus_no(err: str) = {ok: false, err: err, number: 0}
+fn corpus_keep(h, plan: str, project: int, files, command: str, expect: str, code: str, text: str) =
+    let list = corpus_list(h, files, strb_new()) in
+    let tree = if list == "" then "" else fdb_blob_put(h, list) in
+    if tree == "" then
+        corpus_no("the files were not written")
+    else
+        let c = st_case_add(h, plan, project, tree, command, expect, code, text) in
+        if c.err == "" then
+            {ok: true, err: "", number: c.number}
+        else
+            corpus_no(c.err)
+fn corpus_add_case(h, plan: str, project: int, files, command: str, expect: str, code: str, text: str) =
+    if not st_project(h, project).ok then corpus_no("project")
+    else if not core_command_ok(command) then corpus_no("command")
+    else if not core_expect_ok(expect) then corpus_no("expect")
+    else if not corpus_files_ok(files, 0) then corpus_no("files")
+    else if count(code) > 20 or count(text) > 500 then corpus_no("text")
+    else corpus_keep(h, plan, project, files, command, expect, code, text)
+
+fn corpus_lines(lines) = match lines
+    Nil        => Nil
+    Cons(l, t) => if count(l) < 66 then
+            corpus_lines(t)
+        else
+            Cons({hash: slice(l, 0, 64), path: slice(l, 65, count(l))}, corpus_lines(t))
+fn corpus_tree(h, tree: str) = let b = fdb_blob_get(h, tree) in if b.ok then corpus_lines(str_lines(b.data)) else Nil
+
+## --- tests ------------------------------------------------------------------------------------------------------------------------
+fn cp_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn cp_paths(h, fs) = match fs
+    Nil        => ""
+    Cons(f, t) => f.path + "=" + (fdb_blob_get(h, f.hash)).data + ";" + cp_paths(h, t)
+fn cp_tree(cs, number: int) -> str = match cs
+    Nil        => ""
+    Cons(c, t) => if c.number == number then c.tree else cp_tree(t, number)
+fn cp_many(n: int) = if n <= 0 then Nil else Cons(corpus_file("f" + str(n) + ".src", "x"), cp_many(n - 1))
+fn test_a_case_is_kept_by_the_hash_of_its_files() =
+    let dir = "corpus_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") in
+    let two = [corpus_file("main.src", "print 42"), corpus_file("lib/util.src", "fn two() = 2")] in
+    let a = corpus_add_case(h, "free", 1, two, "run", "pass", "", "") in
+    let b = corpus_add_case(h, "free", 1, two, "check", "fail", "T0001", "type error") in
+    let cs = st_cases(h, 1) in
+    let bad = corpus_add_case(h, "free", 9, two, "run", "pass", "", "").err + " " + corpus_add_case(h, "free", 1, two, "sh", "pass", "", "").err + " " +
+              corpus_add_case(h, "free", 1, two, "run", "maybe", "", "").err + " " + corpus_add_case(h, "free", 1, Nil, "run", "pass", "", "").err + " " +
+              corpus_add_case(h, "free", 1, [corpus_file("../main.src", "x")], "run", "pass", "", "").err + " " +
+              corpus_add_case(h, "free", 1, [corpus_file("a.src", "x"), corpus_file("a.src", "y")], "run", "pass", "", "").err + " " +
+              corpus_add_case(h, "free", 1, cp_many(65), "run", "pass", "", "").err + " " + corpus_add_case(fdb_tenant(db, 2), "free", 1, two, "run", "pass", "", "").err in
+    let r = cp_is(p + str(a.number) + str(b.number) + " " + cp_paths(h, corpus_tree(h, cp_tree(cs, 1))) + " " + str(cp_tree(cs, 1) == cp_tree(cs, 2)) + str(count(cp_tree(cs, 1))) + " " +
+                  str(corpus_tree(fdb_tenant(db, 2), cp_tree(cs, 1)) == Nil), "12 main.src=print 42;lib/util.src=fn two() = 2; 164 1") in
+    let z = fdb_drop(dir) in
+    r and cp_is(bad, "project command expect files files files files project")

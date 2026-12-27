@@ -15,8 +15,8 @@ fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", 
 fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() = [st_tenant_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def()]
+fn st_shared_defs() = [st_tenant_def(), st_job_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -127,14 +127,7 @@ fn so_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn so_rm_files(dir: str, names) = match names
-    Nil        => 0
-    Cons(h, t) => fs_remove(dir + "/" + h) + so_rm_files(dir, t)
-fn so_rm_folder(dir: str) = so_rm_files(dir, str_lines(fs_read_dir(dir))) + fs_rmdir(dir)
-fn so_rm_ids(dir: str, ids) = match ids
-    Nil        => 0
-    Cons(h, t) => so_rm_folder(dir + "/tenant/" + str(h)) + so_rm_ids(dir, t)
-fn so_rm(dir: str) = so_rm_ids(dir, fdb_tenants({dir: dir})) + so_rm_folder(dir + "/tenant") + so_rm_folder(dir + "/shared") + so_rm_folder(dir)
+fn so_rm(dir: str) = fdb_drop(dir)
 fn so_names(ps) = match ps
     Nil        => ""
     Cons(h, t) => str(h.number) + ":" + h.name + " " + so_names(t)
@@ -167,5 +160,81 @@ fn test_members_and_projects_within_the_plan() =
     let theirs = st_project_remove(o, 1) in
     let more = st_project_add(h, "free", "six", "", "") in
     let r = so_is(m, "|taken|||full|") and so_is(str(who.ok) + str(who.number) + who.pass + who.role + " " + str((st_member(o, "bia@example.com")).ok) + " " + str(list_len(st_members(h))), "12hash-bmember 0 4") and so_is(p + " " + str(gone) + str(twice) + str(theirs) + " [" + more + "] " + so_names(st_projects(h)) + "| " + so_names(st_projects(o)), "|full 100 [] 1:one 3:three 4:four 5:five 6:six | ") in
+    let z = so_rm(dir) in
+    r
+
+## --- cases and runs (phase 2). A case: the tree of its files (the hash of its list, a file by hash of forgedb), the tool that judges
+## it and what is expected of it. A row is never changed, except its state. The jobs are shared: st_job_def, used by `queue` -------------
+fn st_case_def() = fdb_def("corpus_case", [st_col("number", "int"), st_col("project", "int"), st_col("tree", "str"), st_col("command", "str"), st_col("expect", "str"),
+                                            st_col("code", "str"), st_col("text", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_run_def() = fdb_def("run", [st_col("number", "int"), st_col("project", "int"), st_col("delivery", "str"), st_col("asked_by", "int"), st_col("created", "int")], 1)
+fn st_job_def() = fdb_def("job", [st_col("number", "int"), st_col("tenant", "int"), st_col("run", "int"), st_col("item", "int"), st_col("state", "str"), st_col("taker", "str"), st_col("until", "int")], 1)
+
+fn st_no_project() = {ok: false, number: 0, name: "", source: "", commands: ""}
+fn st_project_row(t, number: int) = match persist_get(t, [str(number)])
+    {ok: 1, row: [_, name, source, commands, "active", _]} => {ok: true, number: number, name: name, source: source, commands: commands}
+    _                                                      => st_no_project()
+## an active project of this tenant
+fn st_project(h, number: int) =
+    let t = fdb_table(h, st_project_def()) in
+    if t.ok != 1 then
+        st_no_project()
+    else
+        st_project_row(t, number)
+
+fn st_cases_of(rows, project: str) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, p, tree, command, expect, code, text, "active", _] => if p == project then
+                Cons({number: toint(n), tree: tree, command: command, expect: expect, code: code, text: text}, st_cases_of(t, project))
+            else
+                st_cases_of(t, project)
+        _                                                      => st_cases_of(t, project)
+fn st_cases(h, project: int) =
+    let t = fdb_table(h, st_case_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_cases_of(persist_rows(t), str(project))
+fn st_case_add_in(d, plan: str, row) =
+    let n = list_len(persist_rows(d)) in
+    if core_may_add(n, core_plan_cases(plan)) then
+        persist_put(d, Cons(str(n + 1), row))
+    else
+        persist_refuse(d, "full")
+## {err, number}: err "" when added, "full", or what the table said. The number is the last of the table as this change left it
+fn st_case_add(h, plan: str, project: int, tree: str, command: str, expect: str, code: str, text: str) =
+    let t = fdb_table(h, st_case_def()) in
+    if t.ok != 1 then {err: "the data: " + t.err, number: 0}
+    else let c = persist_change(t, fn(d) => st_case_add_in(d, plan, [str(project), tree, command, expect, code, text, "active", str(os_unix_time())])) in
+        if c.ok == 1 then {err: "", number: list_len(persist_rows(c))} else {err: (if c.err == "full" then c.err else "the data: " + c.err), number: 0}
+
+## a run: a project judged with one delivery of Lume. Its number, 0 when it could not be written
+fn st_run_add(h, project: int, delivery: str, by: int) -> int =
+    let t = fdb_table(h, st_run_def()) in
+    if t.ok != 1 then 0
+    else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(project), delivery, str(by), str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
+fn st_runs_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, p, delivery, _, _] => Cons({number: toint(n), project: toint(p), delivery: delivery}, st_runs_of(t))
+        _                      => st_runs_of(t)
+fn st_runs(h) = let t = fdb_table(h, st_run_def()) in if t.ok != 1 then Nil else st_runs_of(persist_rows(t))
+
+fn so_cases(cs) = match cs
+    Nil        => ""
+    Cons(h, t) => str(h.number) + ":" + h.command + "/" + h.expect + " " + so_cases(t)
+fn test_cases_and_runs_of_a_project() =
+    let dir = "store_t3_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") + st_project_add(h, "free", "two", "", "") in
+    let a = st_case_add(h, "free", 1, "tree-a", "check", "pass", "", "") in
+    let b = st_case_add(h, "free", 2, "tree-b", "run", "fail", "T0001", "type error") in
+    let c = st_case_add(h, "free", 1, "tree-c", "test", "pass", "", "") in
+    let r1 = st_run_add(h, 1, "2026.52.1", 1) in
+    let r2 = st_run_add(h, 1, "2026.52", 1) in
+    let gone = st_project_remove(h, 2) in
+    let r = so_is(p + str(a.number) + str(b.number) + str(c.number) + a.err + " " + so_cases(st_cases(h, 1)) + "| " + so_cases(st_cases(h, 2)) + "| " + so_cases(st_cases(fdb_tenant(db, 2), 1)) + "| " + str(r1) + str(r2) + " " + str(list_len(st_runs(h))) + " " + str((st_project(h, 1)).ok) + str((st_project(h, 2)).ok) + str((st_project(h, 9)).ok) + str((st_project(fdb_tenant(db, 2), 1)).ok), "123 1:check/pass 3:test/pass | 2:run/fail | | 12 2 1000") in
     let z = so_rm(dir) in
     r
