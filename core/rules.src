@@ -113,3 +113,71 @@ fn test_cases() = core_command_ok("prove") and (not core_command_ok("rm")) and c
     (not core_path_ok("a//b")) and (not core_path_ok("a b")) and (not core_path_ok("dir/")) and (not core_path_ok("c:\\x")) and (not core_path_ok("")) and
     core_version_ok("2026.52.1") and (not core_version_ok(".1")) and (not core_version_ok("1;rm")) and (not core_version_ok(""))
 fn test_jobs() = core_job_free(false, 0, 100) and (not core_job_free(true, 110, 100)) and (not core_job_free(true, 100, 100)) and core_job_free(true, 99, 100)
+
+## --- outcomes and verdicts (phase 3): the rule that says "regressed" or "fixed". Nobody sets a verdict by hand ---------------------------
+## did the tool do what the case expects? A case that expects a failure is met only by a failure with the expected code and text
+fn core_case_met(expects_fail: bool, tool_ok: bool, matches: bool) -> bool =
+    if expects_fail then
+        (if tool_ok then false else matches)
+    else
+        tool_ok
+
+## the outcome of a case in a run, from its attempts: 0 not run, 1 pass, 2 fail, 3 flaky (attempts that disagree)
+fn core_outcome(passes: int, fails: int) -> int
+  requires passes >= 0 and fails >= 0
+  ensures result >= 0 and result <= 3
+= if passes == 0 and fails == 0 then 0 else if fails == 0 then 1 else if passes == 0 then 2 else 3
+
+## the verdict of a case between two runs, from its outcome before and after:
+## 1 regressed, 2 fixed, 3 same-pass, 4 same-fail, 5 flaky, 6 broken-before (nothing to compare with), 7 not-judged (not run after)
+fn core_verdict(before: int, after: int) -> int
+  requires before >= 0 and before <= 3 and after >= 0 and after <= 3
+  ensures result >= 1 and result <= 7
+= if before == 3 or after == 3 then
+        5
+    else if before == 0 then
+        6
+    else if after == 0 then
+        7
+    else if before == 1 and after == 2 then
+        1
+    else if before == 2 and after == 1 then
+        2
+    else if before == 1 then
+        3
+    else
+        4
+
+law core_pass_then_fail_is_regressed(before: int, after: int) =
+  if before == 1 and after == 2 then core_verdict(before, after) == 1 else 1 == 1
+
+law core_regressed_is_only_pass_then_fail(before: int, after: int) =
+  if before >= 0 and before <= 3 and after >= 0 and after <= 3 and core_verdict(before, after) == 1 then before == 1 and after == 2 else 1 == 1
+
+law core_fail_then_pass_is_fixed(before: int, after: int) =
+  if before == 2 and after == 1 then core_verdict(before, after) == 2 else 1 == 1
+
+law core_fixed_is_only_fail_then_pass(before: int, after: int) =
+  if before >= 0 and before <= 3 and after >= 0 and after <= 3 and core_verdict(before, after) == 2 then before == 2 and after == 1 else 1 == 1
+
+law core_the_same_outcome_is_the_same_verdict(o: int) =
+  if o == 1 then core_verdict(o, o) == 3 else if o == 2 then core_verdict(o, o) == 4 else 1 == 1
+
+fn core_verdict_name(v: int) -> str =
+    if v == 1 then
+        "regressed"
+    else if v == 2 then
+        "fixed"
+    else if v == 3 then
+        "same-pass"
+    else if v == 4 then
+        "same-fail"
+    else if v == 5 then
+        "flaky"
+    else if v == 6 then
+        "broken-before"
+    else
+        "not-judged"
+
+fn test_verdicts() = core_verdict(1, 2) == 1 and core_verdict(2, 1) == 2 and core_verdict(1, 1) == 3 and core_verdict(2, 2) == 4 and core_verdict(3, 1) == 5 and core_verdict(1, 3) == 5 and core_verdict(0, 2) == 6 and core_verdict(1, 0) == 7 and core_verdict(0, 0) == 6 and core_verdict_name(core_verdict(1, 2)) == "regressed" and core_outcome(0, 0) == 0 and core_outcome(3, 0) == 1 and core_outcome(0, 1) == 2 and core_outcome(2, 1) == 3
+fn test_met() = core_case_met(false, true, false) and (not core_case_met(false, false, true)) and core_case_met(true, false, true) and (not core_case_met(true, false, false)) and (not core_case_met(true, true, true))
