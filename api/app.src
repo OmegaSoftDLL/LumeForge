@@ -85,18 +85,27 @@ fn fa_map(xs, f) = match xs
     Nil        => Nil
     Cons(h, t) => Cons(f(h), fa_map(t, f))
 fn fa_project_json(p) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])
-fn fa_json(s, q, f) = let w = auth_who(s, q) in
-    if not w.signed then httpd_json(401, json_write(jv_obj([jv_field("error", jv_str("sign in first"))]))) else session_keep(s, q, httpd_json(200, json_write(f(w))))
 fn fa_me(w) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
 
 ## --- cases and runs of a project, as JSON ---------------------------------------------------------------------------------------------
 fn fa_err(status, msg) = httpd_json(status, json_write(jv_obj([jv_field("error", jv_str(msg))])))
+## the session of a person, or the token of a program that speaks as a member
 fn fa_api(s, q, f) =
     let w = auth_who(s, q) in
-    if not w.signed then
-        fa_err(401, "sign in first")
-    else
+    let b = if w.signed then w else auth_bearer(q.env, q) in
+    if w.signed then
         session_keep(s, q, f(w))
+    else if b.signed then
+        f(b)
+    else
+        fa_err(401, "sign in first, or send a token")
+fn fa_json(s, q, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
+fn fa_token_new(q, w) =
+    let name = str_trim(httpd_form(q, "name")) in
+    let key = (if core_name_ok(name) then auth_token_new(q.env, w, name) else "") in
+    if not core_name_ok(name) then fa_err(422, "a name of 1 to 100 characters for the token, please")
+    else if key == "" then fa_down("the token was not written")
+    else httpd_json(201, json_write(jv_obj([jv_field("token", jv_str(key))])))
 fn fa_down(err) = let z = os_fd_write(2, "lumeforge: " + err + "\n") in fa_err(503, "something failed on our side")
 fn fa_case_json(c) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("command", jv_str(c.command)), jv_field("expect", jv_str(c.expect)), jv_field("code", jv_str(c.code)),
                              jv_field("text", jv_str(c.text)), jv_field("tree", jv_str(c.tree))])
@@ -293,6 +302,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
+    httpd_route("POST", "/api/tokens", fn(q) => fa_api(s, q, fn(w) => fa_token_new(q, w))),
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
     httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),
     httpd_route("POST", "/api/gaps/import", fn(q) => fa_api(s, q, fn(w) => fa_gaps_import(q, w))),

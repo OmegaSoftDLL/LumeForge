@@ -251,6 +251,23 @@ fn ok_evidence(p, pk) =
     let changed = slice(r.body, 0, at) + "case 1 same-pass" + slice(r.body, at + 16, count(r.body)) in
     ok_is(str(r.status) + " " + str(theirs.status) + " " + str(str_trim(key.body) == pk) + " [" + ev_check(r.body, pk) + "] " + ev_check(changed, pk) + " " + str(at > 0), "200 404 1 [] head 1")
 
+## a token: a program speaks as the member who made it, with that member's role, in that member's team
+fn ok_tokens(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "ci")]).body, "\"token\":\"", "\"") in
+    let td = str_between(ok_go(p, "POST", "/api/tokens", cd, [ok_kv("name", "reader")]).body, "\"token\":\"", "\"") in
+    let noname = ok_go(p, "POST", "/api/tokens", ca, Nil) in
+    let me = ok_rgo(p, "GET", "/api/me", ta, Nil) in
+    let gaps = ok_rgo(p, "GET", "/api/gaps", td, Nil) in
+    let vwrite = ok_rgo(p, "POST", "/api/gaps", td, [ok_kv("title", "t"), ok_kv("done_when", "d")]) in
+    let awrite = ok_rgo(p, "POST", "/api/gaps", ta, [ok_kv("title", "by a token"), ok_kv("done_when", "d")]) in
+    let bad = ok_rgo(p, "GET", "/api/me", "not-a-token", Nil) in
+    let asrunner = ok_rgo(p, "POST", "/runner/take", ta, Nil) in
+    let runnerkey = ok_rgo(p, "GET", "/api/me", "test-runner-key", Nil) in
+    ok_is(str(count(ta) > 40) + " " + str(noname.status) + " " + str(me.status) + " " + str(gaps.status) + " " + str(vwrite.status) + " " + str(awrite.status) + " " + str(bad.status) + " " + str(asrunner.status) + " " +
+          str(runnerkey.status), "1 422 200 200 403 201 401 401 401") and ok_has(me.body, "ana@example.com") and ok_has(gaps.body, "lume inside the box")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -272,6 +289,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

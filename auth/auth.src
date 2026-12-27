@@ -66,3 +66,25 @@ fn auth_runner(db, q) =
         {ok: false, name: "", system: ""}
 ## the handle of the tenant of a job, for the runner that holds the job (queue: q_take, q_job): a runner reaches a tenant only so
 fn auth_job_handle(db, job) = fdb_tenant(db, if job.ok then job.tenant else 0)
+
+## a token for a program: it speaks as the member who made it. Shown once; only its hash is kept. "" when it was not written
+fn auth_token_new(db, w, name: str) -> str =
+    let key = session_key() in
+    if w.signed and st_token_add(db, sha256(key), w.slug, w.email, name) then
+        key
+    else
+        ""
+## who a token speaks for (Authorization: Bearer TOKEN). The team, the role and the plan are read now, not when the token was made
+fn auth_bearer_of(db, tk) =
+    let t = if tk.ok then st_tenant(db, tk.slug) else st_no_tenant("") in
+    let m = if t.ok then st_member(fdb_tenant(db, t.number), tk.email) else st_no_member("") in
+    if m.ok then
+        auth_person(t, m.number, tk.email, m.role)
+    else
+        auth_nobody()
+fn auth_bearer(db, q) =
+    let a = httpd_header(q, "authorization") in
+    if count(a) > 7 and slice(a, 0, 7) == "Bearer " then
+        auth_bearer_of(db, st_token(db, sha256(slice(a, 7, count(a)))))
+    else
+        auth_nobody()

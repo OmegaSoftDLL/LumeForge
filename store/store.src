@@ -15,7 +15,7 @@ fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", 
 fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def()]
+fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
 fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def()]
 
@@ -354,6 +354,21 @@ fn st_runner(db, key_hash: str) =
         {ok: false, name: "", system: ""}
     else
         st_runner_row(t, key_hash)
+
+## --- API tokens: a program speaks as a member of a team. Known by the SHA-256 of the token; the token itself is never kept ---------------
+fn st_token_def() = fdb_def("api_token", [st_col("key_hash", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("name", "str"), st_col("created", "int")], 1)
+fn st_token_add(db, key_hash: str, slug: str, email: str, name: str) -> bool =
+    let t = fdb_shared(db, st_token_def()) in
+    t.ok == 1 and persist_set(t, [key_hash, slug, email, name, str(os_unix_time())]).ok == 1
+fn st_token_row(t, key_hash: str) = match persist_get(t, [key_hash])
+    {ok: 1, row: [_, slug, email, _, _]} => {ok: true, slug: slug, email: email}
+    _                                    => {ok: false, slug: "", email: ""}
+fn st_token(db, key_hash: str) =
+    let t = fdb_shared(db, st_token_def()) in
+    if t.ok != 1 then
+        {ok: false, slug: "", email: ""}
+    else
+        st_token_row(t, key_hash)
 
 fn so_vs(vs) = match vs
     Nil        => ""
