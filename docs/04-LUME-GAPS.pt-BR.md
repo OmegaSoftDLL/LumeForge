@@ -19,6 +19,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não reescrevemos a regra para caber (seria contorno). `core` segue provado no próprio arquivo; a fase 6 espera esta issue.
 - **Pronto quando:** `lume certify study/v1_user.src` responde `proven` para `rank`.
 
+### 2. `lume prove` decide a lei que diz "é verdadeiro" e não a gêmea que diz "é falso" — [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15)
+
+- **Programa:** `study/l1.src`
+- **Comando:** `lume prove study/l1.src`
+- **Esperado:** as duas leis `proven` (são as duas metades de uma frase).
+- **Aconteceu:** `past_its_time_is_free` é `proven`; `before_its_time_is_kept` (`not free(..)`, ou `free(..) == false`) é `runtime_checked`, sem contraexemplo. E `lume verify` falha no arquivo que tem a lei.
+- **Por que importa:** é a regra da fila: um trabalho antes do prazo é de quem o pegou. A metade que protege o executor é a que não se prova.
+- **O que não fazemos:** a lei não foi reescrita numa forma que o provador aceite. Ela saiu de `core/rules.src` com um comentário e o número da issue, a regra fica garantida por teste (`test_jobs`), e a lei volta como está escrita quando a issue fechar.
+- **Pronto quando:** `lume prove study/l1.src` responde `proven` nas duas.
+
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:
@@ -34,6 +44,8 @@ Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada 
 | 7 | [#8](https://github.com/OmegaSoftDLL/LumeForge/issues/8) |
 | 8 | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
 | 9 | não é problema: registra que uma nota antiga não se confirmou |
+| 10 | [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) |
+| 11 | [#14](https://github.com/OmegaSoftDLL/LumeForge/issues/14) |
 
 1. **`lume` não roda dentro de `std/confine`.** `confine_run_in(box, lume, ["check", arquivo], "", limites)` responde `native bundling cannot copy source`, no Windows e no Linux, porque o compilador grava o cache dentro da própria instalação (`build/cache`, `build/driver-cache`). No Linux funciona dando ao programa uma cópia só dele da instalação (241 MB), com `read` na cópia e `write` na pasta `build` dela. No Windows `std/confine` recusa `read` e `write`, então não há caminho. O que ajudaria: uma variável que aponte o cache para outra pasta (por exemplo a pasta da caixa), ou `read`/`write` no Windows. Programa: `study/e1.src`.
 2. **`lume channel add 1.2.0 --from=PASTA` recusa a versão pública 1.2.0**, porque o `what-may-break.md` dela não tem a seção `## 1.2.0`. As versões anteriores à regra não entram como canal; rodam só da própria pasta.
@@ -44,6 +56,8 @@ Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada 
 7. **`std/persist` não tem texto no `lume explain` nem no `lume manual ai persist`** além dos nomes das funções; o uso está só no cabeçalho de `compiler/stage1/persist.src`. `lume manual ai for database` não o lista.
 8. **`std/persist` é lento em mudanças avulsas com vários programas:** 4 programas fazendo 300 mudanças de uma linha cada levaram 37 s (cerca de 31 ms por mudança, Windows). O resultado é exato (1200). Programa: `study/p2.src`.
 9. `lume help --json` e `lume <comando> --help` responderam no Windows nesta entrega; a nota que dizia depender do driver de Linux não se confirmou aqui.
+10. **`lume certify --outside` termina com status 0 quando os juízes não rodaram** (sem Lean): só o campo `outside.ran` do JSON diz. Aberta na dúvida; pode ser escolha da Lume.
+11. **`lume fmt ARQUIVO` grava por cima do arquivo e a ajuda não diz**; `lume verify` falha com "not canonically formatted" sem dizer o comando que conserta. Aberta na dúvida.
 ## Pedidos de desenho: onde a Lume vai custar ao LumeForge (27/12/2026)
 
 Sete pontos que pesam no projeto inteiro, não num programa só. Cada um diz o que vimos, quem viu (nós, rodando; ou o LumeScada, no arquivo de lacunas dele), o que pedimos e quando consideramos pronto. Os programas citados estão em `study/`.

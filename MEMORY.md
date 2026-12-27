@@ -1,7 +1,7 @@
 # MEMORY — LumeForge
 
 > **Last updated:** 2026-12-27
-> **Phase marker:** `PHASE_1_DONE` — the owner said "start" on 2026-12-27. Phase 1 (core, forgedb, schema, store, auth, pages, api) is written and verified. Next: phase 2 without its confined runner (issue 1): corpus and queue.
+> **Phase marker:** `PHASE_2_IN_PART` — phase 1 done; of phase 2 the cases, runs and the queue are written and verified (`corpus`, `queue`, files by hash in `forgedb`). The confined runner waits for issue 1. Next, free of any issue: the upload of a whole project (a tar reader in Lume), then phase 4 (gaps) or the pages of cases and runs.
 
 ## 1. Mandate (owner, 2026-12-27)
 1. Build a **complete SaaS in Lume, every part**, whose purpose is to **improve the Lume language**.
@@ -33,5 +33,5 @@
 ## 4. How to resume
 1. `lume --version`, and compare with section 3.
 2. `ROADMAP.md` (Progress, phases, open questions Q3, Q6, Q7, Q10), then `memory/DECISIONS.md` and `memory/LUME_KNOWLEDGE.md`.
-3. `gh issue list -R OmegaSoftDLL/LumeForge --label lume-toolchain`: issues 1 to 11 were opened on 2026-12-27. What an open issue blocks is not built and not worked around; today that is the confined runner of phase 2 (issue 1).
-4. State at the end of 2026-12-27: phase 1 done. To check it: `lume verify core/rules.src forgedb/forgedb.src schema/schema.src store/store.src auth/auth.src pages/pages.src api/app.src api/main.src api/app_ok.src` (format first with `lume fmt FILE`, which writes in place). Names carry the prefix of their module (`core_`, `fdb_`, `schema_`, `st_`, `auth_`, `pg_`, `fa_`). In Lume `str(true)` is `"1"`.
+3. `gh issue list -R OmegaSoftDLL/LumeForge --label lume-toolchain`: issues 1 to 15 were opened on 2026-12-27 (12: a proven contract is runtime_checked when imported with std/table; 15: a law that says false is not decided, so one law of `core` is set aside with a comment). What an open issue blocks is not built and not worked around; today that is the confined runner of phase 2 (issue 1).
+4. State at the end of 2026-12-27: phase 1 done. To check it: `lume verify core/rules.src forgedb/forgedb.src schema/schema.src store/store.src auth/auth.src pages/pages.src queue/queue.src corpus/corpus.src api/app.src api/main.src api/app_ok.src` (format first with `lume fmt FILE`, which writes in place). Names carry the prefix of their module (`core_`, `fdb_`, `schema_`, `st_`, `auth_`, `pg_`, `fa_`, `q_`, `corpus_`); never `ct_`, which Lume reserves for constant-time functions [C0009]. In Lume `str(true)` is `"1"`.

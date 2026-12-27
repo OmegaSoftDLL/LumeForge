@@ -12,7 +12,7 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `api` | Routes, JSON in and out, WebSocket, the OpenAPI file | `core`, `store`, `auth`, `queue` | `httpd`, `json`, `config`, `observe`, `otlp`, `redact` | 1 |
 | `pages` | Pages made by the server (sign-in, reports that must open without scripts) | `core` | `html` | 1 |
 | `queue` | What a job is; putting, taking, giving back when its time passes | `core`, `store` | `cron` | 2 |
-| `corpus` | Receiving a project or a case, unpacking, hashing | `core`, `store`, `blob` | `deflate`, `zstd`, `hash`, `yaml` | 2 |
+| `corpus` | Receiving a project or a case, unpacking, hashing. Files are kept by `forgedb` (by hash, in the tenant's folder) until `blob` exists | `core`, `store`, `forgedb` | `deflate`, `zstd`, `hash`, `yaml` | 2 |
 | `blob` | Logs and archives in an object store | — | `s3` | 2 |
 | `runner` | Asking `api` for a job, running a Lume tool confined, sending the answer | `core`, the API only | `confine`, `supervise`, `process`, `par`, `json`, `sh`, `http` | 2 |
 | `compare` | Two runs into verdicts; the report | `core`, `store` | `table`, `query`, `csv` | 3 |

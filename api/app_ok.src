@@ -100,6 +100,31 @@ fn ok_bare(p, dir) =
     let css = ok_go(p, "GET", "/app.css", "", Nil) in
     ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
 
+## cases and runs: of the project "by caio" (2) of acme; project 1 was removed, beta has no project 2
+fn ok_case(p, cookie, project, path, command) = ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", path), ok_kv("source", "print 42"), ok_kv("command", command),
+                                                                                                               ok_kv("expect", "pass"), ok_kv("code", ""), ok_kv("text", "")])
+fn ok_run(p, cookie, project, delivery) = ok_go(p, "POST", "/api/projects/" + project + "/runs", cookie, [ok_kv("delivery", delivery)])
+fn ok_cases(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let early = ok_run(p, ca, "2", "2026.52.1") in
+    let c1 = ok_case(p, ca, "2", "main.src", "run") in
+    let badpath = ok_case(p, ca, "2", "../main.src", "run") in
+    let badcmd = ok_case(p, ca, "2", "main.src", "sh") in
+    let gone = ok_case(p, ca, "1", "main.src", "run") in
+    let theirs = ok_case(p, cb, "2", "main.src", "run") in
+    let viewer = ok_case(p, cd, "2", "main.src", "run") in
+    let nobody = ok_case(p, "", "2", "main.src", "run") in
+    let list = ok_go(p, "GET", "/api/projects/2/cases", cd, Nil) in
+    let listb = ok_go(p, "GET", "/api/projects/2/cases", cb, Nil) in
+    let badrun = ok_run(p, ca, "2", "1;rm") in
+    let vrun = ok_run(p, cd, "2", "2026.52.1") in
+    let run = ok_run(p, ca, "2", "2026.52.1") in
+    let runs = ok_go(p, "GET", "/api/runs", cd, Nil) in
+    let runsb = ok_go(p, "GET", "/api/runs", cb, Nil) in
+    ok_is(str(early.status) + " " + str(c1.status) + " " + str(badpath.status) + " " + str(badcmd.status) + " " + str(gone.status) + " " + str(theirs.status) + " " + str(viewer.status) + " " + str(nobody.status), "409 201 422 422 404 404 403 401") and ok_has(c1.body, "\"number\":1") and ok_has(list.body, "\"command\":\"run\"") and ok_is(str(listb.status), "404") and ok_is(str(badrun.status) + " " + str(vrun.status) + " " + str(run.status), "422 403 201") and ok_has(run.body, "\"run\":1,\"jobs\":1") and ok_has(runs.body, "\"delivery\":\"2026.52.1\"") and ok_is(runsb.body, "[]")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -119,6 +144,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

@@ -8,7 +8,7 @@ Each phase ends when its "done when" is true: a test ran and would have failed o
 |---|---|
 | 0. Research, plan, documents | **done** 2026-12-27 |
 | 1. The shell and the data | **done** 2026-12-27: `lume verify` passes on the nine files, on Windows and Linux; 13 tests, 6 proofs. Not in it yet: API tokens, a second factor, removing a member (phase 11 and 12) |
-| 2. Corpus and runner | the confined runner is blocked by [issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1); corpus and queue are free to start |
+| 2. Corpus and runner | **in part** 2026-12-27: a case (one file by a form) kept by the hash of its files, a run, and the queue of jobs, with their routes; `lume verify` passes on the eleven files. Blocked: the confined runner ([issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1)), so no job is executed yet. Not written yet: the upload of a whole project (Lume has no reader of tar or zip: it will be written here, in Lume) |
 | 3 to 16 | planned |
 
 ## Phases
