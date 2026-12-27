@@ -143,8 +143,8 @@ fn test_a_table_kept_by_hand_is_imported() =
     let dir = "gaps_t2_" + str(os_getpid()) in
     let db = fdb_open(dir) in
     let h = fdb_tenant(db, 1) in
-    let r = gaps_import(h, "# title\n\n| # | Item | Situação | O que rodamos |\n| :-: | :--- | :--- | :--- |\n| 1 | bcrypt | **Resolvido** | O admin entra. |\n| 7 | WebSocket em `std/httpd` | Aberto | A tela ao vivo. |\n" + "| 8 | a row | with | one | cell more |\n| 9 | no way to tell | Aberto | |\n\ntext after\n") in
+    let r = gaps_import(h, "# title\n\n| # | Item | Situação | O que rodamos |\n| :-: | :--- | :--- | :--- |\n| 1 | a first thing | **Resolvido** | It runs. |\n| 7 | a second `thing` | Aberto | The page answers. |\n" + "| 8 | a row | with | one | cell more |\n| 9 | no way to tell | Aberto | |\n\ntext after\n") in
     let gs = st_gaps(h) in
     let out = gaps_export(h) in
     let z = fdb_drop(dir) in
-    gt_is(str(r.added) + str(r.skipped) + str(list_len(gs)), "222") and gt_is(str(str_find(out, "## 2. WebSocket em `std/httpd` — issue item 7\n\nSituação anotada à mão: Aberto\n\n- **Pronto quando:** A tela ao vivo.\n- **Casos:** nenhum\n- **Estado por entrega:** ainda não julgada", 0) > 0), "1")
+    gt_is(str(r.added) + str(r.skipped) + str(list_len(gs)), "222") and gt_is(str(str_find(out, "## 2. a second `thing` — issue item 7\n\nSituação anotada à mão: Aberto\n\n- **Pronto quando:** The page answers.\n- **Casos:** nenhum\n- **Estado por entrega:** ainda não julgada", 0) > 0), "1")
