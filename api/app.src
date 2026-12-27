@@ -106,7 +106,7 @@ fn fa_case_why(err) =
     else if err == "expect" then
         "what is expected is pass or fail"
     else if err == "files" then
-        "a case takes a relative path of letters, digits, - _ . and /, and a source of at most 256 KiB"
+        "a case takes a relative path of letters, digits, - _ . and /, and a source of at most 1 MiB"
     else
         "the code takes at most 20 bytes and the text at most 500"
 ## one file for now: the path and the source of a form
@@ -117,6 +117,16 @@ fn fa_case_add(q, w) =
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
         else if r.err == "project" then fa_err(404, "no such project")
         else if r.err == "full" then fa_err(409, "the plan of the team holds no more cases")
+        else if r.err == "command" or r.err == "expect" or r.err == "files" or r.err == "text" then fa_err(422, fa_case_why(r.err))
+        else fa_down(r.err)
+## a whole project as one case: the body is a tar archive, plain or in gzip; the command and what is expected are in the address
+fn fa_archive(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = corpus_add_archive(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), fs_read_file(q.file), httpd_query(q, "command"), httpd_query(q, "expect"), "", "") in
+        if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
+        else if r.err == "project" then fa_err(404, "no such project")
+        else if r.err == "full" then fa_err(409, "the plan of the team holds no more cases")
+        else if str_find(r.err, "archive: ", 0) == 0 then fa_err(422, r.err)
         else if r.err == "command" or r.err == "expect" or r.err == "files" or r.err == "text" then fa_err(422, fa_case_why(r.err))
         else fa_down(r.err)
 fn fa_run_add(q, w) =
@@ -143,6 +153,7 @@ fn forge_app(s) = httpd_app([
     httpd_route("GET", "/api/projects", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_projects(auth_handle(q.env, w)), fa_project_json)))),
     httpd_route("GET", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_cases(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_case_add(q, w))),
+    httpd_upload("PUT", "/api/projects/<id:int>/archive", 8388608, fn(q) => fa_api(s, q, fn(w) => fa_archive(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/runs", fn(q) => fa_api(s, q, fn(w) => fa_run_add(q, w))),
     httpd_route("GET", "/api/runs", fn(q) => fa_api(s, q, fn(w) => httpd_json(200, json_write(jv_arr(fa_map(st_runs(auth_handle(q.env, w)), fa_run_json)))))),
     httpd_health("/health"),

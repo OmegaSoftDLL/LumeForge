@@ -1,0 +1,129 @@
+## tar.src -- reading a tar archive in Lume: the ustar form, as tar of GNU and of BSD and `git archive` write it, plain or
+## inside gzip (std/deflate). Only files are taken: a folder is skipped, the notes of pax (x, g) are skipped, and an archive
+## with a link or a special file is refused whole, because a link can name a place outside the case.
+##
+##   tar_unpack(data, max_files, max_file) -> {ok, err, files}     files: [{path, data}] in the order of the archive, a leading
+##                                           "./" taken away; err says what is wrong and at which byte
+use std/text
+use std/deflate
+
+fn tar_bad(err: str) = {ok: false, err: err, files: Nil}
+fn tar_end(s: str, i: int, stop: int) -> int = if i >= stop or ord_at(s, i) == 0 then i else tar_end(s, i + 1, stop)
+## the text of a field: up to its first NUL
+fn tar_field(s: str, off: int, n: int) -> str = slice(s, off, tar_end(s, off, off + n))
+## a number in octal, with spaces or NULs around it; -1 when it is not one
+fn tar_octal_go(s: str, i: int, stop: int, acc: int, seen: int) -> int =
+    if i >= stop then
+        (if seen == 1 then acc else 0 - 1)
+    else
+        let c = ord_at(s, i) in
+        if c >= 48 and c <= 55 then
+            tar_octal_go(s, i + 1, stop, acc * 8 + c - 48, 1)
+        else if c == 32 or c == 0 then
+            (if seen == 1 then acc else tar_octal_go(s, i + 1, stop, acc, 0))
+        else
+            0 - 1
+fn tar_octal(s: str, off: int, n: int) -> int = tar_octal_go(s, off, off + n, 0, 0)
+## the sum of the 512 bytes of a header, its own field (148..155) counted as spaces; all NUL gives 256
+fn tar_sum(s: str, off: int, i: int, acc: int) -> int =
+    if i >= 512 then
+        acc
+    else
+        tar_sum(s, off, i + 1, acc + (if i >= 148 and i < 156 then 32 else ord_at(s, off + i)))
+fn tar_name(s: str, off: int) -> str =
+    let name = tar_field(s, off, 100) in
+    let prefix = if slice(s, off + 257, off + 262) == "ustar" then tar_field(s, off + 345, 155) else "" in
+    let full = if prefix == "" then name else prefix + "/" + name in
+    if count(full) > 2 and slice(full, 0, 2) == "./" then
+        slice(full, 2, count(full))
+    else
+        full
+fn tar_rev(xs, acc) = match xs
+    Nil        => acc
+    Cons(h, t) => tar_rev(t, Cons(h, acc))
+
+fn tar_go(s: str, off: int, n: int, acc, max_files: int, max_file: int) =
+    if off + 512 > count(s) or tar_sum(s, off, 0, 0) == 256 then
+        {ok: true, err: "", files: tar_rev(acc, Nil)}
+    else
+        let size = tar_octal(s, off + 124, 12) in
+        let kind = ord_at(s, off + 156) in
+        let next = off + 512 + (size + 511) / 512 * 512 in
+        let name = tar_name(s, off) in
+        if tar_octal(s, off + 148, 8) != tar_sum(s, off, 0, 0) or size < 0 then
+            tar_bad("not a tar archive (the header at byte " + str(off) + ")")
+        else if off + 512 + size > count(s) then
+            tar_bad("the archive ends in the middle of " + name)
+        else if kind == 53 or kind == 120 or kind == 103 then
+            tar_go(s, next, n, acc, max_files, max_file)
+        else if kind != 0 and kind != 48 then
+            tar_bad("the archive has a link or a special file: " + name)
+        else if n >= max_files then
+            tar_bad("the archive has more than " + str(max_files) + " files")
+        else if size > max_file then
+            tar_bad("a file of the archive is over " + str(max_file) + " bytes: " + name)
+        else
+            tar_go(s, next, n + 1, Cons({path: name, data: slice(s, off + 512, off + 512 + size)}, acc), max_files, max_file)
+
+fn tar_gunzip(data: str, max_out: int) =
+    let b = buf_from_str(data) in
+    let r = gunzip_max(b, buf_len(b), max_out) in
+    if r.ok == 1 then
+        {ok: true, err: "", text: buf_to_str(r.buf, 0, r.n)}
+    else
+        {ok: false, err: r.err, text: ""}
+fn tar_unpack(data: str, max_files: int, max_file: int) =
+    if count(data) >= 2 and ord_at(data, 0) == 31 and ord_at(data, 1) == 139 then
+        let g = tar_gunzip(data, 67108864) in
+        if g.ok then
+            tar_go(g.text, 0, 0, Nil, max_files, max_file)
+        else
+            tar_bad("the gzip data: " + g.err)
+    else
+        tar_go(data, 0, 0, Nil, max_files, max_file)
+
+## --- tests: archives made here, byte by byte ---------------------------------------------------------------------------------------
+fn tt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn tt_nul(n: int, acc) = if n <= 0 then strb_text(acc) else tt_nul(n - 1, strb_add(acc, chr(0)))
+fn tt_pad(s: str, n: int) -> str = s + tt_nul(n - count(s), strb_new())
+fn tt_oct_go(v: int, width: int, acc: str) -> str =
+    if width <= 0 then
+        acc
+    else
+        tt_oct_go(v / 8, width - 1, chr(48 + v % 8) + acc)
+fn tt_oct(v: int, width: int) -> str = tt_oct_go(v, width - 1, "") + chr(0)
+fn tt_bytes(s: str, i: int, acc: int) -> int = if i >= count(s) then acc else tt_bytes(s, i + 1, acc + ord_at(s, i))
+fn tt_head(name: str, size: int, kind: str, sum: int) -> str =
+    let a = tt_pad(name, 100) + tt_oct(420, 8) + tt_oct(0, 8) + tt_oct(0, 8) + tt_oct(size, 12) + tt_oct(0, 12) in
+    let b = kind + tt_pad("", 100) + "ustar" + chr(0) + "00" + tt_pad("", 32) + tt_pad("", 32) + tt_oct(0, 8) + tt_oct(0, 8) + tt_pad("", 155) + tt_pad("", 12) in
+    a + (if sum < 0 then "        " else tt_oct_go(sum, 6, "") + chr(0) + " ") + b
+fn tt_entry(name: str, data: str, kind: str) -> str =
+    let sum = tt_bytes(tt_head(name, count(data), kind, 0 - 1), 0, 0) in
+    tt_head(name, count(data), kind, sum) + tt_pad(data, (count(data) + 511) / 512 * 512)
+fn tt_close(s: str) -> str = s + tt_nul(1024, strb_new())
+fn tt_show(fs) = match fs
+    Nil        => ""
+    Cons(f, t) => f.path + "=" + f.data + ";" + tt_show(t)
+fn tt_good() = tt_close(tt_entry("src/", "", "5") + tt_entry("./src/main.src", "print 42\n", "0") + tt_entry("pax", "30 mtime=1.0\n", "x") + tt_entry("lib/util.src", "fn two() = 2", chr(0)))
+
+fn test_the_files_of_an_archive() =
+    let r = tar_unpack(tt_good(), 10, 100) in
+    let z = tar_unpack(gzip_str(tt_good()), 10, 100) in
+    let open = tar_unpack(tt_entry("a.src", "x", "0"), 10, 100) in
+    tt_is(str(count(tt_entry("a", "x", "0"))) + " " + str(r.ok) + r.err + " " + tt_show(r.files), "1024 1 src/main.src=print 42\n;lib/util.src=fn two() = 2;") and tt_is(str(z.ok) + z.err + " " + tt_show(z.files), "1 src/main.src=print 42\n;lib/util.src=fn two() = 2;") and tt_is(str(open.ok) + tt_show(open.files), "1a.src=x;")
+
+fn test_what_is_refused() =
+    let link = tar_unpack(tt_close(tt_entry("a.src", "x", "0") + tt_entry("evil", "", "2")), 10, 100) in
+    let many = tar_unpack(tt_close(tt_entry("a.src", "x", "0") + tt_entry("b.src", "y", "0")), 1, 100) in
+    let big = tar_unpack(tt_close(tt_entry("a.src", "0123456789", "0")), 10, 9) in
+    let good = tt_entry("a.src", "x", "0") in
+    let sum = tar_unpack(tt_close("b" + slice(good, 1, count(good))), 10, 100) in
+    let cut = tar_unpack(slice(tt_entry("a.src", tt_pad("x", 600), "0"), 0, 1024), 10, 1000) in
+    let text = tar_unpack("this is not an archive, it is a text of more than 512 bytes" + tt_pad("", 512), 10, 100) in
+    let gz = tar_unpack(chr(31) + chr(139) + "not gzip at all, only its first two bytes", 10, 100) in
+    tt_is(link.err + " | " + many.err + " | " + big.err, "the archive has a link or a special file: evil | the archive has more than 1 files | a file of the archive is over 9 bytes: a.src") and tt_is(sum.err + " | " + cut.err + " | " + text.err + " | " + str(gz.ok) + str(count(link.files)), "not a tar archive (the header at byte 0) | the archive ends in the middle of a.src | not a tar archive (the header at byte 0) | 00")

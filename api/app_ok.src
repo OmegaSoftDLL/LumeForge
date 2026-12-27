@@ -8,6 +8,8 @@ use std/text
 use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
+use ../corpus/tar
+use std/deflate
 use app
 
 fn ok_is(got, want) =
@@ -125,6 +127,25 @@ fn ok_cases(p) =
     let runsb = ok_go(p, "GET", "/api/runs", cb, Nil) in
     ok_is(str(early.status) + " " + str(c1.status) + " " + str(badpath.status) + " " + str(badcmd.status) + " " + str(gone.status) + " " + str(theirs.status) + " " + str(viewer.status) + " " + str(nobody.status), "409 201 422 422 404 404 403 401") and ok_has(c1.body, "\"number\":1") and ok_has(list.body, "\"command\":\"run\"") and ok_is(str(listb.status), "404") and ok_is(str(badrun.status) + " " + str(vrun.status) + " " + str(run.status), "422 403 201") and ok_has(run.body, "\"run\":1,\"jobs\":1") and ok_has(runs.body, "\"delivery\":\"2026.52.1\"") and ok_is(runsb.body, "[]")
 
+## a whole project as an archive in the body of a PUT
+fn ok_put(p, cookie, path, body) = ht_go("PUT", "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/gzip"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]), body,
+                                         http_policy(10000, 0, "any"), 5)
+fn ok_archive(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let to = "/api/projects/2/archive?command=test&expect=pass" in
+    let a = ok_put(p, ca, to, gzip_str(tt_good())) in
+    let viewer = ok_put(p, cd, to, gzip_str(tt_good())) in
+    let theirs = ok_put(p, cb, to, gzip_str(tt_good())) in
+    let nobody = ok_put(p, "", to, gzip_str(tt_good())) in
+    let text = ok_put(p, ca, to, "this is not an archive, it is a text of more than 512 bytes" + tt_pad("", 512)) in
+    let link = ok_put(p, ca, to, tt_close(tt_entry("evil", "", "2"))) in
+    let nocmd = ok_put(p, ca, "/api/projects/2/archive?expect=pass", gzip_str(tt_good())) in
+    let list = ok_go(p, "GET", "/api/projects/2/cases", ca, Nil) in
+    let run = ok_run(p, ca, "2", "2026.52") in
+    ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -144,6 +165,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")
