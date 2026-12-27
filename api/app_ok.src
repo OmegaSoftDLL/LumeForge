@@ -289,6 +289,16 @@ fn ok_removal(p) =
     ok_is(before + " " + str(bymember.status) + " " + str(self.status) + " " + str(nobody.status) + " " + str(full.status) + " " + str(gone.status) + " " + after + " " + str(again.status) + " " + str(back.status) + " " +
           str(me.status), "200200 403 422 404 409 303 401401401 404 303 200") and ok_hasnt(panel.body, "dani@example.com") and ok_has(panel.body, "caio@example.com") and ok_has(me.body, "member")
 
+## the audit trail: what a member changed is there with who and from where; what was refused is not; another team sees its own only
+fn ok_audit(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let a = ok_go(p, "GET", "/api/audit", ca, Nil) in
+    let member = ok_go(p, "GET", "/api/audit", cc, Nil) in
+    let b = ok_go(p, "GET", "/api/audit", cb, Nil) in
+    ok_is(str(a.status) + " " + str(member.status) + " " + str(b.status), "200 403 200") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /app/members/remove\"") and ok_has(a.body, "\"what\":\"POST /api/gaps\"") and ok_has(a.body, "\"what\":\"PUT /api/projects/2/archive\"") and ok_hasnt(a.body, "\"who\":\"dani@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /api/gaps\"") and ok_hasnt(a.body, "GET ") and ok_hasnt(b.body, "ana@example.com") and ok_hasnt(b.body, "/app/members/remove")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -310,6 +320,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

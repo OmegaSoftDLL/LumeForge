@@ -48,7 +48,21 @@ fn fa_login(s, q) =
         fa_home(401, "The team, the e-mail or the password is not right.")
 
 ## the pages of a team; who is not signed in goes to the first page
-fn fa_in(s, q, f) = let w = auth_who(s, q) in if w.signed then session_keep(s, q, f(w)) else httpd_redirect(303, "/")
+## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team
+fn fa_noted(q, w, a) =
+    if q.method == "GET" or a.status >= 400 then
+        a
+    else if st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path) then
+        a
+    else
+        let z = os_fd_write(2, "lumeforge: an audit event was not written: " + q.method + " " + q.path + "\n") in
+        a
+fn fa_in(s, q, f) =
+    let w = auth_who(s, q) in
+    if w.signed then
+        session_keep(s, q, fa_noted(q, w, f(w)))
+    else
+        httpd_redirect(303, "/")
 fn fa_panel_of(q, w, msg, status) =
     let h = auth_handle(q.env, w) in
     httpd_html(status, pg_panel(w, st_projects(h), if core_may_manage(w.role) then st_members(h) else Nil, msg, core_may_manage(w.role), core_may_write(w.role)))
@@ -104,12 +118,18 @@ fn fa_api(s, q, f) =
     let w = auth_who(s, q) in
     let b = if w.signed then w else auth_bearer(q.env, q) in
     if w.signed then
-        session_keep(s, q, f(w))
+        session_keep(s, q, fa_noted(q, w, f(w)))
     else if b.signed then
-        f(b)
+        fa_noted(q, b, f(b))
     else
         fa_err(401, "sign in first, or send a token")
 fn fa_json(s, q, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
+fn fa_event_json(e) = jv_obj([jv_field("number", jv_int(e.number)), jv_field("at", jv_int(e.at)), jv_field("who", jv_str(e.who)), jv_field("from", jv_str(e.from)), jv_field("what", jv_str(e.what))])
+fn fa_audit(q, w) =
+    if not core_may_manage(w.role) then
+        fa_err(403, "your role does not allow this")
+    else
+        httpd_json(200, json_write(jv_arr(fa_map(st_audit(auth_handle(q.env, w)), fa_event_json))))
 fn fa_token_new(q, w) =
     let name = str_trim(httpd_form(q, "name")) in
     let key = (if core_name_ok(name) then auth_token_new(q.env, w, name) else "") in
@@ -313,6 +333,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
+    httpd_route("GET", "/api/audit", fn(q) => fa_api(s, q, fn(w) => fa_audit(q, w))),
     httpd_route("POST", "/api/tokens", fn(q) => fa_api(s, q, fn(w) => fa_token_new(q, w))),
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
     httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),

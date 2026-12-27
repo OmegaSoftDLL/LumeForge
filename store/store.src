@@ -17,7 +17,7 @@ fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name"
 ## for forgedb's backup
 fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -391,6 +391,18 @@ fn st_token(db, key_hash: str) =
         {ok: false, slug: "", email: ""}
     else
         st_token_row(t, key_hash)
+
+## --- the audit trail of a team: who changed what, when, from where. Only ever added to ---------------------------------------------------
+fn st_audit_def() = fdb_def("audit_event", [st_col("number", "int"), st_col("at", "int"), st_col("who", "str"), st_col("from", "str"), st_col("what", "str")], 1)
+fn st_audit_add(h, who: str, from: str, what: str) -> bool =
+    let t = fdb_table(h, st_audit_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(os_unix_time()), who, from, what])).ok == 1
+fn st_audit_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, at, who, from, what] => Cons({number: toint(n), at: toint(at), who: who, from: from, what: what}, st_audit_of(t))
+        _                        => st_audit_of(t)
+fn st_audit(h) = let t = fdb_table(h, st_audit_def()) in if t.ok != 1 then Nil else st_audit_of(persist_rows(t))
 
 fn so_vs(vs) = match vs
     Nil        => ""
