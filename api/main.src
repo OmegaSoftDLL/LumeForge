@@ -1,0 +1,45 @@
+## main.src -- the server of LumeForge. The data are files in a folder (forgedb): there is no database server.
+##   lumeforge --migrate        applies the changes of the layout that are missing (schema)
+##   lumeforge --backup DIR     copies every table into DIR, which must not exist
+##   lumeforge                  the server; it does not start on data of another layout
+## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
+## FORGE_PORT (8080), FORGE_WORKERS (0: one for each processor), FORGE_PLAIN (true only for http on a test machine),
+## FORGE_TLS_CERT and FORGE_TLS_KEY (PEM files; without them the server speaks http, for a proxy in front that speaks https).
+use std/httpd
+use std/session
+use std/config
+use ../forgedb/forgedb
+use ../schema/schema
+use ../store/store
+use app
+
+fn fm_settings(c) = {data: config_text(c, "data", ["data"]), keys: config_secret(c, "session.keys", [""]), port: config_port(c, "port", [8080]),
+                     workers: config_int(c, "workers", 0, 256, [0]), plain: config_bool(c, "plain", [false]),
+                     cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""])}
+fn fm_migrate(st) =
+    let r = schema_up(fdb_open(st.data)) in
+    if r.ok == 1 then
+        "applied: " + str(r.done)
+    else
+        "the change of layout failed: " + r.err
+fn fm_backup(st, to: str) =
+    let n = if to == "" then 0 - 1 else fdb_backup(fdb_open(st.data), to, Cons(schema_def(), st_shared_defs()), st_tenant_defs()) in
+    if n < 0 then
+        "the backup failed (the folder must not exist yet)"
+    else
+        "tables copied: " + str(n)
+fn fm_run(st) =
+    let db = fdb_open(st.data) in
+    let why = schema_check(db) in
+    if st.keys == "" then "FORGE_SESSION_KEYS is not set"
+    else if why != "" then why
+    else if not st_repair(db) then "the table of tenants cannot be read"
+    else
+        let s = {session_new("lumeforge", session_keys(st.keys)) with plain: st.plain} in
+        let o = {httpd_options("0.0.0.0", st.port) with workers: st.workers, setup: fn(k) => fdb_open(st.data),
+                 tls: if st.cert == "" then Nil else [httpd_cert(st.cert, st.key)]} in
+        httpd_run(o, forge_app(s))
+
+let st = config_load([config_env("FORGE_")], fm_settings)
+let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
+print if what == "--migrate" then fm_migrate(st) else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st)

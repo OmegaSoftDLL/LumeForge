@@ -1,0 +1,101 @@
+## app.src -- the routes of LumeForge, for std/httpd. q.env is the data (forgedb) of each process of the server.
+use std/httpd
+use std/session
+use std/json
+use std/password
+use std/text
+use ../core/rules
+use ../schema/schema
+use ../store/store
+use ../auth/auth
+use ../pages/pages
+
+fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
+fn fa_back() = httpd_redirect(303, "/app")
+fn fa_fail(err) =
+    let z = os_fd_write(2, "lumeforge: " + err + "\n") in
+    fa_home(503, "Something failed on our side; try again in a moment.")
+fn fa_no() = httpd_text(403, "your role does not allow this\n")
+
+fn fa_signup(s, q) =
+    let r = auth_signup(q.env, str_trim(httpd_form(q, "slug")), str_trim(httpd_form(q, "name")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
+    if r.ok then
+        auth_start(s, q, fa_back(), r.who)
+    else if r.err == "slug" then
+        fa_home(422, "The address takes 3 to 32 of a-z, 0-9 and -, with no - at the ends.")
+    else if r.err == "name" then
+        fa_home(422, "The name of the team takes 1 to 100 characters.")
+    else if r.err == "email" then
+        fa_home(422, "That e-mail address cannot be right.")
+    else if r.err == "password" then
+        fa_home(422, "The password takes 10 to 200 characters.")
+    else if r.err == "taken" then
+        fa_home(409, "That address belongs to another team.")
+    else
+        fa_fail(r.err)
+fn fa_login(s, q) =
+    let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
+    if r.ok then
+        auth_start(s, q, fa_back(), r.who)
+    else if r.err != "" then
+        fa_fail(r.err)
+    else
+        fa_home(401, "The team, the e-mail or the password is not right.")
+
+## the pages of a team; who is not signed in goes to the first page
+fn fa_in(s, q, f) = let w = auth_who(s, q) in if w.signed then session_keep(s, q, f(w)) else httpd_redirect(303, "/")
+fn fa_panel_of(q, w, msg, status) =
+    let h = auth_handle(q.env, w) in
+    httpd_html(status, pg_panel(w, st_projects(h), if core_may_manage(w.role) then st_members(h) else Nil, msg, core_may_manage(w.role), core_may_write(w.role)))
+fn fa_panel(s, q, msg, status) = fa_in(s, q, fn(w) => fa_panel_of(q, w, msg, status))
+
+fn fa_project_by(s, q, w) =
+    let name = str_trim(httpd_form(q, "name")) in
+    let source = str_trim(httpd_form(q, "source")) in
+    let commands = str_trim(httpd_form(q, "commands")) in
+    if not core_may_write(w.role) then fa_no()
+    else if (not core_name_ok(name)) or count(source) > 500 or count(commands) > 500 then fa_panel(s, q, "A project takes a name of 1 to 100 characters, and at most 500 for its source and for its commands.", 422)
+    else let e = st_project_add(auth_handle(q.env, w), w.plan, name, source, commands) in
+        if e == "" then fa_back() else if e == "full" then fa_panel(s, q, "The plan of the team holds no more projects.", 409) else fa_fail(e)
+fn fa_unproject_by(q, w) =
+    if not core_may_write(w.role) then
+        fa_no()
+    else
+        let z = st_project_remove(auth_handle(q.env, w), httpd_int(q, "id")) in
+        fa_back()
+
+fn fa_member_by(s, q, w) =
+    let email = core_email_norm(httpd_form(q, "email")) in
+    let pw = httpd_form(q, "password") in
+    let role = str_trim(httpd_form(q, "role")) in
+    if not core_may_manage(w.role) then fa_no()
+    else if (not core_email_ok(email)) or (not core_password_ok(pw)) or (not core_may_give(w.role, role)) then
+        fa_panel(s, q, "An e-mail address, a first password of 10 characters or more, and a role: admin, member or viewer.", 422)
+    else let e = st_member_add(auth_handle(q.env, w), w.plan, email, password_hash(pw), role) in
+        if e == "" then fa_back() else if e == "full" then fa_panel(s, q, "The plan of the team holds no more members.", 409)
+        else if e == "taken" then fa_panel(s, q, "That person is a member already.", 409) else fa_fail(e)
+
+## JSON, for the other clients (the session cookie for now; tokens come with them)
+fn fa_map(xs, f) = match xs
+    Nil        => Nil
+    Cons(h, t) => Cons(f(h), fa_map(t, f))
+fn fa_project_json(p) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])
+fn fa_json(s, q, f) = let w = auth_who(s, q) in
+    if not w.signed then httpd_json(401, json_write(jv_obj([jv_field("error", jv_str("sign in first"))]))) else session_keep(s, q, httpd_json(200, json_write(f(w))))
+fn fa_me(w) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
+
+fn forge_app(s) = httpd_app([
+    httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
+    httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
+    httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
+    httpd_route("POST", "/login", fn(q) => fa_login(s, q)),
+    httpd_route("POST", "/logout", fn(q) => session_end(s, q, httpd_redirect(303, "/"))),
+    httpd_route("GET", "/app", fn(q) => fa_panel(s, q, "", 200)),
+    httpd_route("POST", "/app/projects", fn(q) => fa_in(s, q, fn(w) => fa_project_by(s, q, w))),
+    httpd_route("POST", "/app/projects/<id:int>/remove", fn(q) => fa_in(s, q, fn(w) => fa_unproject_by(q, w))),
+    httpd_route("POST", "/app/members", fn(q) => fa_in(s, q, fn(w) => fa_member_by(s, q, w))),
+    httpd_route("GET", "/api/me", fn(q) => fa_json(s, q, fa_me)),
+    httpd_route("GET", "/api/projects", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_projects(auth_handle(q.env, w)), fa_project_json)))),
+    httpd_health("/health"),
+    httpd_ready("/ready", fn(q) => schema_check(q.env))
+  ], [session_same_site(Nil)])

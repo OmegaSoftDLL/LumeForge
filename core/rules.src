@@ -24,7 +24,16 @@ fn core_plan_projects(plan: str) -> int = if plan == "pro" then 200 else 5
 ## roles, each one may what the ones below it may: owner 4, admin 3, member 2, viewer 1, anything else 0
 fn core_role_rank(role: str) -> int
   ensures result >= 0 and result <= 4
-= if role == "owner" then 4 else if role == "admin" then 3 else if role == "member" then 2 else if role == "viewer" then 1 else 0
+= if role == "owner" then
+        4
+    else if role == "admin" then
+        3
+    else if role == "member" then
+        2
+    else if role == "viewer" then
+        1
+    else
+        0
 
 ## what a rank may: managing members needs 3, writing 2, reading 1
 fn core_rank_may(rank: int, need: int) -> bool = rank >= need
@@ -48,7 +57,12 @@ fn core_slug_all(s: str, i: int) -> bool = i >= count(s) or core_slug_char(ord_a
 fn core_slug_ok(s: str) -> bool = count(s) >= 3 and count(s) <= 32 and core_slug_all(s, 0) and ord_at(s, 0) != 45 and ord_at(s, count(s) - 1) != 45
 
 ## an e-mail address as it is kept: without spaces around, in lower case; one @ with something on both sides and a dot after it
-fn core_lower(s: str, i: int, acc) = if i >= count(s) then strb_text(acc) else let c = ord_at(s, i) in core_lower(s, i + 1, strb_add(acc, chr(if c >= 65 and c <= 90 then c + 32 else c)))
+fn core_lower(s: str, i: int, acc) =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        core_lower(s, i + 1, strb_add(acc, chr(if c >= 65 and c <= 90 then c + 32 else c)))
 fn core_email_norm(s: str) -> str = core_lower(str_trim(s), 0, strb_new())
 fn core_email_ok(s: str) -> bool =
     let a = str_find(s, "@", 0) in

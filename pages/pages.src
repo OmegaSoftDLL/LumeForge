@@ -1,0 +1,43 @@
+## pages.src -- the pages the server makes. A page is a tree of std/html: what a person typed is always text, never part of the page.
+use std/html
+
+fn pg_css() = "body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1d2330 }} " + "form {{ display: grid; gap: .5rem; margin: 1rem 0 2rem; max-width: 28rem }} input, textarea {{ font: inherit; padding: .4rem }} " + "button {{ font: inherit; padding: .4rem 1rem; width: fit-content }} .item {{ border-top: 1px solid #d0d5de; padding: .5rem 0 }} " + ".say {{ background: #fff4d6; padding: .5rem 1rem }} small {{ color: #5b6475 }} nav form {{ display: inline; margin: 0 }}"
+fn pg_page(title, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
+fn pg_say(msg) = html_when(msg != "", h_p([h_class("say")], [h_text(msg)]))
+fn pg_field(label, name, kind) = h_label([], [h_text(label), h_input([h_name(name), h_type(kind), h_attr("required", "")])])
+fn pg_free(label, name) = h_label([], [h_text(label), h_input([h_name(name), h_type("text")])])
+fn pg_cat(xs, ys) = match xs
+    Nil        => ys
+    Cons(h, t) => Cons(h, pg_cat(t, ys))
+fn pg_form(action, kids, button) = h_form([h_post(action), h_attr("method", "post")], pg_cat(kids, [h_button([h_type("submit")], [h_text(button)])]))
+
+fn pg_home(msg) = pg_page("LumeForge", [
+    h_h1([], [h_text("LumeForge")]),
+    h_p([], [h_text("A regression lab for the Lume language.")]),
+    pg_say(msg),
+    h_h2([], [h_text("Sign in")]),
+    pg_form("/login", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email"), pg_field("Password", "password", "password")], "Sign in"),
+    h_h2([], [h_text("A new team")]),
+    pg_form("/signup", [pg_field("Name of the team", "name", "text"), pg_field("Team address (a-z, 0-9, -)", "slug", "text"),
+                        pg_field("Your e-mail", "email", "email"), pg_field("Password (10 characters or more)", "password", "password")], "Create the team")])
+
+fn pg_project(p, can) = h_div([h_class("item")], [
+    h_strong([], [h_text(p.name)]), h_text(" "), h_small([], [h_text("project " + str(p.number))]),
+    h_p([], [h_text(p.source)]),
+    h_p([], [h_small([], [h_text(p.commands)])]),
+    html_when(can, pg_form("/app/projects/" + str(p.number) + "/remove", [], "Remove"))])
+fn pg_person(m) = h_li([], [h_text(m.email + " (" + m.role + ")")])
+
+## w: who is signed in; manager and writer: what the role may
+fn pg_panel(w, projects, people, msg, manager, writer) = pg_page(w.name, [
+    h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
+    h_h1([], [h_text(w.name)]),
+    pg_say(msg),
+    h_h2([], [h_text("Projects")]),
+    h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
+    html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
+                                                 pg_free("Commands that judge it (for example: lume test)", "commands")], "Add the project")),
+    html_when(manager, h_section([], [
+        h_h2([], [h_text("Members")]),
+        h_ul([], html_each(people, pg_person)),
+        pg_form("/app/members", [pg_field("E-mail", "email", "email"), pg_field("First password", "password", "password"), pg_field("Role (admin, member or viewer)", "role", "text")], "Add the member")]))])

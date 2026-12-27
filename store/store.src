@@ -1,0 +1,171 @@
+## store.src -- every read and write the product does, by name. What a tenant owns is reached through its handle (forgedb), which
+## `auth` makes; no function here takes the number of a tenant or a path.
+## An answer is a record with ok and err; err is for the log, never for the person on the page, except the words "taken" and "full".
+##
+## A new tenant is two tables (the shared `tenant`, then `member` of its folder), so it is written in three steps that a stop in
+## the middle cannot turn into a tenant without an owner: st_reserve (state "new"), the owner, st_activate ("active"). Only an
+## active tenant is found by st_tenant. st_repair, at the start of the server, sets aside what was left "new".
+use std/persist
+use std/table
+use ../core/rules
+use ../forgedb/forgedb
+
+fn st_col(name: str, type: str) = {name: name, type: type}
+fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", "int"), st_col("name", "str"), st_col("plan", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
+fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+## for forgedb's backup
+fn st_shared_defs() = [st_tenant_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def()]
+
+## --- tenants ----------------------------------------------------------------------------------------------------------------------
+fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
+fn st_tenant_row(t, slug: str) = match persist_get(t, [slug])
+    {ok: 1, row: [_, n, name, plan, state, _]} => if state == "active" then
+            {ok: true, err: "", number: toint(n), slug: slug, name: name, plan: plan}
+        else
+            st_no_tenant("")
+    _                                          => st_no_tenant("")
+## the active tenant of an address
+fn st_tenant(db, slug: str) =
+    let t = fdb_shared(db, st_tenant_def()) in
+    if t.ok != 1 then
+        st_no_tenant(t.err)
+    else
+        st_tenant_row(t, slug)
+
+fn st_reserve_in(d, slug: str, name: str) = match persist_get(d, [slug])
+    {ok: 1, row: _} => persist_refuse(d, "taken")
+    _               => persist_put(d, [slug, str(list_len(persist_rows(d)) + 1), name, "free", "new", str(os_unix_time())])
+fn st_number_of(t, slug: str) -> int = match persist_get(t, [slug])
+    {ok: 1, row: [_, n, _, _, _, _]} => toint(n)
+    _                                => 0
+## an address is taken, with a number nobody else has: {ok, err, number}; err "taken" when it is someone's
+fn st_reserve(db, slug: str, name: str) =
+    let t = fdb_shared(db, st_tenant_def()) in
+    if t.ok != 1 then {ok: false, err: t.err, number: 0}
+    else let c = persist_change(t, fn(d) => st_reserve_in(d, slug, name)) in
+        if c.ok == 1 then {ok: true, err: "", number: st_number_of(c, slug)} else {ok: false, err: c.err, number: 0}
+fn st_activate_in(d, slug: str) = match persist_get(d, [slug])
+    {ok: 1, row: [_, n, name, plan, "new", created]} => persist_put(d, [slug, n, name, plan, "active", created])
+    _                                                => persist_refuse(d, "not a new tenant")
+fn st_activate(db, slug: str) -> bool =
+    let t = fdb_shared(db, st_tenant_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_activate_in(d, slug)).ok == 1
+
+## what a stop left "new" gives its address back; the number stays used ("~<number>" is no address a person can type)
+fn st_repair_rows(d, rows) = match rows
+    Nil        => d
+    Cons(h, t) => st_repair_rows(match h
+        [slug, n, name, plan, "new", created] => persist_put(persist_del(d, [slug]), ["~" + n, n, name, plan, "void", created])
+        _                                     => d, t)
+fn st_repair(db) -> bool =
+    let t = fdb_shared(db, st_tenant_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_repair_rows(d, persist_rows(d))).ok == 1
+
+## --- members ----------------------------------------------------------------------------------------------------------------------
+fn st_no_member(err: str) = {ok: false, err: err, number: 0, pass: "", role: ""}
+fn st_member_row(t, email: str) = match persist_get(t, [email])
+    {ok: 1, row: [_, n, pass, role]} => {ok: true, err: "", number: toint(n), pass: pass, role: role}
+    _                                => st_no_member("")
+fn st_member(h, email: str) =
+    let t = fdb_table(h, st_member_def()) in
+    if t.ok != 1 then
+        st_no_member(t.err)
+    else
+        st_member_row(t, email)
+fn st_people(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [email, n, _, role] => Cons({number: toint(n), email: email, role: role}, st_people(t))
+        _                   => st_people(t)
+fn st_members(h) = let t = fdb_table(h, st_member_def()) in if t.ok != 1 then Nil else st_people(persist_rows(t))
+## counted and added in one change, so that two requests at once cannot both take the last place of the plan
+fn st_member_add_in(d, plan: str, email: str, pass: str, role: str) =
+    let n = list_len(persist_rows(d)) in
+    match persist_get(d, [email])
+        {ok: 1, row: _} => persist_refuse(d, "taken")
+        _               => if core_may_add(n, core_plan_members(plan)) then
+                persist_put(d, [email, str(n + 1), pass, role])
+            else
+                persist_refuse(d, "full")
+## "": added. "taken", "full", or what the table said
+fn st_member_add(h, plan: str, email: str, pass: str, role: str) -> str =
+    let t = fdb_table(h, st_member_def()) in
+    if t.ok != 1 then "the data: " + t.err
+    else let c = persist_change(t, fn(d) => st_member_add_in(d, plan, email, pass, role)) in
+        if c.ok == 1 then "" else if c.err == "taken" or c.err == "full" then c.err else "the data: " + c.err
+
+## --- projects: a removed one keeps its row and its number, because results will name it ----------------------------------------------
+fn st_active(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, name, source, commands, "active", _] => Cons({number: toint(n), name: name, source: source, commands: commands}, st_active(t))
+        _                                        => st_active(t)
+fn st_projects(h) = let t = fdb_table(h, st_project_def()) in if t.ok != 1 then Nil else st_active(persist_rows(t))
+fn st_project_add_in(d, plan: str, name: str, source: str, commands: str) =
+    let rows = persist_rows(d) in
+    if core_may_add(list_len(st_active(rows)), core_plan_projects(plan)) then persist_put(d, [str(list_len(rows) + 1), name, source, commands, "active", str(os_unix_time())])
+    else persist_refuse(d, "full")
+## "": added. "full", or what the table said
+fn st_project_add(h, plan: str, name: str, source: str, commands: str) -> str =
+    let t = fdb_table(h, st_project_def()) in
+    if t.ok != 1 then "the data: " + t.err
+    else let c = persist_change(t, fn(d) => st_project_add_in(d, plan, name, source, commands)) in
+        if c.ok == 1 then "" else if c.err == "full" then c.err else "the data: " + c.err
+fn st_project_remove_in(d, number: int) = match persist_get(d, [str(number)])
+    {ok: 1, row: [n, name, source, commands, "active", created]} => persist_put(d, [n, name, source, commands, "removed", created])
+    _                                                            => persist_refuse(d, "no such project")
+fn st_project_remove(h, number: int) -> bool =
+    let t = fdb_table(h, st_project_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_project_remove_in(d, number)).ok == 1
+
+## --- tests ------------------------------------------------------------------------------------------------------------------------
+fn so_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn so_rm_files(dir: str, names) = match names
+    Nil        => 0
+    Cons(h, t) => fs_remove(dir + "/" + h) + so_rm_files(dir, t)
+fn so_rm_folder(dir: str) = so_rm_files(dir, str_lines(fs_read_dir(dir))) + fs_rmdir(dir)
+fn so_rm_ids(dir: str, ids) = match ids
+    Nil        => 0
+    Cons(h, t) => so_rm_folder(dir + "/tenant/" + str(h)) + so_rm_ids(dir, t)
+fn so_rm(dir: str) = so_rm_ids(dir, fdb_tenants({dir: dir})) + so_rm_folder(dir + "/tenant") + so_rm_folder(dir + "/shared") + so_rm_folder(dir)
+fn so_names(ps) = match ps
+    Nil        => ""
+    Cons(h, t) => str(h.number) + ":" + h.name + " " + so_names(t)
+
+fn test_a_tenant_stopped_in_the_middle_is_not_a_tenant() =
+    let dir = "store_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let a = st_reserve(db, "acme", "Acme") in
+    let again = st_reserve(db, "acme", "Other") in
+    let half = st_tenant(db, "acme") in
+    let fixed = st_repair(db) in
+    let b = st_reserve(db, "acme", "Acme again") in
+    let on = st_activate(db, "acme") in
+    let twice = st_activate(db, "acme") in
+    let t = st_tenant(db, "acme") in
+    let r = so_is(str(a.ok) + str(a.number) + " " + str(again.ok) + again.err + " " + str(half.ok) + " " + str(fixed) + " " + str(b.ok) + str(b.number) + " " + str(on) + str(twice) + " " + str(t.ok) + str(t.number) + t.name + t.plan + " " + str((st_tenant(db, "~1")).ok), "11 0taken 0 1 12 10 12Acme againfree 0") in
+    let z = so_rm(dir) in
+    r
+
+fn test_members_and_projects_within_the_plan() =
+    let dir = "store_t2_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let o = fdb_tenant(db, 2) in
+    let m = st_member_add(h, "free", "ana@example.com", "hash-a", "owner") + "|" + st_member_add(h, "free", "ana@example.com", "x", "member") + "|" + st_member_add(h, "free", "bia@example.com", "hash-b", "member") + "|" + st_member_add(h, "free", "caio@example.com", "hash-c", "viewer") + "|" + st_member_add(h, "free", "dani@example.com", "hash-d", "viewer") + "|" + st_member_add(h, "pro", "dani@example.com", "hash-d", "viewer") in
+    let who = st_member(h, "bia@example.com") in
+    let p = st_project_add(h, "free", "one", "git", "check") + st_project_add(h, "free", "two", "", "") + st_project_add(h, "free", "three", "", "") + st_project_add(h, "free", "four", "", "") + st_project_add(h, "free", "five", "", "") + "|" + st_project_add(h, "free", "six", "", "") in
+    let gone = st_project_remove(h, 2) in
+    let twice = st_project_remove(h, 2) in
+    let theirs = st_project_remove(o, 1) in
+    let more = st_project_add(h, "free", "six", "", "") in
+    let r = so_is(m, "|taken|||full|") and so_is(str(who.ok) + str(who.number) + who.pass + who.role + " " + str((st_member(o, "bia@example.com")).ok) + " " + str(list_len(st_members(h))), "12hash-bmember 0 4") and so_is(p + " " + str(gone) + str(twice) + str(theirs) + " [" + more + "] " + so_names(st_projects(h)) + "| " + so_names(st_projects(o)), "|full 100 [] 1:one 3:three 4:four 5:five 6:six | ") in
+    let z = so_rm(dir) in
+    r

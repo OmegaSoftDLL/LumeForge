@@ -1,0 +1,124 @@
+## app_ok.src -- the service over HTTP, two server processes, the data in a folder: two teams use it and neither sees nor removes
+## what the other wrote; roles and the plan hold; a cookie that was changed is nobody.
+##   lume test api/app_ok.src
+use std/httpd
+use std/http
+use std/session
+use std/text
+use ../forgedb/forgedb
+use ../schema/schema
+use ../store/store
+use app
+
+fn ok_is(got, want) =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn ok_has(got, w) = if str_find(got, w, 0) >= 0 then true else ok_is(got, "... " + w + " ...")
+fn ok_hasnt(got, w) = if str_find(got, w, 0) < 0 then true else ok_is(got, "nothing of: " + w)
+
+## a form as a browser sends it
+fn ok_hex(n) = slice("0123456789ABCDEF", n, n + 1)
+fn ok_esc(s, i, acc) =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        let plain = c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 in
+        ok_esc(s, i + 1, strb_add(acc, if plain then chr(c) else if c == 32 then "+" else "%" + ok_hex(c / 16) + ok_hex(c % 16)))
+fn ok_form(kv) = match kv
+    Nil        => ""
+    Cons(h, t) => ok_esc(h.k, 0, strb_new()) + "=" + ok_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + ok_form(t))
+fn ok_kv(k, v) = {k: k, v: v}
+fn ok_go(p, method, path, cookie, kv) =
+    let hs = Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]) in
+    ht_go(method, "http://127.0.0.1:" + str(p) + path, hs, ok_form(kv), http_policy(10000, 0, "any"), 5)
+fn ok_cookie(r) =
+    let c = http_header(r, "set-cookie") in
+    let i = str_find(c, ";", 0) in
+    if i < 0 then
+        c
+    else
+        slice(c, 0, i)
+fn ok_line(r) = str(r.status) + " " + http_header(r, "location")
+fn ok_signup(p, slug, name, email, pw) = ok_go(p, "POST", "/signup", "", [ok_kv("name", name), ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
+fn ok_login(p, slug, email, pw) = ok_go(p, "POST", "/login", "", [ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
+fn ok_member(p, cookie, email, pw, role) = ok_go(p, "POST", "/app/members", cookie, [ok_kv("email", email), ok_kv("password", pw), ok_kv("role", role)])
+fn ok_project(p, cookie, name) = ok_go(p, "POST", "/app/projects", cookie, [ok_kv("name", name), ok_kv("source", "https://example.com/x.git main"), ok_kv("commands", "lume test")])
+
+fn ok_two_teams(p) =
+    let a = ok_signup(p, "acme", "Acme & Co", " Ana@Example.com ", "a long pass 1") in
+    let ca = ok_cookie(a) in
+    let b = ok_signup(p, "beta", "Beta", "bia@example.com", "a long pass 1") in
+    let cb = ok_cookie(b) in
+    let again = ok_signup(p, "acme", "Other", "eve@example.com", "a long pass 1") in
+    let panel = ok_go(p, "GET", "/app", ca, Nil) in
+    let p1 = ok_project(p, ca, "the secret <b> of acme") in
+    let mine = ok_go(p, "GET", "/api/projects", ca, Nil) in
+    let theirs = ok_go(p, "GET", "/api/projects", cb, Nil) in
+    let steal = ok_go(p, "POST", "/app/projects/1/remove", cb, Nil) in
+    let still = ok_go(p, "GET", "/api/projects", ca, Nil) in
+    let me = ok_go(p, "GET", "/api/me", cb, Nil) in
+    let page = ok_go(p, "GET", "/app", ca, Nil) in
+    ok_is(ok_line(a) + " " + ok_line(b) + " " + str(again.status), "303 /app 303 /app 409") and ok_has(panel.body, "Acme &amp; Co") and ok_has(panel.body, "ana@example.com (owner)") and ok_hasnt(panel.body, "bia@example.com") and ok_is(ok_line(p1), "303 /app") and ok_has(mine.body, "the secret <b> of acme") and ok_is(theirs.body, "[]") and ok_is(ok_line(steal), "303 /app") and ok_has(still.body, "the secret <b> of acme") and ok_has(me.body, "\"team\":\"beta\"") and ok_hasnt(me.body, "acme") and ok_has(page.body, "the secret &lt;b&gt; of acme") and ok_hasnt(page.body, "<b> of acme")
+
+fn ok_roles_and_plan(p) =
+    let wrong = ok_login(p, "acme", "ana@example.com", "a long pass 2") in
+    let nobody = ok_login(p, "acme", "zed@example.com", "a long pass 1") in
+    let noteam = ok_login(p, "../acme", "ana@example.com", "a long pass 1") in
+    let other = ok_login(p, "beta", "ana@example.com", "a long pass 1") in
+    let right = ok_login(p, "acme", "ANA@example.com", "a long pass 1") in
+    let ca = ok_cookie(right) in
+    let king = ok_member(p, ca, "king@example.com", "king pass 12", "owner") in
+    let m1 = ok_member(p, ca, "caio@example.com", "caio pass 12", "member") in
+    let m2 = ok_member(p, ca, "dani@example.com", "dani pass 12", "viewer") in
+    let dup = ok_member(p, ca, "dani@example.com", "dani pass 12", "viewer") in
+    let m3 = ok_member(p, ca, "edu@example.com", "edu pass 123", "admin") in
+    let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
+    let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
+    let m4 = ok_member(p, cc, "fil@example.com", "fil pass 123", "viewer") in
+    let p2 = ok_project(p, cc, "by caio") in
+    let p3 = ok_project(p, cd, "by dani") in
+    let un = ok_go(p, "POST", "/app/projects/1/remove", cd, Nil) in
+    let seen = ok_go(p, "GET", "/api/projects", cd, Nil) in
+    let out = ok_go(p, "GET", "/app", "", Nil) in
+    let api = ok_go(p, "GET", "/api/projects", "", Nil) in
+    let forged = ok_go(p, "GET", "/api/projects", slice(ca, 0, count(ca) - 3) + "abc", Nil) in
+    let gone = ok_go(p, "POST", "/app/projects/1/remove", cc, Nil) in
+    let left = ok_go(p, "GET", "/api/projects", ca, Nil) in
+    ok_is(str(wrong.status) + " " + str(nobody.status) + " " + str(noteam.status) + " " + str(other.status) + " " + ok_line(right), "401 401 401 401 303 /app") and ok_is(str(king.status) + " " + ok_line(m1) + " " + ok_line(m2) + " " + str(dup.status) + " " + str(m3.status), "422 303 /app 303 /app 409 409") and ok_has(m3.body, "holds no more members") and ok_is(str(m4.status) + " " + ok_line(p2) + " " + str(p3.status) + " " + str(un.status), "403 303 /app 403 403") and ok_has(seen.body, "by caio") and ok_has(seen.body, "of acme") and ok_is(ok_line(out) + " " + str(api.status) + " " + str(forged.status), "303 / 401 401") and ok_is(ok_line(gone), "303 /app") and ok_has(left.body, "by caio") and ok_hasnt(left.body, "of acme")
+
+fn ok_bare(p, dir) =
+    let home = ok_go(p, "GET", "/", "", Nil) in
+    let bad = ok_signup(p, "-x", "X", "x@example.com", "a long pass 1") in
+    let short = ok_signup(p, "xyz", "X", "x@example.com", "short") in
+    let mail = ok_signup(p, "xyz", "X", "x.example.com", "a long pass 1") in
+    let health = ok_go(p, "GET", "/health", "", Nil) in
+    let ready = ok_go(p, "GET", "/ready", "", Nil) in
+    let css = ok_go(p, "GET", "/app.css", "", Nil) in
+    ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
+
+fn ok_port(f, n) =
+    let p = toint(fs_read_file(f)) in
+    if p > 0 or n == 0 then
+        p
+    else
+        let z = os_sleep_ms(50) in
+        ok_port(f, n - 1)
+fn test_two_teams_over_http() =
+    let dir = "app_ok_" + str(os_getpid()) in
+    let f = dir + ".port" in
+    let y = fs_remove(f) in
+    let up = schema_up(fdb_open(dir)) in
+    let s = {session_new("lumeforge", session_keys(session_key())) with plain: true} in
+    let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
+    let pid = (unsafe os_fork()) in
+    if pid == 0 then
+        (let r = httpd_run(o, forge_app(s)) in let e = os_exit(0) in false)
+    else
+        let p = ok_port(f, 200) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) in
+        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
+        r and ok_is(str(fs_path_exists(dir)), "0")

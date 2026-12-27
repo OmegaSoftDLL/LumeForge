@@ -1,0 +1,94 @@
+## schema.src -- the numbered changes of the layout of the data, each with its way back. The table `schema` (shared) says which
+## were applied. A program refuses data of a layout newer than it knows, and data that still need a change.
+##
+##   schema_changes() -> [{n, name, up, down}]     up(db) and down(db) answer 1 when done
+##   schema_up(db) -> {ok, err, done}              applies what is missing, in order; done: how many
+##   schema_down(db, to) -> {ok, err, done}        goes back until the layout is `to`
+##   schema_at(db) -> int                          the layout of the data: 0 when new, -1 when the table cannot be read
+##   schema_check(db) -> ""                        or why this program must not serve these data
+use std/persist
+use ../forgedb/forgedb
+
+fn schema_def() = fdb_def("schema", [{name: "n", type: "int"}, {name: "name", type: "str"}, {name: "applied", type: "int"}], 1)
+fn schema_done(db) = 1
+## 1: the tables of phase 1 (tenant; member and project of each tenant). std/persist makes a table when it is first opened,
+## so there is nothing to make, and going back leaves the files where they are.
+fn schema_changes() = [{n: 1, name: "tenant, member, project", up: schema_done, down: schema_done}]
+
+fn schema_last(cs, n: int) -> int = match cs
+    Nil        => n
+    Cons(h, t) => schema_last(t, if h.n > n then h.n else n)
+fn schema_known() -> int = schema_last(schema_changes(), 0)
+fn schema_top(rows, n: int) -> int = match rows
+    Nil        => n
+    Cons(h, t) => schema_top(t, match h
+        [k, _, _] => if toint(k) > n then toint(k) else n
+        _         => n)
+fn schema_at(db) -> int =
+    let t = fdb_shared(db, schema_def()) in
+    if t.ok != 1 then
+        0 - 1
+    else
+        schema_top(persist_rows(t), 0)
+
+fn schema_up_from(db, cs, at: int, done: int) = match cs
+    Nil        => {ok: 1, err: "", done: done}
+    Cons(h, t) => if h.n <= at then schema_up_from(db, t, at, done)
+                  else if h.up(db) != 1 then {ok: 0, err: "change " + str(h.n) + " (" + h.name + ") failed", done: done}
+                  else let w = persist_set(fdb_shared(db, schema_def()), [str(h.n), h.name, str(os_unix_time())]) in
+                       if w.ok != 1 then {ok: 0, err: w.err, done: done} else schema_up_from(db, t, at, done + 1)
+fn schema_up(db) =
+    let at = schema_at(db) in
+    if at < 0 then
+        {ok: 0, err: "the table schema cannot be read", done: 0}
+    else
+        schema_up_from(db, schema_changes(), at, 0)
+
+fn schema_find(cs, n: int) = match cs
+    Nil        => Nil
+    Cons(h, t) => if h.n == n then [h] else schema_find(t, n)
+fn schema_down(db, to: int) =
+    let at = schema_at(db) in
+    if at < 0 then {ok: 0, err: "the table schema cannot be read", done: 0}
+    else if at <= to then {ok: 1, err: "", done: 0}
+    else match schema_find(schema_changes(), at)
+        Cons(h, _) => if h.down(db) != 1 then {ok: 0, err: "the way back of change " + str(at) + " failed", done: 0}
+                      else let w = persist_remove(fdb_shared(db, schema_def()), [str(at)]) in
+                           if w.ok != 1 then {ok: 0, err: w.err, done: 0} else let r = schema_down(db, to) in {ok: r.ok, err: r.err, done: r.done + 1}
+        _          => {ok: 0, err: "this program does not know change " + str(at), done: 0}
+
+fn schema_check(db) -> str =
+    let at = schema_at(db) in
+    if at < 0 then
+        "the table schema cannot be read"
+    else if at > schema_known() then
+        "the data are of layout " + str(at) + " and this program knows " + str(schema_known()) + ": it is older than the data"
+    else if at < schema_known() then
+        "the data are of layout " + str(at) + " and need " + str(schema_known()) + ": run with --migrate"
+    else
+        ""
+
+fn sc_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn sc_rm(dir: str) = fs_remove(dir + "/shared/schema.tbl") + fs_remove(dir + "/shared/schema.tbl.lock") + fs_rmdir(dir + "/shared") + fs_rmdir(dir + "/tenant") + fs_rmdir(dir)
+fn test_up_check_and_back() =
+    let dir = "schema_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let before = schema_check(db) in
+    let a = schema_up(db) in
+    let b = schema_up(db) in
+    let good = schema_check(db) in
+    let newer = persist_set(fdb_shared(db, schema_def()), ["99", "of a later program", "0"]) in
+    let refused = schema_check(db) in
+    let lost = schema_down(db, 0) in
+    let gone = persist_remove(fdb_shared(db, schema_def()), ["99"]) in
+    let back = schema_down(db, 0) in
+    let r = sc_is(before + " | " + str(a.ok) + str(a.done) + " " + str(b.ok) + str(b.done) + " [" + good + "] " + str(lost.ok) + " " + str(back.ok) + str(back.done) + " " + str(schema_at(db)),
+                  "the data are of layout 0 and need 1: run with --migrate | 11 10 [] 0 11 0") and
+            sc_is(refused, "the data are of layout 99 and this program knows 1: it is older than the data") in
+    let z = sc_rm(dir) in
+    r and sc_is(str(fs_path_exists(dir)), "0")

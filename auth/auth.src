@@ -1,0 +1,57 @@
+## auth.src -- who is at the other side, and the only place where the handle of a tenant is made.
+##
+##   auth_who(s, q) -> w                 {signed, t, slug, name, plan, u, email, role}: the tenant (number, address, name, plan) and
+##                                       the member (number, e-mail, role) of the session of this request; signed false when there is none
+##   auth_handle(db, w) -> h             the handle of the tenant of a signed-in person, for `store`
+##   auth_start(s, q, answer, w)         the answer with a new session for w
+##   auth_signup(db, slug, name, email, pw) -> {ok, err, who}     a new tenant and its owner. err: "slug", "name", "email", "password"
+##                                       (what was typed is not right), "taken", or a failure of ours
+##   auth_login(db, slug, email, pw) -> {ok, err, who}            err "" when the team, the e-mail or the password is not right
+##                                       (never which), or a failure of ours
+use std/httpd
+use std/session
+use std/json
+use std/password
+use std/text
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+
+fn auth_nobody() = {signed: false, t: 0, slug: "", name: "", plan: "", u: 0, email: "", role: ""}
+fn auth_person(t, u: int, email: str, role: str) = {signed: true, t: t.number, slug: t.slug, name: t.name, plan: t.plan, u: u, email: email, role: role}
+## shortcut: the role and the plan are the ones of the sign-in until the session ends; read them from the store at each request
+## when a member can be removed or a plan changed (phase 11).
+fn auth_who(s, q) =
+    let v = session_get(s, q) in
+    if json_is_null(v) or not json_has(v, "t") then auth_nobody()
+    else {signed: true, t: json_int(json_get(v, "t")), slug: json_str(json_get(v, "s")), name: json_str(json_get(v, "n")), plan: json_str(json_get(v, "p")),
+          u: json_int(json_get(v, "u")), email: json_str(json_get(v, "e")), role: json_str(json_get(v, "r"))}
+fn auth_data(w) = jv_obj([jv_field("t", jv_int(w.t)), jv_field("s", jv_str(w.slug)), jv_field("n", jv_str(w.name)), jv_field("p", jv_str(w.plan)),
+                          jv_field("u", jv_int(w.u)), jv_field("e", jv_str(w.email)), jv_field("r", jv_str(w.role))])
+fn auth_start(s, q, answer, w) = session_start(s, q, answer, auth_data(w))
+fn auth_handle(db, w) = fdb_tenant(db, if w.signed then w.t else 0)
+
+fn auth_no(err: str) = {ok: false, err: err, who: auth_nobody()}
+fn auth_signup(db, slug: str, name: str, email: str, pw: str) =
+    if not core_slug_ok(slug) then auth_no("slug")
+    else if not core_name_ok(name) then auth_no("name")
+    else if not core_email_ok(email) then auth_no("email")
+    else if not core_password_ok(pw) then auth_no("password")
+    else let hash = password_hash(pw) in
+        if hash == "" then auth_no("the system gave no random bytes")
+        else let r = st_reserve(db, slug, name) in
+            if not r.ok then auth_no(r.err)
+            else let e = st_member_add(fdb_tenant(db, r.number), "free", email, hash, "owner") in
+                if e != "" then auth_no("the owner of tenant " + str(r.number) + ": " + e)
+                else if not st_activate(db, slug) then auth_no("tenant " + str(r.number) + " was not made active")
+                else {ok: true, err: "", who: auth_person({number: r.number, slug: slug, name: name, plan: "free"}, 1, email, "owner")}
+
+## the same work, and about the same time, for a team, an e-mail or a password that is wrong
+fn auth_login(db, slug: str, email: str, pw: str) =
+    let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
+    let m = if t.ok then st_member(fdb_tenant(db, t.number), email) else st_no_member("") in
+    let good = password_verify(if m.ok then m.pass else password_dummy(), pw) in
+    if t.ok and m.ok and good then
+        {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
+    else
+        auth_no(if t.err != "" then t.err else m.err)
