@@ -227,6 +227,17 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** nada nosso tira a concessão entre execuções.
 - **Pronto quando:** a segunda linha do `e6` imprime 0 no Windows, ou o cabeçalho do `std/confine` diz que no Windows o `write:` é da caixa e não da execução.
 
+### 19. `lume check`: uma função com 8 `push` num laço leva 12 s na passagem "one owner that changes a buffer"; com 16 sob um `if` a ferramenta é morta aos 120 s — [#32](40832)
+
+- **Programas:** `study/o1.src` (8 `push`), `study/o2.src` (16, cada um sob um `if`), `study/o3.src` (as mesmas linhas por compreensão)
+- **Comando:** `lume check --timings study/o1.src` (entrega 2026.52.6, Windows e Linux)
+- **Esperado:** tempo que cresce com o tamanho da função.
+- **Aconteceu:** a passagem `ocheck: one owner that changes a buffer` leva, para 1, 2, 4, 8, 16 e 32 linhas de `push` num só laço de uma só função: 0,1 s, 0,4 s, 1,8 s, **12,2 s** (23,1 s no Linux), 32 s, 75 s. Com um `if` antes de cada `push`: 0,1 s, 0,2 s, 1,5 s, 24,7 s; com 16 (`o2.src`, 40 linhas ao todo) o `lume check` não responde: aos 120 s diz `native driver tool lcaas killed by timeout after 120s` e termina com status 3, nos dois sistemas. O `o3.src` faz as mesmas linhas com oito compreensões juntadas: milissegundos na mesma passagem. Vinte funções pequenas num arquivo: 26 ms por compreensão; 0,4 s com `push` de um inteiro; 1,1 s com `push` de um construtor; 3,7 s com um segundo laço dentro; 7,0 s com três `push` num `if`/`else`.
+- **Como chegamos:** o executor rodou todos os fontes de uma aplicação nossa (506 arquivos) e um trabalho bateu nos 120 s. O `--timings` mostrou 75 s dos 82 s nessa passagem, e o custo vinha de um módulo de 712 linhas que desenha com `var`, `for` e `push`; cada módulo que o importa paga uns 30 s. Nos arquivos do LumeForge, escritos com `let .. in` e recursão, a passagem leva 1 a 2 s.
+- **Por que importa:** `var out = []` / `for` / `out.push(..)` é como o manual monta uma lista e como escreve quem vem de outra linguagem. O preço não aparece onde é pago: paga cada arquivo que importa o módulo, a cada verificação a frio, e com 16 linhas a ferramenta para de responder. Para o LumeForge isso decide o limite de tempo do executor.
+- **O que não fazemos:** não reescrevemos esse código como compreensão para caber, nem subimos o limite para esconder.
+- **Pronto quando:** `lume check study/o2.src` responde OK, e a passagem no `o1.src` leva um tempo próximo do `o3.src`.
+
 | Custo | Issues |
 |---|---|
 | Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
@@ -302,6 +313,7 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#17](38917), [#3](3893), [#29](38929) | Iguais | `study/c1.src` e `c2.src` (status 3, as duas leis de `std/deflate`); `T2001` no `check` e `T0001` no `build`; `study/k1.src` (`cannot write t.tbl.lock` na caixa, no Windows). |
 | [#30](38930) | Aberta hoje | `study/t1.src`: `T0604` no lugar de `T2001` com o tipo escrito (item 17). Quebrou um teste nosso sem aviso no `what-may-break.md`. |
 | [#31](38931) | Aberta hoje | `study/e6.src`: no Windows a concessão de `write:` dura a caixa, não a execução (item 18). |
+| [#32](31432) | Aberta hoje | `study/o1.src`, `o2.src`, `o3.src`: uma função com 8 `push` leva 12 s numa passagem do `check`; com 16 sob `if` a ferramenta é morta aos 120 s (item 19). |
 
 ## Observações da fase de estudo (27/12/2026)
 

@@ -1,0 +1,22 @@
+## o1.src -- one function that fills a list with eight `push` in one loop: `lume check --timings o1.src` spends about 13 s in the pass
+## "ocheck: one owner that changes a buffer" (2026.52.6). With 1, 2, 4, 8, 16, 32 such lines: 0.1, 0.4, 1.8, 12.8, 32, 75 s.
+type Point = {x: int, y: int}
+type Mark = {at: Point, w: int, ends: [Point], lit: bool}
+type Cmd = enum Line(str, [int]) | Fill(str, [int]) | Word(str, Point)
+
+fn draw(ms: [Mark], tone: str) =
+    var out = []
+    for i in 0..count(ms)
+        let m = ms[i]
+        out.push(Line(tone, [m.at.x, m.at.y, 0, 0]))
+        out.push(Line(tone, [m.at.x, m.at.y, 1, 1]))
+        out.push(Line(tone, [m.at.x, m.at.y, 2, 2]))
+        out.push(Line(tone, [m.at.x, m.at.y, 3, 3]))
+        out.push(Line(tone, [m.at.x, m.at.y, 4, 4]))
+        out.push(Line(tone, [m.at.x, m.at.y, 5, 5]))
+        out.push(Line(tone, [m.at.x, m.at.y, 6, 6]))
+        out.push(Line(tone, [m.at.x, m.at.y, 7, 7]))
+    out
+
+let ms = [Mark(Point(1, 2), 3, [Point(4, 5)], true)]
+print count(draw(ms, "red"))

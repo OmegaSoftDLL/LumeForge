@@ -1,0 +1,46 @@
+## o2.src -- the same function with sixteen `push`, each under an `if`: `lume check o2.src` does not answer; after 120 s it says
+## "native driver tool lcaas killed by timeout after 120s" and ends with status 3 (2026.52.6). With 8 such lines: 24.7 s.
+type Point = {x: int, y: int}
+type Mark = {at: Point, w: int, ends: [Point], lit: bool}
+type Cmd = enum Line(str, [int]) | Fill(str, [int]) | Word(str, Point)
+
+fn draw(ms: [Mark], tone: str) =
+    var out = []
+    for i in 0..count(ms)
+        let m = ms[i]
+        if m.w > 0
+            out.push(Line(tone, [m.at.x, m.at.y, 0, 0]))
+        if m.w > 1
+            out.push(Line(tone, [m.at.x, m.at.y, 1, 1]))
+        if m.w > 2
+            out.push(Line(tone, [m.at.x, m.at.y, 2, 2]))
+        if m.w > 3
+            out.push(Line(tone, [m.at.x, m.at.y, 3, 3]))
+        if m.w > 4
+            out.push(Line(tone, [m.at.x, m.at.y, 4, 4]))
+        if m.w > 5
+            out.push(Line(tone, [m.at.x, m.at.y, 5, 5]))
+        if m.w > 6
+            out.push(Line(tone, [m.at.x, m.at.y, 6, 6]))
+        if m.w > 7
+            out.push(Line(tone, [m.at.x, m.at.y, 7, 7]))
+        if m.w > 8
+            out.push(Line(tone, [m.at.x, m.at.y, 8, 8]))
+        if m.w > 9
+            out.push(Line(tone, [m.at.x, m.at.y, 9, 9]))
+        if m.w > 10
+            out.push(Line(tone, [m.at.x, m.at.y, 10, 10]))
+        if m.w > 11
+            out.push(Line(tone, [m.at.x, m.at.y, 11, 11]))
+        if m.w > 12
+            out.push(Line(tone, [m.at.x, m.at.y, 12, 12]))
+        if m.w > 13
+            out.push(Line(tone, [m.at.x, m.at.y, 13, 13]))
+        if m.w > 14
+            out.push(Line(tone, [m.at.x, m.at.y, 14, 14]))
+        if m.w > 15
+            out.push(Line(tone, [m.at.x, m.at.y, 15, 15]))
+    out
+
+let ms = [Mark(Point(1, 2), 3, [Point(4, 5)], true)]
+print count(draw(ms, "red"))

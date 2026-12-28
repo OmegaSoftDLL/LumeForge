@@ -1,0 +1,12 @@
+## o3.src -- as many lines as o1.src draws, with no `var` and no `push`: eight list comprehensions joined. `lume check --timings o3.src`
+## spends a few milliseconds in the same pass (2026.52.6).
+use std/seq
+type Point = {x: int, y: int}
+type Mark = {at: Point, w: int, ends: [Point], lit: bool}
+type Cmd = enum Line(str, [int]) | Fill(str, [int]) | Word(str, Point)
+
+fn draw(ms: [Mark], tone: str) =
+    seq_concat([Line(tone, [m.at.x, m.at.y, 0, 0]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 1, 1]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 2, 2]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 3, 3]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 4, 4]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 5, 5]) for m in ms], seq_concat([Line(tone, [m.at.x, m.at.y, 6, 6]) for m in ms], [Line(tone, [m.at.x, m.at.y, 7, 7]) for m in ms])))))))
+
+let ms = [Mark(Point(1, 2), 3, [Point(4, 5)], true)]
+print count(draw(ms, "red"))
