@@ -13,20 +13,22 @@ fn cmp_verdicts(cases, rb, ra) = match cases
     Nil        => Nil
     Cons(c, t) => Cons({item: c.number, verdict: core_verdict_name(core_verdict(st_outcome(rb, c.number), st_outcome(ra, c.number)))}, cmp_verdicts(t, rb, ra))
 fn cmp_no(err: str) = {ok: false, err: err, number: 0}
-fn cmp_write(h, before: int, after: int, project: int) =
+fn cmp_write(h: FdbTeam, before: int, after: int, project: int) =
     let n = st_comparison_add(h, before, after, cmp_verdicts(st_cases(h, project), st_results(h, before), st_results(h, after))) in
     if n < 1 then
         cmp_no("the comparison was not written")
     else
         {ok: true, err: "", number: n}
-fn cmp_runs(h, before: int, after: int) =
+fn cmp_runs(h: FdbTeam, before: int, after: int) =
     let b = st_run(h, before) in
     let a = st_run(h, after) in
     if (not b.ok) or not a.ok then cmp_no("run")
     else if b.project != a.project then cmp_no("project")
     else if before == after then cmp_no("same")
     else cmp_write(h, before, after, a.project)
-fn cmp_report(h, number: int) = let c = st_comparison(h, number) in {ok: c.ok, c: c, verdicts: st_verdicts(h, c)}
+fn cmp_report(h: FdbTeam, number: int) =
+    let c = st_comparison(h, number) in
+    {ok: c.ok, c: c, verdicts: st_verdicts(h, c)}
 
 fn cmt_is(got: str, want: str) -> bool =
     if got == want then
@@ -37,7 +39,7 @@ fn cmt_is(got: str, want: str) -> bool =
 fn cmt_vs(vs) = match vs
     Nil        => ""
     Cons(h, t) => str(h.item) + ":" + h.verdict + " " + cmt_vs(t)
-fn cmt_case(h, command: str) = (st_case_add(h, "free", 1, "tree", command, "pass", "", "")).number
+fn cmt_case(h: FdbTeam, command: str) = (st_case_add(h, "free", 1, "tree", command, "pass", "", "")).number
 fn test_two_runs_become_verdicts() =
     let dir = "compare_t1_" + str(os_getpid()) in
     let db = fdb_open(dir) in

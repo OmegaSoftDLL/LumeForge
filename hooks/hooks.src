@@ -24,7 +24,7 @@ fn hk_on(hooks) = match hooks
     Nil        => Nil
     Cons(k, t) => if k.state == "on" then Cons(k, hk_on(t)) else hk_on(t)
 fn hk_no(err: str) = {err: err, number: 0, key: ""}
-fn hk_add(h, url: str) =
+fn hk_add(h: FdbTeam, url: str) =
     if not hk_url_ok(url) then hk_no("url")
     else if list_len(hk_on(st_hooks(h))) >= 5 then hk_no("full")
     else let key = session_key() in
@@ -41,7 +41,7 @@ fn hk_body(run, pass: int, fail: int) -> str =
 fn hk_put_all(d, tenant: str, hooks, body: str, now: str, n: int) = match hooks
     Nil        => d
     Cons(k, t) => hk_put_all(persist_put(d, [str(n), tenant, str(k.number), body, "pending", "0", now, "0", "", now]), tenant, t, body, now, n + 1)
-fn hk_run_ended(db, h, run: int) -> int =
+fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
     let hooks = hk_on(st_hooks(h)) in
     let r = st_run(h, run) in
     let rs = st_results(h, run) in
@@ -57,7 +57,7 @@ fn hk_lines_of(rows, tenant: str, hook: str, acc) = match rows
     Cons(h, t) => match h
         [n, tn, k, body, state, tries, _, status, note, _] => hk_lines_of(t, tenant, hook, if tn == tenant and k == hook then Cons({number: toint(n), state: state, tries: toint(tries), status: toint(status), note: note, body: body}, acc) else acc)
         _                                                  => hk_lines_of(t, tenant, hook, acc)
-fn hk_lines(db, h, hook: int) =
+fn hk_lines(db: FdbData, h: FdbTeam, hook: int) =
     let t = fdb_shared(db, st_hook_out_def()) in
     if t.ok != 1 then
         Nil
@@ -81,7 +81,7 @@ fn hk_due(rows, now: int) = match rows
                 hk_due(t, now)
         _                                         => hk_due(t, now)
 ## one line: asked now, and written back as sent, as pending for later, or as failed (the fifth try, or an address turned off)
-fn hk_one(db, t, row, now: int, post) -> str = match row
+fn hk_one(db: FdbData, t, row, now: int, post) -> str = match row
     [n, tn, hook, body, _, tries, _, _, _, at] =>
         let k = hk_find(st_hooks(fdb_tenant(db, toint(tn))), toint(hook)) in
         let r = if k.state == "on" then post(k.url, [hk_kv("Content-Type", "application/json"), hk_kv("X-LumeForge-Event", "run.ended"), hk_kv("X-LumeForge-Time", str(now)), hk_kv("X-LumeForge-Signature", "sha256=" + hk_sign(k.key, now, body))], body)
@@ -92,11 +92,11 @@ fn hk_one(db, t, row, now: int, post) -> str = match row
         let note = if good then "" else if r.ok then "status " + str(r.status) else slice(r.err, 0, 300) in
         if persist_change(t, fn(d) => persist_put(d, [n, tn, hook, body, state, str(n_tries), str(now + hk_wait(n_tries)), str(if r.ok then r.status else 0), note, at])).ok == 1 then (if state == "pending" then "later" else state) else "later"
     _                                          => "failed"
-fn hk_all(db, t, rows, now: int, post, acc) = match rows
+fn hk_all(db: FdbData, t, rows, now: int, post, acc) = match rows
     Nil           => acc
     Cons(h, rest) => let s = hk_one(db, t, h, now, post) in
         hk_all(db, t, rest, now, post, {sent: acc.sent + (if s == "sent" then 1 else 0), later: acc.later + (if s == "later" then 1 else 0), failed: acc.failed + (if s == "failed" then 1 else 0)})
-fn hk_drain(db, now: int, post) =
+fn hk_drain(db: FdbData, now: int, post) =
     let t = fdb_shared(db, st_hook_out_def()) in
     if t.ok != 1 then
         {sent: 0, later: 0, failed: 0}

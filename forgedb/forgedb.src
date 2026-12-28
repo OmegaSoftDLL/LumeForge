@@ -23,7 +23,12 @@ use std/persist
 use std/hash
 use std/text
 
-fn fdb_open(dir: str) = let z = fs_mkdir(dir) + fs_mkdir(dir + "/shared") + fs_mkdir(dir + "/tenant") in {dir: dir}
+## the data of the service (a folder) and the part of it that is one team's
+type FdbData = {dir: str}
+type FdbTeam = {dir: str, number: int}
+fn fdb_open(dir: str) -> FdbData =
+    let z = fs_mkdir(dir) + fs_mkdir(dir + "/shared") + fs_mkdir(dir + "/tenant") in
+    {dir: dir}
 fn fdb_def(name: str, cols, keys: int) = {name: name, cols: cols, keys: keys}
 
 ## the name of a table is written in the program, never by a person; a wrong one is refused all the same
@@ -36,9 +41,9 @@ fn fdb_at(folder: str, def) =
     else
         {ok: 0, err: "forgedb: not the name of a table: " + def.name}
 
-fn fdb_shared(db, def) = fdb_at(db.dir + "/shared", def)
-fn fdb_tenant(db, number: int) = {dir: db.dir + "/tenant/" + str(number), number: number}
-fn fdb_table(h, def) =
+fn fdb_shared(db: FdbData, def) = fdb_at(db.dir + "/shared", def)
+fn fdb_tenant(db: FdbData, number: int) -> FdbTeam = {dir: db.dir + "/tenant/" + str(number), number: number}
+fn fdb_table(h: FdbTeam, def) =
     if h.number < 1 then
         {ok: 0, err: "forgedb: no tenant"}
     else
@@ -48,7 +53,7 @@ fn fdb_table(h, def) =
 fn fdb_numbers(names) = match names
     Nil        => Nil
     Cons(h, t) => let n = toint(h) in if n > 0 and str(n) == h then Cons(n, fdb_numbers(t)) else fdb_numbers(t)
-fn fdb_tenants(db) = fdb_numbers(str_lines(fs_read_dir(db.dir + "/tenant")))
+fn fdb_tenants(db: FdbData) = fdb_numbers(str_lines(fs_read_dir(db.dir + "/tenant")))
 
 ## --- files named by the SHA-256 of what they hold (the sources of a case, a log), in the folder of their tenant; never changed once
 ## written. fdb_blob_put(h, data) -> the hash, "" when it could not be written; fdb_blob_get(h, hash) -> {ok, data}
@@ -61,7 +66,7 @@ fn fdb_blob_write(p: str, data: str, hash: str) -> str =
         hash
     else
         ""
-fn fdb_blob_put(h, data: str) -> str =
+fn fdb_blob_put(h: FdbTeam, data: str) -> str =
     let hash = sha256(data) in
     let p = h.dir + "/blob/" + hash in
     if h.number < 1 then
@@ -72,7 +77,7 @@ fn fdb_blob_put(h, data: str) -> str =
             hash
         else
             fdb_blob_write(p, data, hash)
-fn fdb_blob_get(h, hash: str) =
+fn fdb_blob_get(h: FdbTeam, hash: str) =
     let p = h.dir + "/blob/" + hash in
     if h.number >= 1 and fdb_hash_ok(hash) and fs_path_exists(p) == 1 then
         {ok: true, data: fs_read_file(p)}
@@ -90,7 +95,7 @@ fn fdb_copy_blobs(from: str, to: str) -> int =
         fdb_copy_names(from, to, str_lines(fs_read_dir(from)))
 
 ## --- the folder of one run of a tenant, for its large tables: tenant/<number>/run/<run>/ ---------------------------------------------
-fn fdb_run(h, run: int) =
+fn fdb_run(h: FdbTeam, run: int) =
     if h.number < 1 or run < 1 then
         {dir: h.dir, number: 0}
     else
@@ -126,14 +131,14 @@ fn fdb_copy_tenant(from: str, defs, runs, to: str) -> int =
             a
         else
             fdb_copy_runs(from, fdb_runs_in(from), runs, to, a)
-fn fdb_copy_tenants(db, ids, defs, runs, to: str, n: int) -> int = match ids
+fn fdb_copy_tenants(db: FdbData, ids, defs, runs, to: str, n: int) -> int = match ids
     Nil        => n
     Cons(h, t) => let r = fdb_copy_tenant(db.dir + "/tenant/" + str(h), defs, runs, to + "/tenant/" + str(h)) in
         if r < 0 then
             r
         else
             fdb_copy_tenants(db, t, defs, runs, to, n + r)
-fn fdb_backup(db, to: str, shared, tenant, runs) -> int =
+fn fdb_backup(db: FdbData, to: str, shared, tenant, runs) -> int =
     if fs_path_exists(to) == 1 then
         0 - 1
     else

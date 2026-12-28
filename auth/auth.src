@@ -22,7 +22,7 @@ use ../store/store
 fn auth_nobody() = {signed: false, t: 0, slug: "", name: "", plan: "", u: 0, email: "", role: ""}
 fn auth_person(t, u: int, email: str, role: str) = {signed: true, t: t.number, slug: t.slug, name: t.name, plan: t.plan, u: u, email: email, role: role}
 ## the session says who signed in; the team, the role and the plan are read now, so a removed member is out at the next request
-fn auth_now(db, slug: str, email: str) =
+fn auth_now(db: FdbData, slug: str, email: str) =
     let t = st_tenant(db, slug) in
     let m = if t.ok then st_member(fdb_tenant(db, t.number), email) else st_no_member("") in
     if m.ok then
@@ -35,10 +35,10 @@ fn auth_who(s, q) =
 fn auth_data(w) = jv_obj([jv_field("t", jv_int(w.t)), jv_field("s", jv_str(w.slug)), jv_field("n", jv_str(w.name)), jv_field("p", jv_str(w.plan)),
                           jv_field("u", jv_int(w.u)), jv_field("e", jv_str(w.email)), jv_field("r", jv_str(w.role))])
 fn auth_start(s, q, answer, w) = session_start(s, q, answer, auth_data(w))
-fn auth_handle(db, w) = fdb_tenant(db, if w.signed then w.t else 0)
+fn auth_handle(db: FdbData, w) = fdb_tenant(db, if w.signed then w.t else 0)
 
 fn auth_no(err: str) = {ok: false, err: err, who: auth_nobody()}
-fn auth_signup(db, slug: str, name: str, email: str, pw: str) =
+fn auth_signup(db: FdbData, slug: str, name: str, email: str, pw: str) =
     if not core_slug_ok(slug) then auth_no("slug")
     else if not core_name_ok(name) then auth_no("name")
     else if not core_email_ok(email) then auth_no("email")
@@ -54,7 +54,7 @@ fn auth_signup(db, slug: str, name: str, email: str, pw: str) =
 
 ## the same work, and about the same time, for a team, an e-mail or a password that is wrong
 ## the password is checked even while the account waits, so the answer takes the same time; while it waits nothing is counted
-fn auth_login(db, slug: str, email: str, pw: str, now: int) =
+fn auth_login(db: FdbData, slug: str, email: str, pw: str, now: int) =
     let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
     let h = fdb_tenant(db, t.number) in
     let m = if t.ok then st_member(h, email) else st_no_member("") in
@@ -69,25 +69,25 @@ fn auth_login(db, slug: str, email: str, pw: str, now: int) =
         auth_no(if t.err != "" then t.err else m.err)
 
 ## a runner shows its key (Authorization: Bearer KEY); it is known by the SHA-256 of the key, which is all that is kept
-fn auth_runner(db, q) =
+fn auth_runner(db: FdbData, q) =
     let a = httpd_header(q, "authorization") in
     if count(a) > 7 and slice(a, 0, 7) == "Bearer " then
         st_runner(db, sha256(slice(a, 7, count(a))))
     else
         {ok: false, name: "", system: ""}
 ## the handle of the tenant of a job, for the runner that holds the job (queue: q_take, q_job): a runner reaches a tenant only so
-fn auth_job_handle(db, job) = fdb_tenant(db, if job.ok then job.tenant else 0)
+fn auth_job_handle(db: FdbData, job) = fdb_tenant(db, if job.ok then job.tenant else 0)
 
 ## a token for a program: it speaks as the member who made it. Shown once; only its hash is kept. "" when it was not written
-fn auth_token_new(db, w, name: str) -> str =
+fn auth_token_new(db: FdbData, w, name: str) -> str =
     let key = session_key() in
     if w.signed and st_token_add(db, sha256(key), w.slug, w.email, name) then
         key
     else
         ""
 ## who a token speaks for (Authorization: Bearer TOKEN). The team, the role and the plan are read now, not when the token was made
-fn auth_bearer_of(db, tk) = if tk.ok then auth_now(db, tk.slug, tk.email) else auth_nobody()
-fn auth_bearer(db, q) =
+fn auth_bearer_of(db: FdbData, tk) = if tk.ok then auth_now(db, tk.slug, tk.email) else auth_nobody()
+fn auth_bearer(db: FdbData, q) =
     let a = httpd_header(q, "authorization") in
     if count(a) > 7 and slice(a, 0, 7) == "Bearer " then
         auth_bearer_of(db, st_token(db, sha256(slice(a, 7, count(a)))))

@@ -26,12 +26,12 @@ fn fmcp_find(gs, n: int) -> str = match gs
 ## the schema of the arguments of a tool with one member, written by std/json (no brace is typed here)
 fn fmcp_schema(name: str, kind: str) -> str = json_write(jv_obj([jv_field("type", jv_str("object")), jv_field("properties", jv_obj([jv_field(name, jv_obj([jv_field("type", jv_str(kind))]))]))]))
 fn fmcp_or(t: str, none: str) -> str = if t == "" then none else t
-fn fmcp_server(h) = mcp_server("lumeforge", "0.1", [
+fn fmcp_server(h: FdbTeam) = mcp_server("lumeforge", "0.1", [
     mcp_tool("list_gaps", "Every gap asked of the Lume developers, with its cases and its state on each delivery of Lume.", "", fn(args) => fmcp_or(fmcp_gaps(gaps_list(h)), "the team has no gap yet")),
     mcp_tool("explain_error", "What an error message of Lume means here: the gaps whose signature the message holds, with their state.", fmcp_schema("message", "string"),
              fn(args) => fmcp_or(fmcp_gaps(ans_find(h, json_str(json_get(args, "message")))), "no gap of the team has a signature that this message holds")),
     mcp_tool("gap_state", "One gap by its number: open, closed or reopened, on each delivery where its cases ran.", fmcp_schema("number", "integer"), fn(args) => fmcp_find(gaps_list(h), json_int(json_get(args, "number"))))])
-fn fmcp_answer(h, body: str) = let r = mcp_http(fmcp_server(h), body) in {status: r.status, body: r.body}
+fn fmcp_answer(h: FdbTeam, body: str) = let r = mcp_http(fmcp_server(h), body) in {status: r.status, body: r.body}
 fn mt_is(got: str, want: str) -> bool =
     if got == want then
         true

@@ -12,7 +12,7 @@ use ../forgedb/forgedb
 use ../store/store
 
 fn gaps_no(err: str) = {ok: false, err: err, number: 0}
-fn gaps_add(h, title: str, text: str, done_when: str, issue: str) =
+fn gaps_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) =
     if count(title) < 1 or count(title) > 200 then
         gaps_no("title")
     else if count(done_when) < 1 then
@@ -23,7 +23,7 @@ fn gaps_add(h, title: str, text: str, done_when: str, issue: str) =
             gaps_no("the gap was not written")
         else
             {ok: true, err: "", number: n}
-fn gaps_link(h, gap: int, item: int) -> str =
+fn gaps_link(h: FdbTeam, gap: int, item: int) -> str =
     if gap < 1 or gap > list_len(st_gaps(h)) then "gap" else if not st_case(h, item).ok then "case" else if st_gap_link(h, gap, item) then "" else "the case of the gap was not written"
 
 fn gaps_count(items, rs, want: int) -> int = match items
@@ -37,7 +37,7 @@ fn gaps_stored(states, delivery: str) -> str = match states
     Nil        => ""
     Cons(s, t) => if s.delivery == delivery then s.state else gaps_stored(t, delivery)
 ## a case of another project did not run in this run, so a gap with one is not closed by it; a flaky case neither passes nor fails
-fn gaps_judge_one(h, gap: int, run: int, delivery: str, rs) -> int =
+fn gaps_judge_one(h: FdbTeam, gap: int, run: int, delivery: str, rs) -> int =
     let items = st_gap_items(h, gap) in
     let states = st_gap_states(h, gap) in
     let s = core_gap_state(list_len(items), gaps_count(items, rs, 1), gaps_count(items, rs, 2), gaps_was_closed(states, delivery)) in
@@ -47,21 +47,21 @@ fn gaps_judge_one(h, gap: int, run: int, delivery: str, rs) -> int =
         1
     else
         0 - 1
-fn gaps_judge_all(h, gs, run: int, delivery: str, rs, n: int) -> int = match gs
+fn gaps_judge_all(h: FdbTeam, gs, run: int, delivery: str, rs, n: int) -> int = match gs
     Nil        => n
     Cons(g, t) => let r = gaps_judge_one(h, g.number, run, delivery, rs) in
         if r < 0 then
             r
         else
             gaps_judge_all(h, t, run, delivery, rs, n + r)
-fn gaps_judge(h, run: int) -> int =
+fn gaps_judge(h: FdbTeam, run: int) -> int =
     let r = st_run(h, run) in
     if not r.ok then
         0
     else
         gaps_judge_all(h, st_gaps(h), run, r.delivery, st_results(h, run), 0)
 
-fn gaps_full(h, gs) = match gs
+fn gaps_full(h: FdbTeam, gs) = match gs
     Nil        => Nil
     Cons(g, t) => Cons({number: g.number, title: g.title, text: g.text, done_when: g.done_when, issue: g.issue, cases: st_gap_items(h, g.number), states: st_gap_states(h, g.number)}, gaps_full(h, t))
 ## the order: the gap that holds back the most cases first; among equals, the older first
@@ -71,7 +71,7 @@ fn gaps_into(g, sorted) = match sorted
 fn gaps_sort(gs, sorted) = match gs
     Nil        => sorted
     Cons(g, t) => gaps_sort(t, gaps_into(g, sorted))
-fn gaps_list(h) = gaps_sort(gaps_full(h, st_gaps(h)), Nil)
+fn gaps_list(h: FdbTeam) = gaps_sort(gaps_full(h, st_gaps(h)), Nil)
 
 fn gaps_pt(state: str) -> str =
     if state == "open" then
@@ -92,19 +92,19 @@ fn gaps_one_pt(g) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue 
 fn gaps_all_pt(gs) -> str = match gs
     Nil        => ""
     Cons(g, t) => gaps_one_pt(g) + gaps_all_pt(t)
-fn gaps_export(h) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
+fn gaps_export(h: FdbTeam) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
 
 ## --- import: the table a project keeps by hand, "| number | title | situation | what was run |", one gap a row. The situation written
 ## by hand goes into the text of the gap and is not a state: a state comes from results only. A row of another shape is counted, not guessed
-fn gaps_import_row(h, line: str) -> int = match str_split(line, "|")
+fn gaps_import_row(h: FdbTeam, line: str) -> int = match str_split(line, "|")
     [_, n, title, situation, ran, _] => if toint(str_trim(n)) < 1 then 0
                                         else if gaps_add(h, str_trim(title), "Situação anotada à mão: " + str_trim(situation), str_trim(ran), "item " + str_trim(n)).ok then 1 else 0 - 1
     _                                => if count(line) > 0 and slice(line, 0, 1) == "|" then 0 - 1 else 0
-fn gaps_import_all(h, lines, added: int, skipped: int) = match lines
+fn gaps_import_all(h: FdbTeam, lines, added: int, skipped: int) = match lines
     Nil        => {added: added, skipped: skipped}
     Cons(l, t) => let r = gaps_import_row(h, l) in
         gaps_import_all(h, t, added + (if r > 0 then 1 else 0), skipped + (if r < 0 then 1 else 0))
-fn gaps_import(h, table: str) = gaps_import_all(h, str_lines(table), 0, 0)
+fn gaps_import(h: FdbTeam, table: str) = gaps_import_all(h, str_lines(table), 0, 0)
 
 fn gt_is(got: str, want: str) -> bool =
     if got == want then
@@ -112,8 +112,8 @@ fn gt_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn gt_case(h) = (st_case_add(h, "free", 1, "tree", "check", "pass", "", "")).number
-fn gt_states(h, gap: int) = gaps_states_pt(st_gap_states(h, gap))
+fn gt_case(h: FdbTeam) = (st_case_add(h, "free", 1, "tree", "check", "pass", "", "")).number
+fn gt_states(h: FdbTeam, gap: int) = gaps_states_pt(st_gap_states(h, gap))
 fn gt_order(gs) = match gs
     Nil        => ""
     Cons(g, t) => str(g.number) + gt_order(t)

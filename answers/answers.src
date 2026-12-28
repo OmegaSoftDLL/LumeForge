@@ -17,7 +17,7 @@ use ../gaps/gaps
 
 fn ans_pattern(text: str) -> str = if slice(text, 0, 3) == "re:" then slice(text, 3, count(text)) else ""
 
-fn ans_add(h, gap: int, code: str, text: str) -> str =
+fn ans_add(h: FdbTeam, gap: int, code: str, text: str) -> str =
     if gap < 1 or gap > list_len(st_gaps(h)) then
         "gap"
     else if code == "" and text == "" then
@@ -46,7 +46,7 @@ fn ans_pick(gs, sigs, message: str) = match gs
             Cons(g, ans_pick(t, sigs, message))
         else
             ans_pick(t, sigs, message)
-fn ans_find(h, message: str) = if message == "" then Nil else ans_pick(gaps_list(h), st_sigs(h), message)
+fn ans_find(h: FdbTeam, message: str) = if message == "" then Nil else ans_pick(gaps_list(h), st_sigs(h), message)
 
 fn at_is(got: str, want: str) -> bool =
     if got == want then

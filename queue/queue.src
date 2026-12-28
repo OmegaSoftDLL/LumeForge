@@ -16,7 +16,7 @@ use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
 
-fn q_table(db) = fdb_shared(db, st_job_def())
+fn q_table(db: FdbData) = fdb_shared(db, st_job_def())
 
 fn q_of_run(rows, tenant: str, run: str) -> int = match rows
     Nil        => 0
@@ -32,7 +32,7 @@ fn q_put_in(d, tenant: str, run: str, items) =
         d
     else
         q_put_items(d, tenant, run, items, list_len(rows) + 1)
-fn q_put_run(db, h, run: int, items) -> int =
+fn q_put_run(db: FdbData, h: FdbTeam, run: int, items) -> int =
     let t = q_table(db) in
     if t.ok != 1 or h.number < 1 then 0 - 1
     else let c = persist_change(t, fn(d) => q_put_in(d, str(h.number), str(run), items)) in if c.ok == 1 then q_of_run(persist_rows(c), str(h.number), str(run)) else 0 - 1
@@ -41,7 +41,7 @@ fn q_numbers(cs) = match cs
     Nil        => Nil
     Cons(h, t) => Cons(h.number, q_numbers(t))
 fn q_no_run(err: str) = {ok: false, err: err, run: 0, jobs: 0}
-fn q_start_run(db, h, project: int, delivery: str, by: int) =
+fn q_start_run(db: FdbData, h: FdbTeam, project: int, delivery: str, by: int) =
     let cases = st_cases(h, project) in
     if not st_project(h, project).ok then q_no_run("project")
     else if not core_version_ok(delivery) then q_no_run("delivery")
@@ -74,12 +74,12 @@ fn q_mine(rows, claim: str) = match rows
         _                                => q_mine(t, claim)
 ## the claim is the taker and a moment no other take has: what proves, at q_done, that the job is still this taker's
 ## fits(tenant, run): whether this taker can do the jobs of that run (a runner does those of the delivery of Lume it has)
-fn q_take_for(db, taker: str, now: int, lease: int, fits) =
+fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits) =
     let t = q_table(db) in
     let claim = taker + "#" + str(os_getpid()) + "." + str(os_monotonic_ns()) in
     if t.ok != 1 then q_nothing(t.err)
     else let c = persist_change(t, fn(d) => q_take_in(d, claim, now, lease, fits)) in if c.ok == 1 then q_mine(persist_rows(c), claim) else q_nothing(if c.err == "empty" then "" else c.err)
-fn q_take(db, taker: str, now: int, lease: int) = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
+fn q_take(db: FdbData, taker: str, now: int, lease: int) = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
 
 ## the job that this claim holds, for the runner that asks for its files or gives its answer
 fn q_job_of(t, number: int, claim: str) = match persist_get(t, [str(number)])
@@ -88,7 +88,7 @@ fn q_job_of(t, number: int, claim: str) = match persist_get(t, [str(number)])
         else
             q_nothing("")
     _                                              => q_nothing("")
-fn q_job(db, number: int, claim: str) =
+fn q_job(db: FdbData, number: int, claim: str) =
     let t = q_table(db) in
     if t.ok != 1 then
         q_nothing(t.err)
@@ -100,7 +100,7 @@ fn q_done_in(d, number: int, claim: str) = match persist_get(d, [str(number)])
         else
             persist_refuse(d, "not yours")
     _                                              => persist_refuse(d, "not taken")
-fn q_done(db, number: int, claim: str) -> bool =
+fn q_done(db: FdbData, number: int, claim: str) -> bool =
     let t = q_table(db) in
     t.ok == 1 and persist_change(t, fn(d) => q_done_in(d, number, claim)).ok == 1
 
@@ -110,7 +110,7 @@ fn q_left_in(rows, tenant: str, run: str) -> int = match rows
     Cons(h, t) => match h
         [_, tn, rn, _, s, _, _] => (if tn == tenant and rn == run and s != "done" then 1 else 0) + q_left_in(t, tenant, run)
         _                       => q_left_in(t, tenant, run)
-fn q_left(db, tenant: int, run: int) -> int =
+fn q_left(db: FdbData, tenant: int, run: int) -> int =
     let t = q_table(db) in
     if t.ok != 1 then
         -1
@@ -121,7 +121,7 @@ fn q_count(rows, state: str) -> int = match rows
     Cons(h, t) => match h
         [_, _, _, _, s, _, _] => (if s == state then 1 else 0) + q_count(t, state)
         _                     => q_count(t, state)
-fn q_counts(db) =
+fn q_counts(db: FdbData) =
     let rows = persist_rows(q_table(db)) in
     {ready: q_count(rows, "ready"), taken: q_count(rows, "taken"), done: q_count(rows, "done")}
 
@@ -133,7 +133,7 @@ fn qt_is(got: str, want: str) -> bool =
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
 fn qt_upto(a: int, b: int) = if a > b then Nil else Cons(a, qt_upto(a + 1, b))
-fn qt_take_n(db, n: int, now: int) -> str =
+fn qt_take_n(db: FdbData, n: int, now: int) -> str =
     if n <= 0 then
         ""
     else
@@ -164,7 +164,7 @@ fn test_a_run_is_queued_once_and_taken_in_order() =
     r
 
 ## two programs take from one queue at once: every job is taken by exactly one of them
-fn qt_drain(db, f: str, n: int) -> int = let j = q_take(db, "p", os_unix_time(), 60) in
+fn qt_drain(db: FdbData, f: str, n: int) -> int = let j = q_take(db, "p", os_unix_time(), 60) in
     if not j.ok then n else let z = fs_append_sync(f, str(j.number) + "\n") in let d = q_done(db, j.number, j.claim) in qt_drain(db, f, n + 1)
 fn qt_sum(xs) -> int = match xs
     Nil        => 0
