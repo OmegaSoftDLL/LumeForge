@@ -1,0 +1,11 @@
+## d1.src -- what httpd_openapi (2026.52.6) says of a small service like LumeForge: a list of gaps, a gap added by a form (201), one gap.
+## Run it and give the text to `lume new client`: lume run study/d1.src > d1.json ; lume new client d1.json d1_client.src
+use std/httpd
+use std/json
+fn d1_gaps(q) = httpd_json(200, "[{{\"number\":1,\"title\":\"a gap\"}}]")
+fn d1_gap(q) = httpd_json(200, "{{\"number\":1,\"title\":\"a gap\"}}")
+fn d1_add(q) = httpd_json(201, "{{\"number\":2}}")
+fn d1_page(q) = httpd_html(200, "<p>a page for people</p>")
+let app = httpd_app([httpd_described(httpd_route("GET", "/api/gaps", d1_gaps), "the gaps of the team", ""), httpd_described(httpd_route("GET", "/api/gaps/<id:int>", d1_gap), "one gap", "number:int title:str"),
+                     httpd_described(httpd_route("POST", "/api/gaps", d1_add), "a gap more", "number:int"), httpd_route("GET", "/app/gaps", d1_page)], Nil)
+print httpd_openapi(app, "d1", "1")

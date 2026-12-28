@@ -238,6 +238,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não reescrevemos esse código como compreensão para caber, nem subimos o limite para esconder.
 - **Pronto quando:** `lume check study/o2.src` responde OK, e a passagem no `o1.src` leva um tempo próximo do `o3.src`.
 
+### 20. `httpd_openapi` ainda não descreve um serviço que responde listas, lê formulários, responde 201 e tem páginas — [#33](42033)
+
+- **Programa:** `study/d1.src` (quatro rotas como as do LumeForge: lista de lacunas, uma lacuna, lacuna criada por formulário com 201, uma página para pessoas)
+- **Comandos:** `lume run study/d1.src > d1.json` e `lume new client d1.json d1_client.src` (entrega 2026.52.6)
+- **Esperado:** um cliente como o que o `lume new client` escreve da nossa descrição à mão: `lfapi_gaps(c) -> [LfapiGap]`, `lfapi_gap_add(c, payload) -> LfapiMade`, sem as páginas.
+- **Aconteceu:** `d1_client_get_api_gaps(c) -> int`, `d1_client_post_api_gaps(c)` sem payload, `d1_client_get_app_gaps(c) -> int`. Faltam sete coisas: (1) resposta que é lista (9 das nossas 24 operações); (2) status diferente de 200; (3) corpo de formulário (só `httpd_json_route` tem corpo, e é JSON); (4) nome de operação e de forma (sem `operationId` nem esquema nomeado: um tipo por rota); (5) membro que é lista de objetos ou objeto (`"items":{}`); (6) deixar uma rota de fora (páginas, rotas do executor, CSS entram); (7) como assinar (`Authorization: Bearer`).
+- **Por que importa:** a descrição à mão (`openapi/openapi.src`, 300 linhas) e as rotas são duas listas mantidas iguais por uma pessoa; cada rota nova é escrita duas vezes. O `httpd_openapi` veio para acabar com isso (issue 23, respondida na 2026.52.6) e para um serviço assim ainda não consegue.
+- **O que não fazemos:** não mudamos as rotas para corpo JSON e objeto único para caber, nem remendamos o texto JSON depois de pronto. Mantemos a descrição à mão até a resposta.
+- **Pronto quando:** a descrição que o `study/d1.src` imprime, dada ao `lume new client`, escreve um cliente com lista de uma forma nomeada para `GET /api/gaps`, payload no POST, a resposta 201 e nenhuma função para `/app/gaps`.
+
 | Custo | Issues |
 |---|---|
 | Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
@@ -314,6 +324,7 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#30](38930) | Aberta hoje | `study/t1.src`: `T0604` no lugar de `T2001` com o tipo escrito (item 17). Quebrou um teste nosso sem aviso no `what-may-break.md`. |
 | [#31](38931) | Aberta hoje | `study/e6.src`: no Windows a concessão de `write:` dura a caixa, não a execução (item 18). |
 | [#32](31432) | Aberta hoje | `study/o1.src`, `o2.src`, `o3.src`: uma função com 8 `push` leva 12 s numa passagem do `check`; com 16 sob `if` a ferramenta é morta aos 120 s (item 19). |
+| [#33](32533) | Aberta hoje | `study/d1.src`: o `httpd_openapi` não descreve listas, formulários, 201, nomes, rotas de fora nem a assinatura (item 20). |
 
 ## Observações da fase de estudo (27/12/2026)
 
