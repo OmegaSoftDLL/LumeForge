@@ -352,7 +352,7 @@ Sete pontos que pesam no projeto inteiro, não num programa só. Cada um diz o q
 |---|---|
 | P1 nomes | [#10](https://github.com/OmegaSoftDLL/LumeForge/issues/10) |
 | P2 tipos | [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2) |
-| P3 dialeto | [#5](https://github.com/OmegaSoftDLL/LumeForge/issues/5) |
+| P3 dialeto | [#5](3545) (a mensagem, respondida na 2026.52.6), [#32](35432) (o tempo de compilação com `push`, item 19) |
 | P4 entregas | [#6](https://github.com/OmegaSoftDLL/LumeForge/issues/6), [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
 | P5 documentação | [#8](https://github.com/OmegaSoftDLL/LumeForge/issues/8) |
 | P6 escala | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
