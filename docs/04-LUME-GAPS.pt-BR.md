@@ -281,6 +281,17 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 | Descrição OpenAPI escrita à mão ao lado das rotas | [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23) |
 | Módulo achado fora do projeto, sem aviso | [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25) |
 
+### 23. Dois erros de tipo apontados no lugar errado: T0001 numa linha da biblioteca e T1001 na declaração do tipo — [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36)
+
+- **Programas:** `study/m1.src` e `study/m2.src`
+- **Comando:** `lume check study/m1.src` (e `--json`); `lume check study/m2.src` (entrega 2026.52.8)
+- **Esperado:** o erro no nosso arquivo, na linha onde está o engano.
+- **Aconteceu:** (1) `m1.src`: `c` é `int` e a função lê `c.after` depois de chamar `persist_open`; a mensagem, certa no conteúdo, sai em `/c/Lume/compiler/stage1/persist.src:188:36` (no `--json` também). Sem a chamada do `std/persist` o mesmo engano é apontado no nosso arquivo. (2) `m2.src`: o registro sem o membro `age` está na linha 8; a mensagem é `m2.src:4:6: T1001: record type 'Person' needs field 'age'`, e a linha 4 é a declaração do tipo.
+- **No LumeForge:** (1) veio como duas linhas, em `persist.src:188` e `lchameleon.src:1082`, para um parâmetro de `store/store.src`; só o nome `c` levava ao lugar. (2) o tipo está em `store` e o registro incompleto estava em `auth`: a mensagem citava `store/store.src:31:6` e não citava `auth`.
+- **Por que importa:** as duas mensagens acertam o quê e calam o onde; um editor que lê o `--json` marca um arquivo da instalação ou uma declaração correta. Da família da issue 28 (erro de nome apontado na instalação), respondida na 2026.52.6.
+- **O que não fazemos:** nada para contornar; procuramos à mão.
+- **Pronto quando:** `lume check study/m1.src` aponta `m1.src:7` e `lume check study/m2.src` aponta `m2.src:8`.
+
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
@@ -360,6 +371,7 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) | Igual | `lume build --cert study/c2.src`: status 3, as mesmas duas leis do `std/deflate`. |
 | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) | Igual | `study/r2.src`, padrão `(a+)+$`: 0,9 s, 3,4 s e 13,3 s para 18, 20 e 22 letras. |
 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33), [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34), [#35](https://github.com/OmegaSoftDLL/LumeForge/issues/35) | Iguais | abertas no mesmo dia: `study/d1.src`, `study/typed/` e `study/u1.src` dão o mesmo. |
+| [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36) | Aberta hoje | `study/m1.src`, `m2.src`: erro de tipo apontado numa linha da biblioteca e na declaração do tipo (item 23). |
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:

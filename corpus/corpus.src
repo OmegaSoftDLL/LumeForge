@@ -16,15 +16,18 @@ use ../forgedb/forgedb
 use ../store/store
 use tar
 
-fn corpus_file(path: str, data: str) = {path: path, data: data}
-fn corpus_twice(files, path: str) -> bool = match files
+## a file of a case as it comes (its path and what it holds) and as the tree of the case names it (its hash and its path)
+type CorpusFile = {path: str, data: str}
+type CorpusLine = {hash: str, path: str}
+fn corpus_file(path: str, data: str) -> CorpusFile = {path: path, data: data}
+fn corpus_twice(files: [CorpusFile], path: str) -> bool = match files
     Nil        => false
     Cons(h, t) => h.path == path or corpus_twice(t, path)
-fn corpus_files_ok(files, n: int) -> bool = match files
+fn corpus_files_ok(files: [CorpusFile], n: int) -> bool = match files
     Nil        => n >= 1
     Cons(h, t) => n < 2000 and core_path_ok(h.path) and count(h.data) <= 1048576 and (not corpus_twice(t, h.path)) and corpus_files_ok(t, n + 1)
 ## the list of the files: a line "hash path" for each, in the order given; "" when one could not be kept
-fn corpus_list(h: FdbTeam, files, acc) = match files
+fn corpus_list(h: FdbTeam, files: [CorpusFile], acc) = match files
     Nil        => strb_text(acc)
     Cons(f, t) => let k = fdb_blob_put(h, f.data) in
         if k == "" then
@@ -33,7 +36,7 @@ fn corpus_list(h: FdbTeam, files, acc) = match files
             corpus_list(h, t, strb_add(acc, k + " " + f.path + "\n"))
 
 fn corpus_no(err: str) = {ok: false, err: err, number: 0}
-fn corpus_keep(h: FdbTeam, plan: str, project: int, files, command: str, expect: str, code: str, text: str) =
+fn corpus_keep(h: FdbTeam, plan: str, project: int, files: [CorpusFile], command: str, expect: str, code: str, text: str) =
     let list = corpus_list(h, files, strb_new()) in
     let tree = if list == "" then "" else fdb_blob_put(h, list) in
     if tree == "" then
@@ -44,7 +47,7 @@ fn corpus_keep(h: FdbTeam, plan: str, project: int, files, command: str, expect:
             {ok: true, err: "", number: c.number}
         else
             corpus_no(c.err)
-fn corpus_add_case(h: FdbTeam, plan: str, project: int, files, command: str, expect: str, code: str, text: str) =
+fn corpus_add_case(h: FdbTeam, plan: str, project: int, files: [CorpusFile], command: str, expect: str, code: str, text: str) =
     if not st_project(h, project).ok then corpus_no("project")
     else if not core_command_ok(command) then corpus_no("command")
     else if not core_expect_ok(expect) then corpus_no("expect")
@@ -52,7 +55,7 @@ fn corpus_add_case(h: FdbTeam, plan: str, project: int, files, command: str, exp
     else if count(code) > 20 or count(text) > 500 then corpus_no("text")
     else corpus_keep(h, plan, project, files, command, expect, code, text)
 
-fn corpus_lines(lines: [str]) = match lines
+fn corpus_lines(lines: [str]) -> [CorpusLine] = match lines
     Nil        => Nil
     Cons(l, t) => if count(l) < 66 then
             corpus_lines(t)
@@ -66,10 +69,10 @@ fn corpus_tree(h: FdbTeam, tree: str) =
         Nil
 
 ## the file the tool is run on is the first of the case: the entry, when one is named, goes first and the others keep their order
-fn corpus_without(files, path: str) = match files
+fn corpus_without(files: [CorpusFile], path: str) = match files
     Nil        => Nil
     Cons(f, t) => if f.path == path then t else Cons(f, corpus_without(t, path))
-fn corpus_one(files, path: str) = match files
+fn corpus_one(files: [CorpusFile], path: str) = match files
     Nil        => Nil
     Cons(f, t) => if f.path == path then [f] else corpus_one(t, path)
 fn corpus_add_archive_at(h: FdbTeam, plan: str, project: int, data: str, command: str, expect: str, code: str, text: str, entry: str) =
@@ -81,7 +84,7 @@ fn corpus_add_archive_at(h: FdbTeam, plan: str, project: int, data: str, command
         Cons(f, _) => corpus_add_case(h, plan, project, Cons(f, corpus_without(a.files, entry)), command, expect, code, text)
 fn corpus_add_archive(h: FdbTeam, plan: str, project: int, data: str, command: str, expect: str, code: str, text: str) = corpus_add_archive_at(h, plan, project, data, command, expect, code, text, "")
 
-fn corpus_has(fs, hash: str) -> bool = match fs
+fn corpus_has(fs: [CorpusLine], hash: str) -> bool = match fs
     Nil        => false
     Cons(f, t) => f.hash == hash or corpus_has(t, hash)
 ## a file of a case by its hash: only one that the tree of the case names
@@ -99,7 +102,7 @@ fn cp_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn cp_paths(h: FdbTeam, fs) = match fs
+fn cp_paths(h: FdbTeam, fs: [CorpusLine]) = match fs
     Nil        => ""
     Cons(f, t) => f.path + "=" + (fdb_blob_get(h, f.hash)).data + ";" + cp_paths(h, t)
 fn cp_tree(cs: [StCase], number: int) -> str = match cs

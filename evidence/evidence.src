@@ -14,17 +14,19 @@ use std/text
 
 ## a verdict as a report reads it; the same members as the one the store keeps, so this module needs no other
 type EvVerdict = {item: int, verdict: str}
+## the key that signs reports, in hex: sk stays with the server, pk is given to who checks
+type EvKey = {sk: str, pk: str}
 fn ev_ctx() = "lumeforge-report-v1"
 ## the bytes of a hex text; a text that is not hex gives none, and no signature is good for it
 fn ev_bytes(h: str) -> str = (hex_decode(h)).bytes
-fn ev_key_new() = let k = mldsa_keygen(65) in {sk: hex_encode(k.sk), pk: hex_encode(k.pk)}
+fn ev_key_new() -> EvKey = let k = mldsa_keygen(65) in {sk: hex_encode(k.sk), pk: hex_encode(k.pk)}
 
 fn ev_lines(vs: [EvVerdict]) -> str = match vs
     Nil        => ""
     Cons(v, t) => "case " + str(v.item) + " " + v.verdict + "\n" + ev_lines(t)
 fn ev_body(c, vs: [EvVerdict]) -> str = ev_ctx() + "\ncomparison " + str(c.number) + " before " + str(c.before) + " after " + str(c.after) + "\n" + ev_lines(vs)
 ## every line is a link: the hash of the link before and of the line
-fn ev_chain(prev: str, lines) -> str = match lines
+fn ev_chain(prev: str, lines: [str]) -> str = match lines
     Nil        => prev
     Cons(l, t) => if l == "" then ev_chain(prev, t) else ev_chain(sha256(prev + "\n" + l), t)
 fn ev_head(body: str) -> str = ev_chain("genesis", str_lines(body))

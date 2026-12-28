@@ -22,7 +22,7 @@ use ../store/store
 ## what a route is asked, as far as this service reads it; env is the data, given by the setup of each worker
 type AuthAsked = {env: FdbData, method: str, path: str, body: str, file: str}
 fn auth_nobody() -> CoreWho = {signed: false, t: 0, slug: "", name: "", plan: "", u: 0, email: "", role: ""}
-fn auth_person(t, u: int, email: str, role: str) -> CoreWho = {signed: true, t: t.number, slug: t.slug, name: t.name, plan: t.plan, u: u, email: email, role: role}
+fn auth_person(t: StTenant, u: int, email: str, role: str) -> CoreWho = {signed: true, t: t.number, slug: t.slug, name: t.name, plan: t.plan, u: u, email: email, role: role}
 ## the session says who signed in; the team, the role and the plan are read now, so a removed member is out at the next request
 fn auth_now(db: FdbData, slug: str, email: str) =
     let t = st_tenant(db, slug) in
@@ -52,7 +52,7 @@ fn auth_signup(db: FdbData, slug: str, name: str, email: str, pw: str) =
             else let e = st_member_add(fdb_tenant(db, r.number), "free", email, hash, "owner") in
                 if e != "" then auth_no("the owner of tenant " + str(r.number) + ": " + e)
                 else if not st_activate(db, slug) then auth_no("tenant " + str(r.number) + " was not made active")
-                else {ok: true, err: "", who: auth_person({number: r.number, slug: slug, name: name, plan: "free"}, 1, email, "owner")}
+                else {ok: true, err: "", who: auth_person({ok: true, err: "", number: r.number, slug: slug, name: name, plan: "free"}, 1, email, "owner")}
 
 ## the same work, and about the same time, for a team, an e-mail or a password that is wrong
 ## the password is checked even while the account waits, so the answer takes the same time; while it waits nothing is counted
@@ -88,7 +88,7 @@ fn auth_token_new(db: FdbData, w: CoreWho, name: str) -> str =
     else
         ""
 ## who a token speaks for (Authorization: Bearer TOKEN). The team, the role and the plan are read now, not when the token was made
-fn auth_bearer_of(db: FdbData, tk) = if tk.ok then auth_now(db, tk.slug, tk.email) else auth_nobody()
+fn auth_bearer_of(db: FdbData, tk: StToken) = if tk.ok then auth_now(db, tk.slug, tk.email) else auth_nobody()
 fn auth_bearer(db: FdbData, q: AuthAsked) =
     let a = httpd_header(q, "authorization") in
     if count(a) > 7 and slice(a, 0, 7) == "Bearer " then

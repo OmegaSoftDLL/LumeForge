@@ -205,7 +205,11 @@ fn fa_runner(q: AuthAsked, f) =
         fa_err(401, "the key of a runner, please")
 fn fa_file_json(f) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
 ## a job of the queue is of a run, or, with a run below zero, the request -run to make the program of a case smaller
-fn fa_job_delivery(h, run: int) -> str = if run < 0 then (st_shrink(h, 0 - run)).delivery else (st_run(h, run)).delivery
+fn fa_job_delivery(h: FdbTeam, run: int) -> str =
+    if run < 0 then
+        (st_shrink(h, 0 - run)).delivery
+    else
+        (st_run(h, run)).delivery
 fn fa_job_json(q: AuthAsked, j) =
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
@@ -213,7 +217,7 @@ fn fa_job_json(q: AuthAsked, j) =
             jv_field("code", jv_str(c.code)), jv_field("text", jv_str(c.text)), jv_field("delivery", jv_str(fa_job_delivery(h, j.run))), jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
 ## a job is the runner's for ten minutes; past them another runner may take it
 ## a runner that says its delivery gets only the jobs of runs of that delivery
-fn fa_take(q: AuthAsked, r) =
+fn fa_take(q: AuthAsked, r: StRunner) =
     let d = str_trim(httpd_form(q, "delivery")) in
     let j = if d != "" and not core_version_ok(d) then q_nothing("delivery") else q_take_for(q.env, r.name, os_unix_time(), 600, fn(tn, rn) => d == "" or fa_job_delivery(fdb_tenant(q.env, tn), rn) == d) in
     if j.err == "delivery" then
@@ -224,14 +228,14 @@ fn fa_take(q: AuthAsked, r) =
         httpd_text(204, "")
     else
         fa_down(j.err)
-fn fa_job_file(q: AuthAsked, r) =
+fn fa_job_file(q: AuthAsked, r: StRunner) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_query(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let b = (if j.ok then corpus_file_of(h, st_case(h, j.item).tree, httpd_param(q, "hash")) else {ok: false, data: ""}) in
     if not j.ok then fa_err(409, "the job is not yours") else if not b.ok then fa_err(404, "no such file of this job") else httpd_answer(200, "application/octet-stream", b.data)
 ## the answer of the tool: ok (1 when its status was 0), output (what it wrote), ms. Whether the case passed is decided here, by
 ## core_case_met, from what the case expects
-fn fa_job_done(q: AuthAsked, r) =
+fn fa_job_done(q: AuthAsked, r: StRunner) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
@@ -250,7 +254,7 @@ fn fa_job_done(q: AuthAsked, r) =
     else fa_down("the result of job " + str(j.number) + " was not written")
 
 ## the answer to a request for a smaller program: ok 1 with the program and its lines before and after, or ok 0 and why in note
-fn fa_job_shrunk(q: AuthAsked, r) =
+fn fa_job_shrunk(q: AuthAsked, r: StRunner) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let good = httpd_form(q, "ok") == "1" in
@@ -265,7 +269,7 @@ fn fa_job_shrunk(q: AuthAsked, r) =
         else httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(if good then "shrunk" else "no"))])))
 ## a member asks for the program of a case to be made smaller on a delivery
 ## the asking itself, for the API and for the page: {err, number}. err: "" done, "case", "delivery", "question" (the case does not say how it fails: any failure at all would pass for the same), or a failure of ours. Of a case of several files the one the tool is run on is made smaller
-fn fa_shrink_ask(q: AuthAsked, h, item: int, d: str) =
+fn fa_shrink_ask(q: AuthAsked, h: FdbTeam, item: int, d: str) =
     let c = st_case(h, item) in
     if not c.ok then {err: "case", number: 0}
     else if not core_version_ok(d) then {err: "delivery", number: 0}
@@ -438,7 +442,7 @@ fn fa_gap_case_web(q: AuthAsked, w: CoreWho) =
         if e == "" then httpd_redirect(303, "/app/gaps") else if e == "gap" or e == "case" then fa_gaps_page(q, w, "No such gap, or no such case.", 404) else fa_fail(e)
 
 ## --- evidence: the report of a comparison, signed; and the public key that checks it. sign: {sk, pk} in hex, empty on a server with no key
-fn fa_signed(q: AuthAsked, w: CoreWho, sign) =
+fn fa_signed(q: AuthAsked, w: CoreWho, sign: EvKey) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report(r.c, r.verdicts, sign.sk, sign.pk))
 
@@ -448,7 +452,7 @@ fn fa_mcp(s, q: AuthAsked) =
     let b = (if w.signed then w else auth_bearer(q.env, q)) in
     if not b.signed then fa_err(401, "sign in first, or send a token") else let r = fmcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
 
-fn forge_app(s, sign) = httpd_app([
+fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),

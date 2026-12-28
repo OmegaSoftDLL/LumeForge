@@ -1,0 +1,8 @@
+## m2.src -- a record with a member missing, told at the line of the type. The mistake is on line 8 (no `age`); `lume check m2.src`
+## says `m2.src:4:6: T1001: record type 'Person' needs field 'age'`: line 4 is where `Person` is declared. In a project the type is
+## in one module and the record in another, and the message names only the module of the type.
+type Person = {name: str, age: int}
+fn m2_name(w: Person) -> str = w.name
+print m2_name({name: "ana", age: 3})
+print 1
+print m2_name({name: "bia"})

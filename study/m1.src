@@ -1,0 +1,8 @@
+## m1.src -- a mistake of ours told at a line of the library. `c` is written `int` and line 6 reads `c.after`: `lume check m1.src` says
+## the right thing (T0001, an int has no field `after`) at `persist.src:188:36`, a file of the installation. Without line 5 (no call of
+## std/persist in the function) the same mistake is told at this file, line and column.
+use std/persist
+fn m1_after(c: int) -> int =
+    let t = persist_open("m1.tbl", ["k"], 1) in
+    if t.ok != 1 then 0 else c.after
+print m1_after(3)

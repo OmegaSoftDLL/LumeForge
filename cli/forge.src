@@ -31,7 +31,7 @@ fn cli_esc(s: str, i: int, acc) =
         let plain = c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 in
         cli_esc(s, i + 1, strb_add(acc, if plain then chr(c) else "%" + cli_hex(c / 16) + cli_hex(c % 16)))
 fn cli_kv(k: str, v: str) = {k: k, v: v}
-fn cli_form(kv) -> str = match kv
+fn cli_form(kv: [{k: str, v: str}]) -> str = match kv
     Nil        => ""
     Cons(h, t) => cli_esc(h.k, 0, strb_new()) + "=" + cli_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + cli_form(t))
 fn cli_answer(r) =
@@ -44,7 +44,7 @@ fn cli_answer(r) =
 fn cli_send(url: str, token: str, method: str, path: str, type: str, body: str) =
     cli_answer(ht_go(method, url + path, [cli_kv("Content-Type", type), cli_kv("Authorization", "Bearer " + token)], body, http_policy(60000, 0, "any"), 5))
 fn cli_get(url: str, token: str, path: str) = cli_send(url, token, "GET", path, "application/x-www-form-urlencoded", "")
-fn cli_post(url: str, token: str, path: str, kv) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
+fn cli_post(url: str, token: str, path: str, kv: [{k: str, v: str}]) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
 ## a number typed by a person goes into an address only as a number
 fn cli_n(s: str) -> str = str(toint(s))
 fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
@@ -75,7 +75,7 @@ fn cli_mcp(url: str, token: str) =
         {status: 0, out: ""}
     else
         cli_mcp(url, token)
-fn cli_run(url: str, token: str, args) =
+fn cli_run(url: str, token: str, args: [str]) =
     if url == "" or token == "" then cli_help()
     else match args
         ["mcp"]                              => cli_mcp(url, token)

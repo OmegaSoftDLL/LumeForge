@@ -78,7 +78,7 @@ fn fm_sign_new(path: str) =
         "the key was not written"
 fn fm_good() = "good: the report is whole and signed by that key"
 ## KEY: a file that holds the public key in hex (GET /api/key), or the key file itself is not needed: only the public half
-fn fm_first(lines) = match lines
+fn fm_first(lines: [str]) = match lines
     Nil        => ""
     Cons(l, _) => str_trim(l)
 fn fm_verify(report: str, key: str) =

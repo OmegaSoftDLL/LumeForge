@@ -26,6 +26,9 @@ type StHookLine = {number: int, state: str, tries: int, status: int, note: str, 
 ## one line asked by its number: ok false when there is none
 type StProject = {ok: bool, number: int, name: str, source: str, commands: str}
 type StRunRow = {ok: bool, number: int, project: int, delivery: str}
+type StRunner = {ok: bool, name: str, system: str}
+type StToken = {ok: bool, slug: str, email: str}
+type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: str}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
 fn st_col(name: str, type: str) = {name: name, type: type}
@@ -38,7 +41,7 @@ fn st_run_defs() = [st_result_def(), st_verdict_def()]
 fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
-fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
+fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
 fn st_tenant_row(t: FdbTable, slug: str) = match persist_get(t, [slug])
     {ok: 1, row: [_, n, name, plan, state, _]} => if state == "active" then
             {ok: true, err: "", number: toint(n), slug: slug, name: name, plan: plan}
@@ -46,7 +49,7 @@ fn st_tenant_row(t: FdbTable, slug: str) = match persist_get(t, [slug])
             st_no_tenant("")
     _                                          => st_no_tenant("")
 ## the active tenant of an address
-fn st_tenant(db: FdbData, slug: str) =
+fn st_tenant(db: FdbData, slug: str) -> StTenant =
     let t = fdb_shared(db, st_tenant_def()) in
     if t.ok != 1 then
         st_no_tenant(t.err)
@@ -179,7 +182,7 @@ fn so_is(got: str, want: str) -> bool =
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
 fn so_rm(dir: str) = fdb_drop(dir)
-fn so_names(ps) = match ps
+fn so_names(ps: [StProjectLine]) = match ps
     Nil        => ""
     Cons(h, t) => str(h.number) + ":" + h.name + " " + so_names(t)
 
@@ -247,7 +250,7 @@ fn st_cases(h: FdbTeam, project: int) -> [StCase] =
         Nil
     else
         st_cases_of(persist_rows(t), str(project))
-fn st_case_add_in(d: FdbTable, plan: str, row) =
+fn st_case_add_in(d: FdbTable, plan: str, row: [str]) =
     let n = list_len(persist_rows(d)) in
     if core_may_add(n, core_plan_cases(plan)) then
         persist_put(d, Cons(str(n + 1), row))
@@ -389,7 +392,7 @@ fn st_verdicts_of(rows: FdbRows, c: str) -> [StVerdict] = match rows
     Cons(h, t) => match h
         [k, i, v] => if k == c then Cons({item: toint(i), verdict: v}, st_verdicts_of(t, c)) else st_verdicts_of(t, c)
         _         => st_verdicts_of(t, c)
-fn st_verdicts(h: FdbTeam, c) -> [StVerdict] =
+fn st_verdicts(h: FdbTeam, c: StComparison) -> [StVerdict] =
     let t = fdb_table(fdb_run(h, c.after), st_verdict_def()) in
     if (not c.ok) or t.ok != 1 then
         Nil
@@ -403,7 +406,7 @@ fn st_runner_add(db: FdbData, key_hash: str, name: str, system: str) -> bool =
 fn st_runner_row(t: FdbTable, key_hash: str) = match persist_get(t, [key_hash])
     {ok: 1, row: [_, name, system, _]} => {ok: true, name: name, system: system}
     _                                  => {ok: false, name: "", system: ""}
-fn st_runner(db: FdbData, key_hash: str) =
+fn st_runner(db: FdbData, key_hash: str) -> StRunner =
     let t = fdb_shared(db, st_runner_def()) in
     if t.ok != 1 then
         {ok: false, name: "", system: ""}
@@ -418,7 +421,7 @@ fn st_token_add(db: FdbData, key_hash: str, slug: str, email: str, name: str) ->
 fn st_token_row(t: FdbTable, key_hash: str) = match persist_get(t, [key_hash])
     {ok: 1, row: [_, slug, email, _, _]} => {ok: true, slug: slug, email: email}
     _                                    => {ok: false, slug: "", email: ""}
-fn st_token(db: FdbData, key_hash: str) =
+fn st_token(db: FdbData, key_hash: str) -> StToken =
     let t = fdb_shared(db, st_token_def()) in
     if t.ok != 1 then
         {ok: false, slug: "", email: ""}

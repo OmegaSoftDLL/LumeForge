@@ -53,16 +53,16 @@ fn run_esc(s: str, i: int, acc) =
     else
         let c = ord_at(s, i) in
         run_esc(s, i + 1, if c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 then strb_add(acc, slice(s, i, i + 1)) else strb_add(acc, "%" + run_hex(c / 16) + run_hex(c % 16)))
-fn run_form(kvs, acc: str) -> str = match kvs
+fn run_form(kvs: [{k: str, v: str}], acc: str) -> str = match kvs
     Nil        => acc
     Cons(h, t) => run_form(t, acc + (if acc == "" then "" else "&") + h.k + "=" + run_esc(h.v, 0, strb_new()))
 ## plain http only to this computer; an answer of 8 MiB at most
-fn run_ask(cfg: RunCfg, method: str, path: str, kvs) =
+fn run_ask(cfg: RunCfg, method: str, path: str, kvs: [{k: str, v: str}]) =
     http_request_policy(method, cfg.url + path, [run_kv("Authorization", "Bearer " + cfg.key), run_kv("Content-Type", "application/x-www-form-urlencoded")], run_form(kvs, ""),
                         http_policy(30000, 8388608, "https+loopback"))
 
 ## the folders of a path, made one by one inside the box
-fn run_dirs(base: str, parts, at: str) -> bool = match parts
+fn run_dirs(base: str, parts: [str], at: str) -> bool = match parts
     Nil        => true
     Cons(p, t) => if t == Nil then
             true

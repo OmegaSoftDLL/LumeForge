@@ -23,29 +23,29 @@ use std/oaclient
 use std/hash
 use app
 
-fn ok_is(got, want) =
+fn ok_is(got: str, want: str) =
     if got == want then
         true
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn ok_has(got, w) = if str_find(got, w, 0) >= 0 then true else ok_is(got, "... " + w + " ...")
-fn ok_hasnt(got, w) = if str_find(got, w, 0) < 0 then true else ok_is(got, "nothing of: " + w)
+fn ok_has(got: str, w: str) = if str_find(got, w, 0) >= 0 then true else ok_is(got, "... " + w + " ...")
+fn ok_hasnt(got: str, w: str) = if str_find(got, w, 0) < 0 then true else ok_is(got, "nothing of: " + w)
 
 ## a form as a browser sends it
 fn ok_hex(n: int) = slice("0123456789ABCDEF", n, n + 1)
-fn ok_esc(s, i: int, acc) =
+fn ok_esc(s: str, i: int, acc) =
     if i >= count(s) then
         strb_text(acc)
     else
         let c = ord_at(s, i) in
         let plain = c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 in
         ok_esc(s, i + 1, strb_add(acc, if plain then chr(c) else if c == 32 then "+" else "%" + ok_hex(c / 16) + ok_hex(c % 16)))
-fn ok_form(kv) = match kv
+fn ok_form(kv: [{k: str, v: str}]) = match kv
     Nil        => ""
     Cons(h, t) => ok_esc(h.k, 0, strb_new()) + "=" + ok_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + ok_form(t))
-fn ok_kv(k, v) = {k: k, v: v}
-fn ok_go(p: int, method: str, path: str, cookie: str, kv) =
+fn ok_kv(k: str, v: str) = {k: k, v: v}
+fn ok_go(p: int, method: str, path: str, cookie: str, kv: [{k: str, v: str}]) =
     let hs = Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]) in
     ht_go(method, "http://127.0.0.1:" + str(p) + path, hs, ok_form(kv), http_policy(10000, 0, "any"), 5)
 fn ok_cookie(r) =
@@ -58,7 +58,7 @@ fn ok_cookie(r) =
 fn ok_line(r) = str(r.status) + " " + http_header(r, "location")
 fn ok_signup(p: int, slug: str, name: str, email: str, pw: str) = ok_go(p, "POST", "/signup", "", [ok_kv("name", name), ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
 fn ok_login(p: int, slug: str, email: str, pw: str) = ok_go(p, "POST", "/login", "", [ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
-fn ok_member(p: int, cookie: str, email: str, pw: str, role) = ok_go(p, "POST", "/app/members", cookie, [ok_kv("email", email), ok_kv("password", pw), ok_kv("role", role)])
+fn ok_member(p: int, cookie: str, email: str, pw: str, role: str) = ok_go(p, "POST", "/app/members", cookie, [ok_kv("email", email), ok_kv("password", pw), ok_kv("role", role)])
 fn ok_project(p: int, cookie: str, name: str) = ok_go(p, "POST", "/app/projects", cookie, [ok_kv("name", name), ok_kv("source", "https://example.com/x.git main"), ok_kv("commands", "lume test")])
 
 fn ok_two_teams(p: int) =
@@ -159,7 +159,7 @@ fn ok_archive(p: int) =
     ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_is(str(noentry.status), "422") and ok_has(noentry.body, "no file with the path given as entry") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
 
 ## a runner (played here by the test) takes the three jobs, reads a file and gives its answers; then the two runs are compared
-fn ok_rgo(p: int, method: str, path: str, key: str, kv) =
+fn ok_rgo(p: int, method: str, path: str, key: str, kv: [{k: str, v: str}]) =
     ht_go(method, "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), ok_form(kv),
           http_policy(10000, 0, "any"), 5)
 fn ok_done(p: int, job: str, claim: str, good: str, output: str, ms: str) = ok_rgo(p, "POST", "/runner/jobs/" + job + "/done", "test-runner-key", [ok_kv("claim", claim), ok_kv("ok", good), ok_kv("output", output), ok_kv("ms", ms)])
@@ -251,7 +251,7 @@ fn ok_pages(p: int) =
     ok_has(gaps.body, "lume inside the box") and ok_has(gaps.body, "2026.53 closed") and ok_hasnt(bgaps.body, "lume inside the box") and ok_has(after.body, "&lt;script&gt;x&lt;/script&gt;") and ok_hasnt(after.body, "<script>x")
 
 ## a signed report: good against the key of the service, refused with one verdict changed; another team gets none
-fn ok_evidence(p: int, pk) =
+fn ok_evidence(p: int, pk: str) =
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let r = ok_go(p, "GET", "/api/comparisons/1/report", cd, Nil) in
@@ -569,7 +569,7 @@ fn ok_guessing(p: int, dir: str) =
     let again = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
     ok_is(five + "| " + str(waits.status) + " " + str(other.status) + " | " + rows + " | " + str(soon.ok) + " " + str(later.ok) + " " + str((st_signin(h, "bia@example.com")).fails) + " " + str(again.status), "401 401 401 401 401 | 401 303 | 5 0 | 0 1 0 303") and ok_has(waits.body, "waits 15 minutes")
 
-fn ok_port(f, n: int) =
+fn ok_port(f: str, n: int) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
         p
