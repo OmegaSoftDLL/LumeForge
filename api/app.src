@@ -201,9 +201,13 @@ fn fa_job_json(q, j) =
     jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("command", jv_str(c.command)), jv_field("delivery", jv_str(st_run(h, j.run).delivery)),
             jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
 ## a job is the runner's for ten minutes; past them another runner may take it
+## a runner that says its delivery gets only the jobs of runs of that delivery
 fn fa_take(q, r) =
-    let j = q_take(q.env, r.name, os_unix_time(), 600) in
-    if j.ok then
+    let d = str_trim(httpd_form(q, "delivery")) in
+    let j = if d != "" and not core_version_ok(d) then q_nothing("delivery") else q_take_for(q.env, r.name, os_unix_time(), 600, fn(tn, rn) => d == "" or st_run(fdb_tenant(q.env, tn), rn).delivery == d) in
+    if j.err == "delivery" then
+        fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
+    else if j.ok then
         httpd_json(200, json_write(fa_job_json(q, j)))
     else if j.err == "" then
         httpd_text(204, "")
@@ -225,6 +229,7 @@ fn fa_job_done(q, r) =
     let matches = (c.code == "" or str_find(out, c.code, 0) >= 0) and (c.text == "" or str_find(out, c.text, 0) >= 0) in
     let outcome = (if core_case_met(c.expect == "fail", tool_ok, matches) then "pass" else "fail") in
     if not j.ok then fa_err(409, "the job is not yours")
+    else if httpd_form(q, "delivery") != "" and httpd_form(q, "delivery") != st_run(h, j.run).delivery then fa_err(409, "the job is of another delivery of Lume")
     else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
         httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
     else fa_down("the result of job " + str(j.number) + " was not written")
@@ -270,7 +275,7 @@ fn fa_sig_add(q, w) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let e = ans_add(auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "code")), str_trim(httpd_form(q, "text"))) in
         if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "empty" then fa_err(422, "the code of the error, a piece of its text, or both")
-        else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else fa_down(e)
+        else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else if slice(e, 0, 9) == "pattern: " then fa_err(422, "the text after re: is not a regular expression: " + slice(e, 9, count(e))) else fa_down(e)
 fn fa_answers(q, w) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
 fn fa_int_json(i) = jv_int(i)
 fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
@@ -332,7 +337,7 @@ fn fa_signed(q, w, sign) =
 fn fa_mcp(s, q) =
     let w = auth_who(s, q) in
     let b = (if w.signed then w else auth_bearer(q.env, q)) in
-    if not b.signed then fa_err(401, "sign in first, or send a token") else let r = mcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
+    if not b.signed then fa_err(401, "sign in first, or send a token") else let r = fmcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
 
 fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),

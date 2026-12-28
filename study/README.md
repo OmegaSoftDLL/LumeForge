@@ -15,6 +15,12 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `c1.src` | `lume build --cert` of a program that uses `std/deflate`: two laws of the library are not proven (issue 17) |
 | `r1.src` | `std/regex` with a pattern a person typed: one that is not a pattern stops the program, and a slow one has no limit (issue 19) |
 | `b1.src` | Braces in a text: the same text cut by a `+` in another place writes one brace less (issue 22) |
+| `c2.src` | Issue 17 again: a program that only asks for a page with `std/http` has its certificate refused for the two laws of `std/deflate` |
+| `r2.src` | Issue 19 again: six patterns with no backreference whose search doubles with each letter, and seven texts that are not patterns |
+| `b2.src` | Issue 22 again: nineteen texts with braces, whole and cut by a `+`, and what each writes |
+| `p3.src` | Issue 21: seven true laws of seven shapes; the three that are not proven get the same line, with no reason |
+| `e5.src` | Issue 27: a folder given to a confined program in `write:`; granted on Linux, refused on Windows |
+| `n1.src` | Issue 28: a name error in a file that uses `std/tls` is reported at a file of the installation |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |
 | `wrong2.src`, `wrong3.src` | A wrong call with and without a written type: the first is refused, the second passes `lume check` and stops when it runs |

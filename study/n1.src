@@ -1,0 +1,4 @@
+## n1.src -- a mistake in line 4 of this file is told as a mistake of a file of the installation, when std/tls is used (std/http uses it)
+##   lume check n1.src
+use std/tls
+fn n1_say() -> str = "a {x} b"

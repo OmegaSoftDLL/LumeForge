@@ -47,9 +47,13 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Aconteceu:** status 3; `not proven, in modules of the library of Lume: inflate_gives_the_bytes_of_the_stream, deflate_stands_for_its_input`. `lume prove` no próprio `deflate.src` dá as duas como `runtime_checked` e as outras 19 como `proven`. Visto na 2026.52.3.
 - **Por que importa:** o LumeForge recebe projetos em `.tar.gz`. Com a #12 fechada, `lume build --cert api/main.src` prova todos os contratos e leis do LumeForge; o certificado só é recusado por essas duas leis da biblioteca.
 - **O que não fazemos:** não usamos `--except=...` para chamar o certificado de inteiro, nem tiramos o gzip do produto. O certificado do servidor espera esta issue.
+- **Mais exemplos (2026.52.5):**
+  - `study/c2.src` nem cita `std/deflate`: pede uma página com `std/http` (`http_request_policy`), e `lume build --cert study/c2.src -o c2` termina com status 3 pelas mesmas duas leis.
+  - Módulos da biblioteca que fazem `use deflate` e levam as duas leis a quem os usa: `http`, `httpd`, `grpc`, `kafka`, `otlp`, `saml`, `ocimage`, `zstd`, `dataset`, `discover`, `lpkgreg`, `userpkg`, `mnist`, `uiemoji`. Ou seja: todo cliente e todo serviço HTTP escrito em Lume tem certificado recusado pelo `lume verify-binary`.
+  - Rodamos `lume prove` em cada um dos 21 módulos da biblioteca que têm `law`: só essas duas ficam `runtime_checked` (reaparecem em `saml.src`: 72 provadas e as mesmas 2). Provadas as duas, a biblioteca não tem lei sem prova.
 - **Pronto quando:** `lume build --cert study/c1.src -o c1` termina com status 0.
 
-### 5. MCP: não há módulo da biblioteca para servir ferramentas, e o manual não leva a `io_read_byte` nem a `json_lines_in` — [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18)
+### 5. MCP: não há módulo da biblioteca para servir ferramentas, e o manual não leva a `io_read_byte` nem a `json_lines_in` — [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18) — **resolvido na 2026.52.5** (`std/mcp`)
 
 - **Programa:** `mcp/mcp.src` e `forge mcp` em `cli/forge.src` (o protocolo escrito à mão sobre `std/json`).
 - **Comando:** `lume manual ai for mcp`, `for stdin`, `for input`, `for agent`, `for tool`, `for lines`.
@@ -66,10 +70,26 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Esperado:** um padrão digitado por uma pessoa pode ser testado e buscado sem risco para o programa.
 - **Aconteceu:** `re_search("(", ..)` encerra o programa com status 3 (dá para capturar com `__lume_p_tbody`, nome que a referência só cita de passagem). `(a+)+$` contra 18, 22 e 24 letras leva 1,3 s, 20 s e 77 s; nada limita passos nem tempo.
 - **Por que importa:** no LumeForge a equipe escreve a assinatura de uma mensagem de erro; com expressão regular, uma assinatura de vinte caracteres para um worker do serviço por mais de um minuto, para todas as equipes.
-- **O que não fazemos:** nenhum casador próprio, nenhuma "limpeza" de padrão à mão, nenhum processo por busca. As assinaturas do LumeForge são código e trecho de texto por enquanto; a expressão regular espera esta issue.
+- **O que não fazemos:** nenhum casador próprio, nenhuma "limpeza" de padrão à mão, nenhum processo por busca. Desde a 2026.52.5 uma assinatura do LumeForge pode ser um padrão (`re:` na frente), conferido com `re_check` e buscado com `re_search_max` de 100000 passos; busca que bate no limite conta como "não casa". O limite sai quando o motor não retroceder.
+- **Na 2026.52.5:** chegaram `re_check(p)` e `re_search_max(p, s, passos)` (e as irmãs `_max`). `re_search_max("(a+)+$", 26 letras + "b", 100000)` responde em 28 ms com `limit` verdadeiro. **Segue aberto o motor:** sem limite pedido, a busca continua dobrando de tempo a cada letra.
+- **Mais exemplos (`study/r2.src`, compilado; `r2 slow K N`), nenhum com retrovisor nem lookahead:**
+
+  | padrão | texto | 14 | 18 | 22 | 26 letras |
+  |---|---|---|---|---|---|
+  | `(a+)+$` | `aaa..ab` | 94 ms | 1,5 s | 23,0 s | mais de 45 s |
+  | `(a*)*b` | `aaa..a` | 112 ms | 1,8 s | 26,7 s | mais de 45 s |
+  | `(a\|a)*c` | `aaa..a` | 139 ms | 1,7 s | 33,5 s | mais de 45 s |
+  | `^(\w+\s?)*$` | `aaa..a!` | 72 ms | 1,1 s | 16,8 s | mais de 45 s |
+  | `(a\|aa)+$` | `aaa..ab` | 10 ms | 74 ms | 529 ms | 3,6 s |
+  | `a*a*a*a*a*c` | `aaa..a` | 15 ms | 68 ms | 168 ms | 400 ms |
+
+  O quarto é o que uma pessoa escreve para "palavras separadas por espaço".
+- **Por que o limite sozinho não encerra:** com `re_search_max` o serviço fica seguro, mas a resposta para a equipe é "limite atingido" num padrão e num texto de 26 letras que têm resposta simples (não casa). O número de passos é um chute nosso: baixo recusa padrão bom numa mensagem longa do compilador, alto é a espera da tabela.
+- **Mais um, do `re_check` (`r2 bad 3`):** `re_check("a{2,1}")` responde `""` e a busca não casa nada; mínimo acima do máximo é padrão recusado em outros motores.
+- **Pronto quando (o que resta):** `r2 slow K 26` responde em milissegundos para K de 1 a 5 sem limite pedido.
 - **Pronto quando:** `lume run study/r1.src slow 24` responde em milissegundos ou diz que o limite foi atingido, e um padrão pode ser testado por uma função da `std/regex`.
 
-### 7. A forma segura de capturar uma falha (`__lume_p_tbody`) não se acha: nenhuma linha no manual, nome com dois sublinhados — [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20)
+### 7. A forma segura de capturar uma falha (`__lume_p_tbody`) não se acha: nenhuma linha no manual, nome com dois sublinhados — [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) — **resolvido na 2026.52.5** (`std/failure`)
 
 - **Programa:** qualquer um que chame `match __lume_p_tbody(fn(u) => trabalho(u))` (rodamos com `std/regex` e um padrão malformado: o programa segue).
 - **Comando:** `lume manual ai for try`, `for catch`, `for fail`, `for failure`, `for error`, `for recover`; `lume explain try`.
@@ -87,6 +107,13 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Aconteceu:** `"status":"runtime_checked"` com `"counterexample":""` e nada mais. Para achar que a causa da #16 é o argumento `bool` escrevemos cinco variações do programa à mão.
 - **Por que importa:** lei não decidida reprova no `lume verify`. Quem a escreveu precisa saber se muda a lei, muda a função ou relata um limite do provador; hoje os três casos têm a mesma cara.
 - **O que não fazemos:** não reescrevemos a lei até alguma forma passar.
+- **Mais exemplos (2026.52.5, `study/p3.src`, sete leis verdadeiras de sete formas; quatro provadas, três não):**
+  - `law a_sum_is_not_negative(n: int) = if n >= 0 then sum_to(n) >= 0 else 1 == 1`, com `sum_to` recursiva;
+  - `law one_more_letter(s: str) = count(longer(s)) == count(s) + 1`, com `longer(s) = s + "a"`;
+  - `law the_bigger_is_one_of_them(a: int, b: int) = bigger(a, b) == a or bigger(a, b) == b`, com `bigger` um `if a > b`.
+
+  As três recebem a mesma linha, `"status":"runtime_checked","counterexample":""`, e pelo que adivinhamos têm três causas diferentes: falta de indução, texto fora da aritmética do provador, e uma função não aberta debaixo de um `or`. Quem escreveu não sabe qual é limite do provador para relatar e qual é lei para escrever de outro jeito. Provadas no mesmo arquivo, para contraste: `x * x >= 0`, `x % 2` é 0 ou 1, o tamanho de uma lista de um, `a * b >= a` para positivos.
+  - Pedido concreto: um membro a mais em cada prova não `proven`, por exemplo `"why":"recursion: sum_to calls itself; no induction is tried"`. Vale igual para o `lume certify` quando um termo não é conferido ([#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)).
 - **Pronto quando:** `lume prove study/l2.src` diz onde a prova parou, sem um segundo programa.
 
 ### 9. Chaves num texto: o que `}}` escreve depende do resto do literal, e mover um `+` muda a saída — [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22)
@@ -97,6 +124,22 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Aconteceu:** a linha 2 escreve `{"a":{"b":1}}`; a linha 4 escreve `{"a":{"b":1}` (falta uma chave), com o aviso W0006.
 - **Por que importa:** JSON escrito à mão é cortado por `+` onde entra um valor. No LumeForge uma resposta de erro da CLI e um pedido de teste saíram com uma chave a menos; o programa compilou e rodou.
 - **O que não fazemos:** não evitamos chaves em texto; onde importa, o JSON é feito com `std/json`.
+- **Mais exemplos (2026.52.5, `study/b2.src`, dezenove textos; `n` vale 7):**
+
+  | literal | escreve | |
+  |---|---|---|
+  | `"}}"` | `}` | W0006 |
+  | `"}}}}"` | `}}` | |
+  | `"{{}}"` | `{}` | |
+  | `"{n}}}"` | `7}` | |
+  | `"{n}" + "}}"` | `7}` | W0006 |
+  | `"{\"a\":1}}"` | `{"a":1}}` | **duas chaves** |
+  | `"{\"a\":" + "1}}"` | `{"a":1}` | uma chave, W0006 |
+  | `"{ }}"` | `{ }}` | **duas chaves** |
+  | `"{1}}"` | `1}` | `{1}` vira buraco |
+
+  Em toda linha, menos as em negrito, `}}` escreve uma `}`. Nas em negrito veio antes, no mesmo literal, uma `{` que não é buraco, e dali em diante `}}` escreve duas. O que `}}` escreve é decidido por algo que pode estar quarenta caracteres à esquerda, e muda quando entra um `+` no meio.
+- **A regra única que pedimos:** num texto `{{` escreve `{` e `}}` escreve `}`, sempre, seja o que for que o literal tenha antes; `{` que não abre buraco e `}` que não fecha nenhum são aceitas em todo lugar ou recusadas em todo lugar, pela mesma regra dos dois lados. As linhas em negrito mudariam de saída, então pedem um aviso por uma entrega, como o W0006 faz hoje do outro lado.
 - **Pronto quando:** as linhas 2 e 4 de `study/b1.src` escrevem o mesmo texto, ou a linha 4 não compila.
 
 ### 10. `std/httpd`: as rotas de um serviço não dão a sua descrição OpenAPI — [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23)
@@ -135,6 +178,24 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Por que importa:** `lume verify` é o portão de todo arquivo do LumeForge. As três leis voltaram ao `core/rules.src` (24 de 24 provadas) e o arquivo reprovou; saíram de novo.
 - **O que não fazemos:** não reescrevemos as leis com `0` e `1` no lugar do `bool`.
 - **Pronto quando:** `lume certify study/l1.src` e `study/l2.src` terminam com status 0, e `lume verify core/rules.src` passa com as três leis.
+### 14. `std/confine` no Windows recusa `write: [pasta]`; no Linux o programa confinado escreve ali e em mais nenhum lugar — [#27](https://github.com/OmegaSoftDLL/LumeForge/issues/27)
+
+- **Programa:** `study/e5.src`
+- **Comando:** `lume run study/e5.src LUME INSTALAÇÃO PASTA` (PASTA: uma pasta de quem chama, fora da caixa)
+- **Esperado:** o mesmo nos dois sistemas: `wrote 1`, o arquivo está lá, e sem a pasta em `write:` `wrote 0`.
+- **Aconteceu:** Linux: exatamente isso. Windows: a chamada inteira é recusada, `ok=0 status=-1`, `write folders are not granted on Windows (a container writes only where the folder is marked for it)`; o programa nem roda.
+- **Por que importa:** o executor do LumeForge quer dar ao `lume` confinado uma pasta para guardar o que compila entre dois trabalhos da mesma entrega, e outra onde o trabalho deixa o que produziu. Hoje as duas ficam dentro da caixa, que é jogada fora ao fechar, e o executor copia para fora depois de cada trabalho.
+- **O que não fazemos:** não mexemos nos direitos de uma pasta à mão (`icacls`) a partir do nosso programa, nem fazemos um segundo executor para Windows. O executor escreve só na caixa, nos dois sistemas.
+- **Pronto quando:** `lume run study/e5.src LUME INSTALAÇÃO PASTA` imprime no Windows o mesmo que no Linux.
+### 15. `lume check`: um erro de nome num arquivo que usa `std/tls` ou `std/http` é apontado no `lchameleon.src` da instalação, não no arquivo — [#28](https://github.com/OmegaSoftDLL/LumeForge/issues/28)
+
+- **Programa:** `study/n1.src`
+- **Comando:** `lume check study/n1.src` (entrega 2026.52.5, Windows e Linux)
+- **Esperado:** `study/n1.src:4:26: R0200` (a linha 4 tem um buraco `{x}` com um nome que não existe).
+- **Aconteceu:** `/c/Lume/compiler/stage1/lchameleon.src:1721:3: R0200: name error: undefined variable 'x'`. Sem o `use`, ou com `std/httpd`, `std/dns`, `std/h2wire`, `std/deflate`, `std/netctl`, `std/persist` ou `std/session` no lugar, o lugar sai certo; com `std/tls` ou `std/http` sai errado. Um erro de tipo (T2001) no mesmo arquivo sai no lugar certo. Chega também ao arquivo que importa o que tem o erro.
+- **Por que importa:** perdemos o lugar de um erro ao escrever o executor: a mensagem mandou ler um arquivo do compilador em que não tocamos. Quem é novo lê "a instalação quebrou". E o LumeForge mostra essas mensagens às equipes e acha a lacuna pelo código e pelo texto da mensagem.
+- **O que não fazemos:** nenhuma busca nossa pelo nome que a mensagem dá.
+- **Pronto quando:** `lume check study/n1.src` responde `study/n1.src:4:26: R0200`.
 ### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
 
 | Custo | Issues |
@@ -175,10 +236,25 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) | **Resolvida** | `study/e2.src`: `confine_run_in(box, lume, ["check", arquivo], "", {confine_limits(60000) with read: [instalação]})` responde `OK` e `lume test` responde `1 passed`, no Windows (`C:\Lume`) e no Linux, com a instalação só para leitura. Sem a instalação liberada para leitura o erro agora é `lcaas status 32512`. **Destrava o executor confinado e a fase 5.** |
 | [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) | **Resolvida no provador**; a lei segue fora | `lume prove study/l1.src`: 2 de 2 provadas (o "pronto quando" da issue). Mas `lume certify study/l1.src` responde `unverified`, status 3: o termo de prova da lei não é conferido ([#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)). |
 | [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16) | **Resolvida no provador**; as leis seguem fora | `lume prove study/l2.src`: 2 de 2 provadas. Com as três leis de volta, `lume prove core/rules.src` deu 24 de 24 e `lume verify core/rules.src` reprovou no `certify` ([#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)); foram retiradas de novo. |
-| [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) | Igual | `lume certify --outside core/rules.src` sem Lean: `"ran":false` e status 0. |
+| [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) | **Resolvida** (visto só na conferência da 52.5) | `lume certify --outside=required` termina com status 3 quando os juízes não rodam; sem a palavra, status 0 como antes. |
 | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) | Igual | `lume build --cert study/c1.src`: as duas leis da `std/deflate` não provadas, status 3. |
 | [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2), [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) | Iguais | `study/wrong3.src` passa no `lume check`; `T2001` no check, `T0001` no run. |
 | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18) a [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25) | Iguais | `study/r1.src` (22 letras: 21,7 s), `b1.src`, `h1.src`, `up/`; `lume manual ai for stdin | mcp | failure | try` sem linha; `lume explain re_check | httpd_openapi` sem resposta. Abertas hoje, depois do corte desta entrega. |
+### Conferido na entrega 2026.52.5 (ea7f1f6c), 27/12/2026, Windows e Linux
+
+| Issue | Na 2026.52.5 | O que rodamos |
+|---|---|---|
+| [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) | **Resolvida** (desde a 52.4) | `study/e2.src` de novo; e o executor do LumeForge roda `check`, `test`, `build` e `run` de um caso dentro da caixa, nos dois sistemas. |
+| [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) | **Resolvida** (desde a 52.4; não tínhamos visto a palavra nova) | `lume certify --outside=required core/rules.src` sem Lean: status 3 e a frase dizendo que os juízes não rodaram. |
+| [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18) | **Resolvida** | `std/mcp` (`mcp_tool`, `mcp_server`, `mcp_handle`, `mcp_serve_stdio`, `mcp_http`); `lume manual ai for stdin` e `for mcp` têm linha. |
+| [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) | **Resolvida** | `std/failure` (`failure_take`, `failure_message`); `lume manual ai for try` acha. |
+| [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) | **Em parte** | `re_check` e `re_search_max` chegaram; o motor segue com retrocesso (tabela no item 6). |
+| [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17), [#21](https://github.com/OmegaSoftDLL/LumeForge/issues/21), [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22) | Iguais | `study/c1.src` e `c2.src` (status 3), `p3.src` (3 de 7 sem motivo), `b1.src` e `b2.src`. Exemplos novos nos itens 4, 8 e 9. |
+| [#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26) | Igual | `lume certify study/l1.src` e `l2.src`: `unverified`, status 3. As três leis seguem fora do `core/rules.src`. |
+| [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23), [#24](https://github.com/OmegaSoftDLL/LumeForge/issues/24), [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25) | Iguais | `lume explain httpd_openapi` sem resposta; `study/h1.src` ainda tenta `127.0.0.1`; `study/up/proj` ainda imprime 1. |
+| [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2), [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) | Iguais | `study/wrong3.src` passa no `lume check`. |
+| [#27](https://github.com/OmegaSoftDLL/LumeForge/issues/27) | Aberta hoje | `study/e5.src`: `write:` recusado no Windows. |
+| [#28](https://github.com/OmegaSoftDLL/LumeForge/issues/28) | Aberta hoje | `study/n1.src`: erro de nome apontado num arquivo da instalação. |
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:

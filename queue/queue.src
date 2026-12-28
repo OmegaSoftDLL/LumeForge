@@ -7,6 +7,7 @@
 ##                                             (so it can be called again after a stop). n: the jobs of that run, -1 on failure
 ##   q_take(db, taker, now, lease) -> {ok, number, tenant, run, item, claim}      the first job that is free: never taken, or taken
 ##                                             and past its time (now > until). It is the taker's for `lease` seconds
+##   q_take_for(db, taker, now, lease, fits)   the same among the jobs that fits(tenant, run) says yes to
 ##   q_done(db, number, claim) -> bool         only by who holds it
 ##   q_counts(db) -> {ready, taken, done}
 use std/persist
@@ -53,10 +54,13 @@ fn q_free(row, now: int) -> bool = match row
     [_, _, _, _, "ready", _, _]     => core_job_free(false, 0, now)
     [_, _, _, _, "taken", _, until] => core_job_free(true, toint(until), now)
     _                               => false
-fn q_first_free(rows, now: int) = match rows
+fn q_fits(row, fits) -> bool = match row
+    [_, tn, rn, _, _, _, _] => fits(toint(tn), toint(rn))
+    _                       => false
+fn q_first_free(rows, now: int, fits) = match rows
     Nil        => Nil
-    Cons(h, t) => if q_free(h, now) then h else q_first_free(t, now)
-fn q_take_in(d, claim: str, now: int, lease: int) = match q_first_free(persist_rows(d), now)
+    Cons(h, t) => if q_free(h, now) and q_fits(h, fits) then h else q_first_free(t, now, fits)
+fn q_take_in(d, claim: str, now: int, lease: int, fits) = match q_first_free(persist_rows(d), now, fits)
     [n, tn, rn, it, _, _, _] => persist_put(d, [n, tn, rn, it, "taken", claim, str(now + lease)])
     _                        => persist_refuse(d, "empty")
 fn q_nothing(err: str) = {ok: false, err: err, number: 0, tenant: 0, run: 0, item: 0, claim: ""}
@@ -69,11 +73,13 @@ fn q_mine(rows, claim: str) = match rows
                 q_mine(t, claim)
         _                                => q_mine(t, claim)
 ## the claim is the taker and a moment no other take has: what proves, at q_done, that the job is still this taker's
-fn q_take(db, taker: str, now: int, lease: int) =
+## fits(tenant, run): whether this taker can do the jobs of that run (a runner does those of the delivery of Lume it has)
+fn q_take_for(db, taker: str, now: int, lease: int, fits) =
     let t = q_table(db) in
     let claim = taker + "#" + str(os_getpid()) + "." + str(os_monotonic_ns()) in
     if t.ok != 1 then q_nothing(t.err)
-    else let c = persist_change(t, fn(d) => q_take_in(d, claim, now, lease)) in if c.ok == 1 then q_mine(persist_rows(c), claim) else q_nothing(if c.err == "empty" then "" else c.err)
+    else let c = persist_change(t, fn(d) => q_take_in(d, claim, now, lease, fits)) in if c.ok == 1 then q_mine(persist_rows(c), claim) else q_nothing(if c.err == "empty" then "" else c.err)
+fn q_take(db, taker: str, now: int, lease: int) = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
 
 ## the job that this claim holds, for the runner that asks for its files or gives its answer
 fn q_job_of(t, number: int, claim: str) = match persist_get(t, [str(number)])

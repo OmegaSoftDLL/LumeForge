@@ -1,0 +1,98 @@
+## runner.src -- the runner: it takes a job from the service, writes the files of the case into a box of std/confine, runs the tool of
+## Lume there on the first file, and gives the answer back. The program of somebody else never runs outside the box: no network, no
+## file but its own folder, the installation of Lume for reading only, a time limit. The runner knows a key and nothing of any tenant.
+##
+## shortcut: the tool is run on the first file of the case, in the order the case was given; a case names its entry when an archive
+## needs another one.
+##
+##   run_delivery(lume, home) -> str        the delivery of that installation ("2026.52.4"), "" when it does not say
+##   run_once(cfg) -> {did, err, job, outcome}      cfg: {url, key, lume, home, delivery, ms}. did: false when there was no job.
+##                                          err: "" or what stopped it (the job is then left to its time, and another runner takes it)
+use std/confine
+use std/http
+use std/json
+use std/text
+use ../core/rules
+
+fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000}
+fn run_limits(cfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
+
+## "delivery 2026.52.4 (6a89dc4c)" in what `lume --version` writes
+fn run_delivery(lume: str, home: str) -> str =
+    let r = confine_run(lume, ["--version"], "", {confine_limits(30000) with read: [home]}) in
+    let t = r.out + r.err in
+    let i = str_find(t, "delivery ", 0) in
+    if i < 0 then "" else
+        let rest = slice(t, i + 9, count(t)) in
+        let e = str_find(rest, " ", 0) in
+        let v = str_trim(if e < 0 then rest else slice(rest, 0, e)) in
+        if core_version_ok(v) then v else ""
+
+fn run_kv(k: str, v: str) = {k: k, v: v}
+fn run_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
+fn run_esc(s: str, i: int, acc) =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        run_esc(s, i + 1, if c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 then strb_add(acc, slice(s, i, i + 1)) else strb_add(acc, "%" + run_hex(c / 16) + run_hex(c % 16)))
+fn run_form(kvs, acc: str) -> str = match kvs
+    Nil        => acc
+    Cons(h, t) => run_form(t, acc + (if acc == "" then "" else "&") + h.k + "=" + run_esc(h.v, 0, strb_new()))
+## plain http only to this computer; an answer of 8 MiB at most
+fn run_ask(cfg, method: str, path: str, kvs) =
+    http_request_policy(method, cfg.url + path, [run_kv("Authorization", "Bearer " + cfg.key), run_kv("Content-Type", "application/x-www-form-urlencoded")], run_form(kvs, ""),
+                        http_policy(30000, 8388608, "https+loopback"))
+
+## the folders of a path, made one by one inside the box
+fn run_dirs(base: str, parts, at: str) -> bool = match parts
+    Nil        => true
+    Cons(p, t) => if t == Nil then
+            true
+        else
+            let d = at + "/" + p in
+            (fs_path_exists(base + d) == 1 or fs_mkdir(base + d) == 1) and run_dirs(base, t, d)
+## every file of the job, read from the service and written under the box; "" or what failed
+fn run_files(cfg, box, job: int, claim: str, files, i: int) -> str =
+    if i >= json_len(files) then "" else
+        let path = json_str(json_get(json_at(files, i), "path")) in
+        let hash = json_str(json_get(json_at(files, i), "hash")) in
+        if not core_path_ok(path) then "a path of the job is not one a case may have" else
+            let a = run_ask(cfg, "GET", "/runner/jobs/" + str(job) + "/files/" + run_esc(hash, 0, strb_new()) + "?claim=" + run_esc(claim, 0, strb_new()), Nil) in
+            if not a.ok or a.status != 200 then "file " + path + ": " + (if a.ok then "status " + str(a.status) else a.err)
+            else if not run_dirs(box.dir, str_split(path, "/"), "") or fs_write_sync(box.dir + "/" + path, a.body) != 1 then "file " + path + " was not written in the box"
+            else run_files(cfg, box, job, claim, files, i + 1)
+
+fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
+fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
+fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
+fn run_job(cfg, j) =
+    let job = json_int(json_get(j, "job")) in
+    let claim = json_str(json_get(j, "claim")) in
+    let command = json_str(json_get(j, "command")) in
+    let files = json_get(j, "files") in
+    let entry = json_str(json_get(json_at(files, 0), "path")) in
+    if json_str(json_get(j, "delivery")) != cfg.delivery then run_no("the job is of another delivery", job)
+    else if not core_command_ok(command) or json_len(files) < 1 then run_no("the job has no command or no file", job)
+    else let box = confine_box() in
+        if box.ok != 1 then run_no("no box: " + box.err, job) else
+            let e = run_files(cfg, box, job, claim, files, 0) in
+            let t0 = os_monotonic_ns() in
+            let r = if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
+            let ms = (os_monotonic_ns() - t0) / 1000000 in
+            let z = confine_box_close(box) in
+            if e != "" then run_no(e, job) else
+                let a = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/done",
+                                [run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)]) in
+                if a.ok and a.status == 200 then {did: true, err: "", job: job, outcome: json_str(json_get(json_parse(a.body).value, "outcome"))}
+                else run_no("the answer was not taken: " + (if a.ok then "status " + str(a.status) else a.err), job)
+fn run_once(cfg) =
+    let a = run_ask(cfg, "POST", "/runner/take", [run_kv("delivery", cfg.delivery)]) in
+    if not a.ok then {did: false, err: a.err, job: 0, outcome: ""}
+    else if a.status == 204 then {did: false, err: "", job: 0, outcome: ""}
+    else if a.status != 200 then {did: false, err: "the service answered " + str(a.status), job: 0, outcome: ""}
+    else let j = json_parse(a.body) in if j.ok then run_job(cfg, j.value) else {did: false, err: "the job is not JSON", job: 0, outcome: ""}
+
+fn test_a_form_and_the_arguments_of_a_tool() =
+    run_form([run_kv("claim", "r1#12.5"), run_kv("output", "a b\n{{x}}&=")], "") == "claim=r1%2312.5&output=a%20b%0A%7Bx%7D%26%3D" and str_join(run_args("build", "src/main.src"), " ") == "build src/main.src -o out" and
+    str_join(run_args("test", "a.src"), " ") == "test a.src"

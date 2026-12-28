@@ -14,6 +14,8 @@ use ../evidence/evidence
 use ../cli/forge
 use ../client/lfapi
 use ../desktop/desk
+use ../runner/runner
+use std/json
 use std/uikit
 use std/apiclient
 use std/oaclient
@@ -425,6 +427,58 @@ fn ok_desk(p) =
     ok_has(all, "gap 1: lume inside the box [#1]") and ok_has(all, "by the client") and ok_has(found, "The gaps whose signature this message holds:") and ok_has(found, "gap 1: lume inside the box [#1]") and
     ok_hasnt(found, "by the client") and ok_hasnt(ui_said(theirs), "lume inside the box") and ok_is(ui_state(none).note, "The service refused the token.")
 
+## the real runner: three cases of a new project are run by the installed Lume inside the box, and each is judged by what it expects.
+## A good program passes; a program with a type error is expected to fail with its code, and does; a program that tries the network and
+## a file outside its folder runs, and gets neither. A runner of another delivery gets no job.
+fn ok_lume() =
+    if os_getenv("FORGE_LUME") != "" then
+        os_getenv("FORGE_LUME")
+    else if fs_path_exists("C:\\Lume\\bin\\lume.exe") == 1 then
+        "C:\\Lume\\bin\\lume.exe"
+    else
+        os_getenv("HOME") + "/.lume/bin/lume"
+fn ok_lume_home() =
+    if os_getenv("FORGE_LUME_HOME") != "" then
+        os_getenv("FORGE_LUME_HOME")
+    else if fs_path_exists("C:\\Lume\\bin\\lume.exe") == 1 then
+        "C:\\Lume"
+    else
+        os_getenv("HOME") + "/.lume"
+fn ok_rcase(p, cookie, project, source, command, expect, code, text) =
+    ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", "main.src"), ok_kv("source", source), ok_kv("command", command), ok_kv("expect", expect), ok_kv("code", code), ok_kv("text", text)])
+fn ok_all_jobs(cfg, n: int, acc: str) -> str =
+    if n <= 0 then
+        acc + "more"
+    else
+        let r = run_once(cfg) in
+        if r.err != "" then
+            acc + "stopped: " + r.err
+        else if not r.did then
+            acc
+        else
+            ok_all_jobs(cfg, n - 1, acc + r.outcome + " ")
+fn ok_outcomes(v, i: int) -> str =
+    if i >= json_len(v) then
+        ""
+    else
+        str(json_int(json_get(json_at(v, i), "case"))) + "=" + json_str(json_get(json_at(v, i), "outcome")) + " " + ok_outcomes(v, i + 1)
+fn ok_real_runner(p) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let np = ok_project(p, cb, "run for real") in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let c1 = ok_rcase(p, cb, project, "fn double(x: int) -> int = x * 2\nfn test_double() = double(21) == 42\nprint double(21)\n", "test", "pass", "", "") in
+    let c2 = ok_rcase(p, cb, project, "fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n", "check", "fail", "T2001", "expects int") in
+    let c3 = ok_rcase(p, cb, project, "print \"net \" + str(net_tcp_connect(445)) + \" file \" + str(fs_write_sync(\"../lumeforge_escape.txt\", \"out\"))\n", "run", "pass", "", "net -1 file 0") in
+    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let run = ok_run(p, cb, project, cfg.delivery) in
+    let other = run_once({cfg with delivery: "1.0"}) in
+    let did = ok_all_jobs(cfg, 20, "") in
+    let res = ok_go(p, "GET", "/api/runs/" + str_between(run.body, "\"run\":", ",") + "/results", cb, Nil) in
+    let none = run_once(cfg) in
+    ok_is(str(c1.status) + str(c2.status) + str(c3.status) + " " + str(run.status) + " " + str(core_version_ok(cfg.delivery)) + " " + str(other.did) + other.err + " " + str(none.did) + none.err, "201201201 201 1 0 0") and ok_hasnt(did, "stopped") and
+    ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ")
+
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
 fn ok_wrong(p, slug, email, n) =
@@ -466,6 +520,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

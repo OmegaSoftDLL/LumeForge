@@ -1,0 +1,22 @@
+## r2.src -- more of r1.src: patterns with no backreference and no lookahead, which a matcher that does not go back answers in a time that
+## grows with the text, and patterns that are not patterns.
+##   r2 slow K N   pattern K against N letters and an end that makes the match fail
+##   r2 bad K      pattern K, which is not a pattern: the program stops
+use std/regex
+
+fn many(n: int, piece: str, acc: str) -> str = if n <= 0 then acc else many(n - 1, piece, acc + piece)
+fn slow_pattern(k: int) -> str = if k == 1 then "(a+)+$" else if k == 2 then "(a|aa)+$" else if k == 3 then "(a*)*b" else if k == 4 then "(a|a)*c" else if k == 5 then "^(\\w+\\s?)*$" else if k == 6 then "(.*a){{12}}" else "a*a*a*a*a*c"
+fn slow_text(k: int, n: int) -> str = if k == 3 or k == 4 or k == 7 then many(n, "a", "") else if k == 5 then many(n, "a", "") + "!" else if k == 6 then many(n, "a", "") else many(n, "a", "") + "b"
+fn bad_pattern(k: int) -> str = if k == 1 then "(" else if k == 2 then "[a" else if k == 3 then "a{{2,1}}" else if k == 4 then "*a" else if k == 5 then "a\\" else if k == 6 then "(?<=a)b" else "(?<n>a"
+
+fn slow(k: int, n: int)
+    let t0 = os_monotonic_ns()
+    let r = re_search(slow_pattern(k), slow_text(k, n))
+    print "{slow_pattern(k)}  {n} letters: {(os_monotonic_ns() - t0) / 1000000} ms, start {r.start}"
+
+fn bad(k: int)
+    print "pattern {bad_pattern(k)}"
+    let r = re_search(bad_pattern(k), "any text")
+    print "after: {r.start}"
+
+if os_arg_at(1) == "bad" then bad(toint(os_arg_at(2))) else slow(toint(os_arg_at(2)), toint(os_arg_at(3)))

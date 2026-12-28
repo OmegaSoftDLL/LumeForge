@@ -1,0 +1,6 @@
+## c2.src -- more of c1.src (issue 17): a program that never names std/deflate. It asks for one page with std/http, which reads an answer
+## sent in gzip, and its certificate is refused for the same two laws of the library.   lume build --cert c2.src -o c2
+use std/http
+
+let r = http_request_policy("GET", "http://127.0.0.1:9/", Nil, "", http_policy(1000, 1024, "https+loopback"))
+print "ok {r.ok}"

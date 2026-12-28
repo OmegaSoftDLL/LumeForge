@@ -1,0 +1,14 @@
+## e5.src -- std/confine, a folder given for writing: a confined program writes a file in a folder outside its box that the caller
+## gave it in `write:`, and in no other.   e5 LUME INSTALL OUT   (OUT: a folder that exists, of the caller)
+use std/confine
+
+fn show(what: str, r)
+    print "{what}: ok={r.ok} status={r.status} out=[{slice(r.out, 0, 120)}] err=[{slice(r.err, 0, 300)}]"
+
+let out = os_arg_at(3)
+let box = confine_box()
+let w = fs_write_sync(box.dir + "/w.src", "print \"wrote \" + str(fs_write_sync(os_arg_at(1) + \"/result.txt\", \"42\"))\n")
+show("with the folder in write", confine_run_in(box, os_arg_at(1), ["run", "w.src", out], "", {confine_limits(120000) with read: [os_arg_at(2)], write: [out]}))
+print "the file is there: {fs_path_exists(out + "/result.txt")}"
+show("without it", confine_run_in(box, os_arg_at(1), ["run", "w.src", out], "", {confine_limits(120000) with read: [os_arg_at(2)]}))
+let z = confine_box_close(box)

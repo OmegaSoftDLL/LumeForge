@@ -1,0 +1,31 @@
+## p3.src -- more of l1.src and l2.src for issue 21: laws that are true, of several shapes. For each one that lume prove does not prove,
+## what it answers is the same line, with no reason (lume prove p3.src)
+fn sq(x: int) -> int = x * x
+fn sum_to(n: int) -> int = if n <= 0 then 0 else n + sum_to(n - 1)
+fn parity(x: int) -> int = x % 2
+fn longer(s: str) -> str = s + "a"
+fn bigger(a: int, b: int) -> int = if a > b then a else b
+fn len(xs) -> int = match xs
+    Nil        => 0
+    Cons(h, t) => 1 + len(t)
+
+law a_square_is_not_negative(x: int) =
+  sq(x) >= 0
+
+law a_sum_is_not_negative(n: int) =
+  if n >= 0 then sum_to(n) >= 0 else 1 == 1
+
+law a_parity_is_zero_or_one(x: int) =
+  if x >= 0 then parity(x) == 0 or parity(x) == 1 else 1 == 1
+
+law one_more_letter(s: str) =
+  count(longer(s)) == count(s) + 1
+
+law the_bigger_is_one_of_them(a: int, b: int) =
+  bigger(a, b) == a or bigger(a, b) == b
+
+law one_more_in_the_list(x: int) =
+  len(Cons(x, Nil)) == 1
+
+law a_product_of_two_positives(a: int, b: int) =
+  if a > 0 and b > 0 then a * b >= a else 1 == 1

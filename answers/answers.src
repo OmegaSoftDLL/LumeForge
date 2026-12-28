@@ -1,15 +1,21 @@
 ## answers.src -- from an error message to its gap: "paste the error, get the gap". A gap has signatures; a signature is the code
 ## of the error and a piece of its text, and a message that holds both is of that gap.
 ##
-## shortcut: a signature is a code and a piece of text, not a regular expression: std/regex has no limit of work for one search
-## (issue 19, study/r1.src). When it has, a signature may be a pattern.
+## A text that begins with "re:" is a regular expression of std/regex, searched for in the message.
+##
+## shortcut: a search is left after 100000 steps and then counts as no match: the matcher of std/regex goes back, and a short pattern
+## can take minutes (issue 19, study/r2.src). When it does not, the limit goes away.
 ##
 ##   ans_add(h, gap, code, text) -> err         a signature more of a gap. "" done, "gap", "empty" (a code or a text, please),
-##                                              "long" (200 characters each at most), or a failure of ours
+##                                              "long" (200 characters each at most), "pattern: " and why it is not one, or a
+##                                              failure of ours
 ##   ans_find(h, message) -> [gap]              the gaps (as gaps_list gives them) with a signature the message holds, each once
+use std/regex
 use ../forgedb/forgedb
 use ../store/store
 use ../gaps/gaps
+
+fn ans_pattern(text: str) -> str = if slice(text, 0, 3) == "re:" then slice(text, 3, count(text)) else ""
 
 fn ans_add(h, gap: int, code: str, text: str) -> str =
     if gap < 1 or gap > list_len(st_gaps(h)) then
@@ -18,11 +24,19 @@ fn ans_add(h, gap: int, code: str, text: str) -> str =
         "empty"
     else if count(code) > 200 or count(text) > 200 then
         "long"
+    else if ans_pattern(text) != "" and re_check(ans_pattern(text)) != "" then
+        "pattern: " + re_check(ans_pattern(text))
     else if st_sig_add(h, gap, code, text) then
         ""
     else
         "the signature was not written"
-fn ans_holds(message: str, s) -> bool = (s.code == "" or str_find(message, s.code, 0) >= 0) and (s.text == "" or str_find(message, s.text, 0) >= 0)
+fn ans_text_in(message: str, text: str) -> bool =
+    if ans_pattern(text) == "" then
+        str_find(message, text, 0) >= 0
+    else
+        let r = re_search_max(ans_pattern(text), message, 100000) in
+        r.start >= 0 and not r.limit
+fn ans_holds(message: str, s) -> bool = (s.code == "" or str_find(message, s.code, 0) >= 0) and (s.text == "" or ans_text_in(message, s.text))
 fn ans_hit(sigs, gap: int, message: str) -> bool = match sigs
     Nil        => false
     Cons(s, t) => s.gap == gap and ans_holds(message, s) or ans_hit(t, gap, message)
@@ -43,6 +57,16 @@ fn at_is(got: str, want: str) -> bool =
 fn at_numbers(gs) -> str = match gs
     Nil        => ""
     Cons(g, t) => str(g.number) + at_numbers(t)
+fn test_a_signature_may_be_a_pattern() =
+    let dir = "answers_t2_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let g = str((gaps_add(h, "a wrong argument", "", "one code", "#3")).number) + str((gaps_add(h, "a slow one", "", "x", "")).number) in
+    let a = ans_add(h, 1, "", "re:argument [0-9]+ of '\\w+' has type") + ans_add(h, 2, "", "re:(a+)+$") in
+    let bad = ans_add(h, 1, "", "re:(") in
+    let r = at_is(g + " [" + a + "] " + bad + " | " + at_numbers(ans_find(h, "x.src:2:7: T2001: type error: argument 1 of 'half' has type str")) + " " + at_numbers(ans_find(h, "argument one of half")) + " " + at_numbers(ans_find(h, "bbb aaa")) + " " + at_numbers(ans_find(h, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")) + ".", "12 [] pattern: regex: unclosed ( at 0 in '(' | 1  2 .") in
+    let z = fdb_drop(dir) in
+    r
 fn test_a_message_finds_its_gap() =
     let dir = "answers_t1_" + str(os_getpid()) in
     let db = fdb_open(dir) in
