@@ -10,7 +10,7 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `store` | Every read and write the product does, by name (`member_by_email`, `run_add`). Tenant rows only through a tenant handle | `core`, `forgedb`, `schema` | — | 1 |
 | `auth` | Sign-up, sign-in, sessions, roles, API tokens | `core`, `store` | `session`, `password`, `jwt`, `totp`; later `webauthn`, `oidc`, `saml` | 1, 11 |
 | `api` | Routes, JSON in and out, WebSocket, the OpenAPI file | `core`, `store`, `auth`, `queue` | `httpd`, `json`, `config`, `observe`, `otlp`, `redact` | 1 |
-| `pages` | Pages made by the server (sign-in, reports that must open without scripts) | `core` | `html` | 1 |
+| `pages` | Pages made by the server (sign-in, reports that must open without scripts) | `core`; `store` and `gaps` for the types of what a page shows | `html` | 1 |
 | `queue` | What a job is; putting, taking, giving back when its time passes | `core`, `store` | `cron` | 2 |
 | `corpus` | Receiving a project or a case, unpacking, hashing. Files are kept by `forgedb` (by hash, in the tenant's folder) until `blob` exists | `core`, `store`, `forgedb` | `deflate`, `zstd`, `hash`, `yaml` | 2 |
 | `blob` | Logs and archives in an object store | — | `s3` | 2 |

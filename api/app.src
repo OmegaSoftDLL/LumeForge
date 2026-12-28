@@ -119,7 +119,7 @@ fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
 fn fa_map(xs, f) = match xs
     Nil        => Nil
     Cons(h, t) => Cons(f(h), fa_map(t, f))
-fn fa_project_json(p) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])
+fn fa_project_json(p: StProjectLine) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])
 fn fa_me(w: CoreWho) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
 
 ## --- cases and runs of a project, as JSON ---------------------------------------------------------------------------------------------
@@ -193,7 +193,7 @@ fn fa_run_add(q: AuthAsked, w: CoreWho) =
         else if r.err == "question" then fa_err(422, "the case must expect a failure and say its code or its text: without them any failure would pass for the same")
         else if r.err == "empty" then fa_err(409, "the project has no case to run")
         else fa_down(r.err)
-fn fa_run_json(r) = jv_obj([jv_field("number", jv_int(r.number)), jv_field("project", jv_int(r.project)), jv_field("delivery", jv_str(r.delivery))])
+fn fa_run_json(r: StRun) = jv_obj([jv_field("number", jv_int(r.number)), jv_field("project", jv_int(r.project)), jv_field("delivery", jv_str(r.delivery))])
 
 ## --- the runner side: a runner, known by its key, takes a job, reads its files and gives the answer of the tool. It reaches a tenant
 ## only through the job it holds, and never the data ----------------------------------------------------------------------------------------
@@ -290,7 +290,7 @@ fn fa_shrink(q: AuthAsked, w: CoreWho) =
 fn fa_result_json(r: StResult) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
 ## --- hooks: the addresses a team wants told when a run of its ends. Who manages the team writes and reads them -------------------------
 fn fa_hook_json(k: StHook) = jv_obj([jv_field("number", jv_int(k.number)), jv_field("url", jv_str(k.url)), jv_field("state", jv_str(k.state))])
-fn fa_hook_line_json(l) = jv_obj([jv_field("number", jv_int(l.number)), jv_field("state", jv_str(l.state)), jv_field("tries", jv_int(l.tries)), jv_field("status", jv_int(l.status)), jv_field("note", jv_str(l.note))])
+fn fa_hook_line_json(l: StHookLine) = jv_obj([jv_field("number", jv_int(l.number)), jv_field("state", jv_str(l.state)), jv_field("tries", jv_int(l.tries)), jv_field("status", jv_int(l.status)), jv_field("note", jv_str(l.note))])
 fn fa_hook_add(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this")
     else let r = hk_add(auth_handle(q.env, w), str_trim(httpd_form(q, "url"))) in

@@ -35,7 +35,7 @@ fn hk_sign(key: str, at: int, body: str) -> str = hmac_sha256(key, str(at) + "."
 fn hk_count(rs: [StResult], outcome: str) -> int = match rs
     Nil        => 0
     Cons(r, t) => (if r.outcome == outcome then 1 else 0) + hk_count(t, outcome)
-fn hk_body(run, pass: int, fail: int) -> str =
+fn hk_body(run: StRunRow, pass: int, fail: int) -> str =
     json_write(jv_obj([jv_field("event", jv_str("run.ended")), jv_field("run", jv_int(run.number)), jv_field("project", jv_int(run.project)), jv_field("delivery", jv_str(run.delivery)), jv_field("pass", jv_int(pass)),
                        jv_field("fail", jv_int(fail))]))
 fn hk_put_all(d: FdbTable, tenant: str, hooks: [StHook], body: str, now: str, n: int) = match hooks
@@ -52,12 +52,12 @@ fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
     else -1
 
 ## what was written for one address of a team, newest first: {number, state, tries, status, note, body}
-fn hk_lines_of(rows: FdbRows, tenant: str, hook: str, acc) = match rows
+fn hk_lines_of(rows: FdbRows, tenant: str, hook: str, acc: [StHookLine]) -> [StHookLine] = match rows
     Nil        => acc
     Cons(h, t) => match h
         [n, tn, k, body, state, tries, _, status, note, _] => hk_lines_of(t, tenant, hook, if tn == tenant and k == hook then Cons({number: toint(n), state: state, tries: toint(tries), status: toint(status), note: note, body: body}, acc) else acc)
         _                                                  => hk_lines_of(t, tenant, hook, acc)
-fn hk_lines(db: FdbData, h: FdbTeam, hook: int) =
+fn hk_lines(db: FdbData, h: FdbTeam, hook: int) -> [StHookLine] =
     let t = fdb_shared(db, st_hook_out_def()) in
     if t.ok != 1 then
         Nil
@@ -110,7 +110,7 @@ fn hk_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn hk_show(ls) = match ls
+fn hk_show(ls: [StHookLine]) = match ls
     Nil        => ""
     Cons(l, t) => l.state + "/" + str(l.tries) + "/" + str(l.status) + "/" + l.note + " " + hk_show(t)
 fn hk_seen(seen: str) = fn(url, headers, body) => let z = fs_write_sync(seen, url + "\n" + (match headers
