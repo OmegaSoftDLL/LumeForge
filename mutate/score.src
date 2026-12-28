@@ -1,0 +1,103 @@
+## score.src -- the soundness score: programs with one error put in become cases like any other, in a project of their own, and a run of
+## that project says of each whether the compiler refused it or accepted it in silence.
+##
+##   sound_add(h, plan, item, into, max) -> {err, base, made}      the mutants of a case that is checked and expected to pass, at most max of
+##        them, kept as cases of the project `into` with the program without error beside them (base). err: "case", "question" (not a
+##        check that passes), "project" (none such, or the one of the case itself: its runs would fail), "nothing" (no line can be
+##        changed), "full" (the plan). made is less than max when the program has fewer or the plan ends
+##   sound_score(h, run) -> {refused, accepted, not_judged, mutants}     mutants: [{item, origin, kind, line, now, verdict}]
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+use ../corpus/corpus
+use mutate
+
+type SoundMade = {err: str, base: int, made: int}
+type SoundLine = {item: int, origin: int, kind: str, line: int, now: str, verdict: str}
+type SoundScore = {refused: int, accepted: int, not_judged: int, mutants: [SoundLine]}
+fn sound_no(err: str) -> SoundMade = {err: err, base: 0, made: 0}
+## the files of a case; one that cannot be read has no path, and corpus refuses the case made of it
+fn sound_files(h: FdbTeam, lines: [CorpusLine]) -> [CorpusFile] = match lines
+    Nil        => Nil
+    Cons(l, t) => let b = fdb_blob_get(h, l.hash) in
+        Cons(if b.ok then corpus_file(l.path, b.data) else corpus_file("", ""), sound_files(h, t))
+fn sound_len(ms: [StMutant]) -> int = match ms
+    Nil        => 0
+    Cons(_, t) => 1 + sound_len(t)
+fn sound_cases(h: FdbTeam, plan: str, into: int, base: int, origin: int, path: str, others: [CorpusFile], ms: [MutOne]) -> [StMutant] = match ms
+    Nil        => Nil
+    Cons(m, t) => let c = corpus_add_case(h, plan, into, Cons(corpus_file(path, m.source), others), "check", "fail", "", "") in
+        if c.ok then
+            Cons({item: c.number, project: into, base: base, origin: origin, kind: m.kind, line: m.line, now: m.now}, sound_cases(h, plan, into, base, origin, path, others, t))
+        else
+            Nil
+fn sound_make(h: FdbTeam, plan: str, item: int, into: int, max: int, files: [CorpusFile]) -> SoundMade = match files
+    Nil              => sound_no("case")
+    Cons(f, others) => let ms = mut_pick(mut_all(f.data), max) in
+        if mut_len(ms) == 0 then sound_no("nothing")
+        else let b = corpus_add_case(h, plan, into, files, "check", "pass", "", "") in
+            if not b.ok then sound_no(b.err)
+            else let made = sound_cases(h, plan, into, b.number, item, f.path, others, ms) in
+                if sound_len(made) == 0 then sound_no("full")
+                else if st_mutants_add(h, made) then {err: "", base: b.number, made: sound_len(made)}
+                else sound_no("the mutants were not written")
+fn sound_add(h: FdbTeam, plan: str, item: int, into: int, max: int) -> SoundMade =
+    let c = st_case(h, item) in
+    if not c.ok then sound_no("case")
+    else if c.command != "check" or c.expect != "pass" then sound_no("question")
+    else if into == c.project or not st_project(h, into).ok then sound_no("project")
+    else sound_make(h, plan, item, into, max, sound_files(h, corpus_tree(h, c.tree)))
+
+fn sound_none() -> StResult = {item: 0, attempt: 0, tool_ok: false, outcome: "", ms: 0, log: ""}
+fn sound_result(rs: [StResult], item: int) -> StResult = match rs
+    Nil        => sound_none()
+    Cons(r, t) => if r.item == item then r else sound_result(t, item)
+fn sound_verdict(h: FdbTeam, rs: [StResult], m: StMutant) -> int =
+    let r = sound_result(rs, m.item) in
+    let b = sound_result(rs, m.base) in
+    core_mutant(b.item > 0 and b.tool_ok, r.item > 0, r.tool_ok, r.item > 0 and not r.tool_ok and core_has_code(fdb_blob_get(h, r.log).data, 0))
+fn sound_lines(h: FdbTeam, rs: [StResult], ms: [StMutant]) -> [SoundLine] = match ms
+    Nil        => Nil
+    Cons(m, t) => Cons({item: m.item, origin: m.origin, kind: m.kind, line: m.line, now: m.now, verdict: core_mutant_name(sound_verdict(h, rs, m))}, sound_lines(h, rs, t))
+fn sound_count(ls: [SoundLine], verdict: str) -> int = match ls
+    Nil        => 0
+    Cons(l, t) => (if l.verdict == verdict then 1 else 0) + sound_count(t, verdict)
+fn sound_score(h: FdbTeam, run: int) -> SoundScore =
+    let ls = sound_lines(h, st_results(h, run), st_mutants(h, (st_run(h, run)).project)) in
+    {refused: sound_count(ls, "refused"), accepted: sound_count(ls, "accepted"), not_judged: sound_count(ls, "not-judged"), mutants: ls}
+
+fn snt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn snt_say(s: SoundScore) -> str = str(s.refused) + "/" + str(s.accepted) + "/" + str(s.not_judged)
+fn snt_names(ls: [SoundLine]) -> str = match ls
+    Nil        => ""
+    Cons(l, t) => str(l.item) + l.kind + "=" + l.verdict + " " + snt_names(t)
+fn snt_add(h: FdbTeam, run: int, item: int, good: bool, said: str) -> bool = st_result_add(h, run, item, good, if good then "pass" else "fail", 5, corpus_log(h, said))
+## one run with a refusal, a silence, a time limit, a case that did not run; one where the program without error fails: nothing is judged
+fn test_the_score_of_a_run() =
+    let dir = "score_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") + st_project_add(h, "free", "two", "", "") in
+    let c = corpus_add_case(h, "free", 1, [corpus_file("main.src", "use lib\nfn dbl(n: int) -> int = n * 2\nprint dbl(4)\n"), corpus_file("lib.src", "fn lib_one() -> int = 1\n")], "check", "pass", "", "") in
+    let f = corpus_add_case(h, "free", 1, [corpus_file("main.src", "print 1\n")], "check", "fail", "", "") in
+    let g = corpus_add_case(h, "free", 1, [corpus_file("main.src", "print 1\n")], "check", "pass", "", "") in
+    let a = sound_add(h, "free", c.number, 2, 50) in
+    let no = sound_add(h, "free", 99, 2, 9).err + " " + sound_add(h, "free", f.number, 2, 9).err + " " + sound_add(h, "free", c.number, 1, 9).err + " " + sound_add(h, "free", c.number, 7, 9).err + " " + sound_add(h, "free", g.number, 2, 9).err in
+    let kept = sound_files(h, corpus_tree(h, st_case(h, a.base + 1).tree)) in
+    let r1 = st_run_add(h, 2, "2026.52.8", 1) in
+    let w1 = snt_add(h, r1, a.base, true, "OK") and snt_add(h, r1, a.base + 1, false, "main.src:3:7: R0200: name error") and snt_add(h, r1, a.base + 2, true, "OK") and snt_add(h, r1, a.base + 3, false, "(the time limit was reached)") in
+    let s1 = sound_score(h, r1) in
+    let r2 = st_run_add(h, 2, "2026.52.9", 1) in
+    let w2 = snt_add(h, r2, a.base, false, "native bundling cannot copy source") and snt_add(h, r2, a.base + 1, false, "T2001") and snt_add(h, r2, a.base + 2, true, "OK") in
+    let s2 = sound_score(h, r2) in
+    let theirs = sound_score(fdb_tenant(db, 2), r1) in
+    let z = fdb_drop(dir) in
+    snt_is(p + a.err + str(a.base) + "+" + str(a.made) + " " + no + " " + str(w1) + str(w2), "4+5 case question project project nothing 11") and
+    snt_is(snt_say(s1) + " " + snt_names(s1.mutants) + snt_say(s2) + " " + snt_say(theirs), "1/1/3 5name=refused 6arity=accepted 7type=not-judged 8swap=not-judged 9result=not-judged 0/0/5 0/0/0") and (match kept
+        [m, l] => snt_is(m.path + ":" + m.data + l.path + ":" + l.data, "main.src:use lib\nfn dbl_mt(n: int) -> int = n * 2\nprint dbl(4)\nlib.src:fn lib_one() -> int = 1\n")
+        _      => false)

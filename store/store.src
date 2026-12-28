@@ -32,6 +32,8 @@ type StCaseRow = {ok: bool, number: int, project: int, tree: str, command: str, 
 type StJob = {ok: bool, err: str, number: int, tenant: int, run: int, item: int, claim: str}
 type StToken = {ok: bool, slug: str, email: str}
 type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: str}
+## a case made from another by putting one error in its program; base: the case of that program without the error, in the same project
+type StMutant = {item: int, project: int, base: int, origin: int, kind: str, line: int, now: str}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
 fn st_col(name: str, type: str) -> FdbCol = {name: name, type: type}
@@ -41,7 +43,7 @@ fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_
 ## for forgedb's backup
 fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -488,6 +490,29 @@ fn st_shrink_set_in(d: FdbTable, number: int, state: str, before: int, after: in
 fn st_shrink_set(h: FdbTeam, number: int, state: str, before: int, after: int, source: str, note: str) -> bool =
     let t = fdb_table(h, st_shrink_def()) in
     t.ok == 1 and persist_change(t, fn(d) => st_shrink_set_in(d, number, state, before, after, source, note)).ok == 1
+
+## --- the programs with one error put in (mutate): which case they are, and what was changed
+fn st_mutant_def() -> FdbDef = fdb_def("mutant", [st_col("item", "int"), st_col("project", "int"), st_col("base", "int"), st_col("origin", "int"), st_col("kind", "str"), st_col("line", "int"), st_col("now", "str")], 1)
+fn st_mutants_put(d: FdbTable, ms: [StMutant]) = match ms
+    Nil        => d
+    Cons(m, t) => st_mutants_put(persist_put(d, [str(m.item), str(m.project), str(m.base), str(m.origin), m.kind, str(m.line), m.now]), t)
+fn st_mutants_add(h: FdbTeam, ms: [StMutant]) -> bool =
+    let t = fdb_table(h, st_mutant_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_mutants_put(d, ms)).ok == 1
+fn st_mutants_of(rows: FdbRows, project: str) -> [StMutant] = match rows
+    Nil        => Nil
+    Cons(r, t) => match r
+        [item, p, base, origin, kind, line, now] => if p == project then
+                Cons({item: toint(item), project: toint(p), base: toint(base), origin: toint(origin), kind: kind, line: toint(line), now: now}, st_mutants_of(t, project))
+            else
+                st_mutants_of(t, project)
+        _                                        => st_mutants_of(t, project)
+fn st_mutants(h: FdbTeam, project: int) -> [StMutant] =
+    let t = fdb_table(h, st_mutant_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_mutants_of(persist_rows(t), str(project))
 
 ## --- the addresses a team wants told when a run of its ends (hooks). The key signs what is sent, so it is kept as it is (the name `secret` would ask Lume for constant time, which a table cannot give). A hook
 ## is never removed, only turned off. What is to be sent waits in a table of all the teams (st_hook_out_def, used by `hooks`)

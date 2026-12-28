@@ -17,6 +17,7 @@ use ../evidence/evidence
 use ../mcp/mcp
 use ../answers/answers
 use ../hooks/hooks
+use ../mutate/score
 use ../openapi/openapi
 use ../pages/pages
 
@@ -290,6 +291,29 @@ fn fa_shrink_add(q: AuthAsked, w: CoreWho) =
         else if r.err == "delivery" then fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
         else if r.err == "question" then fa_err(422, "the case must expect a failure and say its code or its text: without them any failure would pass for the same")
         else fa_down(r.err)
+## programs with one error put in, made from a case that passes and kept in another project (mutate/score.src)
+fn fa_mutants(q: AuthAsked, w: CoreWho) =
+    let max = toint(httpd_form(q, "max")) in
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else if max < 1 or max > 100 then fa_err(422, "max is how many programs to make, from 1 to 100")
+    else let r = sound_add(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), toint(httpd_form(q, "project")), max) in
+        if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("base", jv_int(r.base)), jv_field("made", jv_int(r.made))])))
+        else if r.err == "case" then fa_err(404, "no such case")
+        else if r.err == "question" then fa_err(422, "the case must be a check that is expected to pass")
+        else if r.err == "project" then fa_err(422, "project is another project of the team, where the programs are kept")
+        else if r.err == "nothing" then fa_err(422, "the program has no function that can be changed")
+        else if r.err == "full" then fa_err(409, "the plan of the team holds no more cases")
+        else fa_down(r.err)
+fn fa_mutant_json(m: SoundLine) = jv_obj([jv_field("case", jv_int(m.item)), jv_field("origin", jv_int(m.origin)), jv_field("kind", jv_str(m.kind)), jv_field("line", jv_int(m.line)), jv_field("now", jv_str(m.now)), jv_field("verdict", jv_str(m.verdict))])
+fn fa_soundness(q: AuthAsked, w: CoreWho) =
+    let h = auth_handle(q.env, w) in
+    if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run")
+    else let s = sound_score(h, httpd_int(q, "id")) in
+        httpd_json(200, json_write(jv_obj([jv_field("refused", jv_int(s.refused)), jv_field("accepted", jv_int(s.accepted)), jv_field("not_judged", jv_int(s.not_judged)), jv_field("mutants", jv_arr(fa_map(s.mutants, fa_mutant_json)))])))
+fn fa_soundness_page(q: AuthAsked, w: CoreWho) =
+    let h = auth_handle(q.env, w) in
+    let r = st_run(h, httpd_int(q, "id")) in
+    if not r.ok then fa_none() else httpd_html(200, pg_sound_page(w, r, sound_score(h, r.number)))
 fn fa_shrink(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let s = st_shrink(h, httpd_int(q, "id")) in
@@ -501,7 +525,10 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))), httpd_route("POST", "/runner/jobs/<id:int>/renew", fn(q) => fa_runner(q, fn(r) => fa_job_renew(q, r))),
         httpd_route("POST", "/runner/jobs/<id:int>/shrunk", fn(q) => fa_runner(q, fn(r) => fa_job_shrunk(q, r))),
         httpd_route("POST", "/api/cases/<id:int>/shrinks", fn(q) => fa_api(s, q, fn(w) => fa_shrink_add(q, w))),
-        httpd_route("GET", "/api/shrinks/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_shrink(q, w))),
+        httpd_route("POST", "/api/cases/<id:int>/mutants", fn(q) => fa_api(s, q, fn(w) => fa_mutants(q, w))),
+    httpd_route("GET", "/api/runs/<id:int>/soundness", fn(q) => fa_api(s, q, fn(w) => fa_soundness(q, w))),
+    httpd_route("GET", "/app/runs/<id:int>/soundness", fn(q) => fa_in(s, q, fn(w) => fa_soundness_page(q, w))),
+    httpd_route("GET", "/api/shrinks/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_shrink(q, w))),
     httpd_route("GET", "/api/audit", fn(q) => fa_api(s, q, fn(w) => fa_audit(q, w))),
     httpd_route("POST", "/api/tokens", fn(q) => fa_api(s, q, fn(w) => fa_token_new(q, w))),
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),

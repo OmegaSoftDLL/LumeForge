@@ -1,0 +1,158 @@
+## mutate.src -- correct programs with one error put in, for the soundness score: how many of them the compiler accepts in silence.
+## Every mutant is wrong by construction, given that the original is right: each kind breaks a promise that is written in the program.
+##
+##   name    a function that is called in the file gets another name where it is declared
+##   arity   a function that is called in the file asks for one parameter more
+##   type    the type of a parameter becomes a name no one declared
+##   swap    a parameter of a function that is called in the file is said to be str where it is int, or int where it is str
+##   result  a function is said to give str where it gives int, or int where it gives str
+##
+##   mut_kinds() -> [str]
+##   mut_all(source) -> [MutOne]            every mutant of a program, line by line
+##   mut_pick(all, max) -> [MutOne]         at most max of them, as many of each kind as of the others, spread over the file
+##
+## shortcut: only functions written `fn name(` at the first column with their signature in one line are changed, and only calls in the
+## same file count; a mutant over the tree of the program comes when lines miss a kind of error we want to count.
+use std/text
+
+type MutOne = {kind: str, line: int, source: str, was: str, now: str}
+fn mut_kinds() -> [str] = ["name", "arity", "type", "swap", "result"]
+fn mut_len(xs: [MutOne]) -> int = match xs
+    Nil        => 0
+    Cons(_, t) => 1 + mut_len(t)
+fn mut_ident(c: int) -> bool = c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 95
+fn mut_word(s: str, i: int) -> int = if i < count(s) and mut_ident(ord_at(s, i)) then mut_word(s, i + 1) else i
+## the name of the function a line declares, "" when it declares none we can change
+fn mut_name(line: str) -> str =
+    if count(line) < 5 or slice(line, 0, 3) != "fn " then
+        ""
+    else
+        let e = mut_word(line, 3) in
+        if e < count(line) and ord_at(line, e) == 40 then
+            slice(line, 3, e)
+        else
+            ""
+## the place after the parenthesis that closes the one before i; -1 when it does not close in this line
+fn mut_close(s: str, i: int, deep: int) -> int =
+    if i >= count(s) then -1
+    else let c = ord_at(s, i) in
+        if c == 40 then mut_close(s, i + 1, deep + 1)
+        else if c == 41 then (if deep == 1 then i + 1 else mut_close(s, i + 1, deep - 1))
+        else mut_close(s, i + 1, deep)
+## is the place `to` inside a text of this line
+fn mut_quoted(s: str, i: int, to: int, on: bool) -> bool =
+    if i >= to then on
+    else if ord_at(s, i) == 92 then mut_quoted(s, i + 2, to, on)
+    else mut_quoted(s, i + 1, to, if ord_at(s, i) == 34 then not on else on)
+fn mut_calls_at(line: str, call: str, from: int) -> bool =
+    let k = str_find(line, call, from) in
+    if k < 0 then false
+    else if (k == 0 or not mut_ident(ord_at(line, k - 1))) and not (k >= 3 and slice(line, k - 3, k) == "fn ") and not mut_quoted(line, 0, k, false) then true
+    else mut_calls_at(line, call, k + 1)
+fn mut_called(lines: [str], call: str) -> bool = match lines
+    Nil        => false
+    Cons(l, t) => slice(str_trim(l), 0, 2) != "##" and mut_calls_at(l, call, 0) or mut_called(t, call)
+
+## the first place from i, before `to`, where `word` stands whole; -1 when there is none
+fn mut_whole(s: str, word: str, i: int, to: int) -> int =
+    let k = str_find(s, word, i) in
+    if k < 0 or k + count(word) > to then -1
+    else if k + count(word) < count(s) and mut_ident(ord_at(s, k + count(word))) then mut_whole(s, word, k + 1, to)
+    else k
+fn mut_put(line: str, k: int, was: str, now: str) -> str = slice(line, 0, k) + now + slice(line, k + count(was), count(line))
+## `lead` and the first of int and str that follows it, between i and to, written as the pair says
+fn mut_type(line: str, lead: str, i: int, to: int, for_int: str, for_str: str) -> str =
+    let a = mut_whole(line, lead + "int", i, to) in
+    let b = mut_whole(line, lead + "str", i, to) in
+    if a >= 0 and (b < 0 or a < b) then
+        mut_put(line, a, lead + "int", lead + for_int)
+    else if b >= 0 then
+        mut_put(line, b, lead + "str", lead + for_str)
+    else
+        ""
+## the first type of a parameter that is a name (not `fn(..)`, a list or a record) gets a name no one declared
+fn mut_noname(line: str, i: int, to: int) -> str =
+    let k = str_find(line, ": ", i) in
+    if k < 0 or k >= to then
+        ""
+    else
+        let e = mut_word(line, k + 2) in
+        if e == k + 2 or slice(line, k + 2, e) == "fn" then
+            mut_noname(line, k + 2, to)
+        else
+            slice(line, 0, e) + "_mt" + slice(line, e, count(line))
+## the line with the error of that kind, "" when the kind does not fit it
+fn mut_line(line: str, kind: str, called: bool) -> str =
+    let name = mut_name(line) in
+    let open = 3 + count(name) in
+    let close = if name == "" then -1 else mut_close(line, open, 0) in
+    if close < 0 then ""
+    else if kind == "name" then (if called then "fn " + name + "_mt" + slice(line, open, count(line)) else "")
+    else if kind == "arity" then (if called then slice(line, 0, open + 1) + "mt_more: int" + (if close == open + 2 then "" else ", ") + slice(line, open + 1, count(line)) else "")
+    else if kind == "type" then mut_noname(line, open, close)
+    else if kind == "swap" then (if called then mut_type(line, ": ", open, close, "str", "int") else "")
+    else if slice(line, close, close + 4) == " -> " then mut_type(line, " -> ", close, close + 7, "str", "int")
+    else ""
+fn mut_rev(xs: [str], acc: [str]) -> [str] = match xs
+    Nil        => acc
+    Cons(h, t) => mut_rev(t, Cons(h, acc))
+fn mut_text(before: [str], line: str, after: [str]) -> str = str_join(mut_rev(before, Cons(line, after)), "\n") + "\n"
+fn mut_kinds_of(kinds: [str], before: [str], line: str, after: [str], n: int, called: bool, rest: [MutOne]) -> [MutOne] = match kinds
+    Nil        => rest
+    Cons(k, t) => let now = mut_line(line, k, called) in
+        let more = mut_kinds_of(t, before, line, after, n, called, rest) in
+        if now == "" then
+            more
+        else
+            Cons({kind: k, line: n, source: mut_text(before, now, after), was: line, now: now}, more)
+fn mut_lines(all: [str], before: [str], lines: [str], n: int) -> [MutOne] = match lines
+    Nil        => Nil
+    Cons(l, t) => let name = mut_name(l) in
+        let rest = mut_lines(all, Cons(l, before), t, n + 1) in
+        if name == "" then
+            rest
+        else
+            mut_kinds_of(mut_kinds(), before, l, t, n, mut_called(all, name + "("), rest)
+fn mut_all(source: str) -> [MutOne] = let lines = str_lines(source) in mut_lines(lines, Nil, lines, 1)
+
+fn mut_of(xs: [MutOne], kind: str) -> [MutOne] = match xs
+    Nil        => Nil
+    Cons(h, t) => if h.kind == kind then Cons(h, mut_of(t, kind)) else mut_of(t, kind)
+## of n things in order, `max` spread over them: the thing i stays when a step of the count falls on it
+fn mut_spread(xs: [MutOne], n: int, max: int, i: int) -> [MutOne] = match xs
+    Nil        => Nil
+    Cons(h, t) => if max >= n or (i + 1) * max / n > i * max / n then
+            Cons(h, mut_spread(t, n, max, i + 1))
+        else
+            mut_spread(t, n, max, i + 1)
+fn mut_join(a: [MutOne], b: [MutOne]) -> [MutOne] = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, mut_join(t, b))
+fn mut_pick_of(all: [MutOne], kinds: [str], max: int, left: int) -> [MutOne] = match kinds
+    Nil        => Nil
+    Cons(k, t) => let these = mut_of(all, k) in
+        let got = mut_spread(these, mut_len(these), max / left, 0) in
+        mut_join(got, mut_pick_of(all, t, max - mut_len(got), left - 1))
+## a kind that has fewer than its share leaves the rest to the kinds after it
+fn mut_pick(all: [MutOne], max: int) -> [MutOne] = if max < 1 then Nil else mut_pick_of(all, mut_kinds(), max, 5)
+
+fn mt_show(xs: [MutOne]) -> str = match xs
+    Nil        => ""
+    Cons(h, t) => h.kind + str(h.line) + " " + h.now + "\n" + mt_show(t)
+fn mt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn mt_program() -> str = "## mt_two(1) in a comment is no call\nfn mt_two(n: int) -> int = n * 2\nfn mt_lone(s: str, f: fn(int) -> int) -> str = s + \" mt_lone(\"\nfn mt_none() -> bool = true\nprint mt_two(4)\nprint mt_none()\n"
+fn test_the_mutants_of_a_program() = mt_is(mt_show(mut_all(mt_program())), "name2 fn mt_two_mt(n: int) -> int = n * 2\narity2 fn mt_two(mt_more: int, n: int) -> int = n * 2\ntype2 fn mt_two(n: int_mt) -> int = n * 2\nswap2 fn mt_two(n: str) -> int = n * 2\nresult2 fn mt_two(n: int) -> str = n * 2\n" + "type3 fn mt_lone(s: str_mt, f: fn(int) -> int) -> str = s + \" mt_lone(\"\nresult3 fn mt_lone(s: str, f: fn(int) -> int) -> int = s + \" mt_lone(\"\n" + "name4 fn mt_none_mt() -> bool = true\narity4 fn mt_none(mt_more: int) -> bool = true\n")
+fn test_a_mutant_changes_one_line() = match mut_all(mt_program())
+    Cons(h, _) => mt_is(h.source, "## mt_two(1) in a comment is no call\nfn mt_two_mt(n: int) -> int = n * 2\nfn mt_lone(s: str, f: fn(int) -> int) -> str = s + \" mt_lone(\"\nfn mt_none() -> bool = true\nprint mt_two(4)\nprint mt_none()\n")
+    _          => false
+fn mt_names(xs: [MutOne]) -> str = match xs
+    Nil        => ""
+    Cons(h, t) => h.kind + str(h.line) + " " + mt_names(t)
+fn test_a_few_of_them_are_of_every_kind() =
+    let all = mut_all(mt_program()) in
+    mt_is(mt_names(mut_pick(all, 5)), "name4 arity4 type3 swap2 result3 ") and mt_is(str(mut_len(mut_pick(all, 100))) + " " + str(mut_len(mut_pick(all, 0))) + " " + str(mut_len(mut_pick(all, 2))), "9 0 2")

@@ -551,6 +551,40 @@ fn ok_shrinks(p: int) =
           "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"") and ok_is(str(wrote) + str(z) + " " + str(c2.status) + str(s3.status) + str(got3.status) + " " + did3.err + did3.outcome, "11 000 shrunk to 2 lines of 4") and ok_has(got3.out, "\"source\":\"use lib/util\\nprint util_plus(\\\"ten\\\")\\n\"") and ok_is(str(c3.status) + " " + str(vague.status), "201 422") and ok_is(str(page.status) + " " + str(nopage.status) + " " + str(web.status) + " " + str(badweb.status), "200 404 303 404") and ok_has(page.body, "2 lines of 8 still fail the same way:") and
     ok_has(page.body, "fn plus(x: int) -&gt; int = x + 2") and ok_has(page2.body, "It was not made smaller: the program does not fail that way") and ok_has(badweb.body, "No such case.")
 
+## programs with one error put in: made from a case that passes, kept in another project, judged by the real runner. A program that uses
+## no type name of ours has every error refused; the one whose parameter gets the name of no type is accepted by 2026.52.8 (issue 35):
+## the test says what the score is made of, not which number Lume must reach. Seven rounds: the program, its five errors, and
+## the request for a smaller program that ok_shrinks left waiting
+fn ok_runs(cfg, n: int) -> int =
+    if n <= 0 then
+        0
+    else
+        let d = run_once(cfg) in
+        (if d.err == "" then 1 else 0) + ok_runs(cfg, n - 1)
+fn ok_mutants(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let from = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let new = ok_project(p, cb, "errors put in") in
+    let ps2 = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let into = str(json_int(json_get(json_at(ps2, json_len(ps2) - 1), "number"))) in
+    let c = ok_rcase(p, cb, from, "fn dbl(n: int) -> int = n * 2\nprint dbl(4)\n", "check", "pass", "", "") in
+    let n = str(json_int(ok_sj(c, "number"))) in
+    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let to = "/api/cases/" + n + "/mutants" in
+    let same = ok_go(p, "POST", to, cb, [ok_kv("project", from), ok_kv("max", "9")]) in
+    let many = ok_go(p, "POST", to, cb, [ok_kv("project", into), ok_kv("max", "101")]) in
+    let theirs = ok_go(p, "POST", to, ca, [ok_kv("project", into), ok_kv("max", "9")]) in
+    let made = ok_go(p, "POST", to, cb, [ok_kv("project", into), ok_kv("max", "9")]) in
+    let run = str(json_int(ok_sj(ok_run(p, cb, into, cfg.delivery), "run"))) in
+    let did = ok_runs(cfg, 7) in
+    let s = ok_go(p, "GET", "/api/runs/" + run + "/soundness", cb, Nil) in
+    let page = ok_go(p, "GET", "/app/runs/" + run + "/soundness", cb, Nil) in
+    let no = ok_go(p, "GET", "/api/runs/" + run + "/soundness", ca, Nil) in
+    ok_is(str(same.status) + " " + str(many.status) + " " + str(theirs.status) + " " + str(made.status) + " " + str(json_int(ok_sj(made, "made"))) + " " + str(did) + " " + str(json_int(ok_sj(s, "refused")) + json_int(ok_sj(s, "accepted"))) + " " +
+          str(json_int(ok_sj(s, "not_judged"))) + " " + str(page.status), "422 422 404 201 5 7 5 0 200") and ok_has(s.body, "fn dbl(n: str) -> int = n * 2") and ok_has(page.body, "fn dbl(n: str) -&gt; int = n * 2") and ok_hasnt(no.body, "dbl")
+
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
 fn ok_wrong(p: int, slug: str, email: str, n: int) =
@@ -644,6 +678,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

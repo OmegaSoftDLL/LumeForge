@@ -3,6 +3,7 @@ use std/html
 use ../core/rules
 use ../store/store
 use ../gaps/gaps
+use ../mutate/score
 
 fn pg_css() = "body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1d2330 }} " + "form {{ display: grid; gap: .5rem; margin: 1rem 0 2rem; max-width: 28rem }} input, textarea {{ font: inherit; padding: .4rem }} " + "button {{ font: inherit; padding: .4rem 1rem; width: fit-content }} .item {{ border-top: 1px solid #d0d5de; padding: .5rem 0 }} " + ".say {{ background: #fff4d6; padding: .5rem 1rem }} small {{ color: #5b6475 }} nav form {{ display: inline; margin: 0 }}"
 fn pg_page(title: str, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
@@ -80,9 +81,15 @@ fn pg_shrink_page(w: CoreWho, s: StShrink, project: int, source: str) = pg_page(
 fn pg_run_page(w: CoreWho, run: StRunRow, results: [StResult]) = pg_page("Run " + str(run.number), [
     pg_top(w),
     h_h1([], [h_text("Run " + str(run.number) + " on Lume " + run.delivery)]),
-    h_p([], [pg_link("/app/projects/" + str(run.project), "its project")]),
+    h_p([], [pg_link("/app/projects/" + str(run.project), "its project"), h_text(" · "), pg_link("/app/runs/" + str(run.number) + "/soundness", "errors put in")]),
     pg_table(["Case", "Attempt", "Outcome", "Time (ms)", "What the tool wrote"],
              html_each(results, fn(r) => h_tr([], [pg_cell(str(r.item)), pg_cell(str(r.attempt)), pg_cell(r.outcome), pg_cell(str(r.ms)), h_td([], [html_when(r.log != "", pg_link("/app/logs/" + r.log, "log"))])])))])
+## the programs with one error put in, what the compiler said of each; "accepted" is an error it let through in silence
+fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put in, run " + str(run.number), [
+    pg_top(w),
+    h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
+    h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
+    pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
 fn pg_log_page(w: CoreWho, text: str) = pg_page("Log", [pg_top(w), h_h1([], [h_text("What the tool wrote")]), h_pre([], [h_text(text)])])
 
 fn pg_comparison_page(w: CoreWho, c: StComparison, verdicts: [StVerdict]) = pg_page("Comparison " + str(c.number), [

@@ -79,6 +79,30 @@ type LfapiHookLine = {
 }
 
 @derive(Serde)
+type LfapiMutantsMade = {
+    base: int,
+    made: int
+}
+
+@derive(Serde)
+type LfapiMutant = {
+    case: int,
+    origin: int,
+    kind: str,
+    line: int,
+    now: str,
+    verdict: str
+}
+
+@derive(Serde)
+type LfapiSoundness = {
+    refused: int,
+    accepted: int,
+    not_judged: int,
+    mutants: [LfapiMutant]
+}
+
+@derive(Serde)
 type LfapiShrink = {
     number: int,
     case: int,
@@ -227,6 +251,16 @@ fn lfapi_log(c, hash: str) -> LfapiLog ! ApiError
 fn lfapi_shrink_ask(c, id: int, payload: any) -> LfapiMade ! ApiError
     let a_ = api_send(c, "POST", "/api/cases/" + api_seg(str(id)) + "/shrinks", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
     api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
+
+# POST /api/cases/{id}/mutants   payload: [{k, v}]   of project, max
+fn lfapi_mutants_make(c, id: int, payload: any) -> LfapiMutantsMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/cases/" + api_seg(str(id)) + "/mutants", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMutantsMade.from_value(p_.j))?
+
+# GET /api/runs/{id}/soundness
+fn lfapi_soundness(c, id: int) -> LfapiSoundness ! ApiError
+    let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/soundness", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiSoundness.from_value(p_.j))?
 
 # GET /api/shrinks/{id}
 fn lfapi_shrink(c, id: int) -> LfapiShrink ! ApiError

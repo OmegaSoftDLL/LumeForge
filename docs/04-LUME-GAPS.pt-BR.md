@@ -24,7 +24,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 9 | Entregas intermediárias não podem ser baixadas | A busca pela entrega em que algo quebrou não funciona: a 1.3.0 pública não roda dentro da caixa do `std/confine` (medido em 28/12), e só a partir da 2026.52.4 roda | P4 | [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
 | 10 | `httpd_openapi` não descreve um serviço real | A descrição do serviço continua escrita à mão | 20 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33) |
 | 11 | Pasta de `write:` continua gravável na caixa, no Windows | Uma execução confinada herda permissão da anterior | 18 | [#31](https://github.com/OmegaSoftDLL/LumeForge/issues/31) |
-| 12 | O nome `secret` num parâmetro faz a função ser recusada; o mesmo valor num registro ou num `let` passa | Recusa quem só pergunta se o valor veio, e deixa passar o desvio de verdade | 27 | [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39) |
+| 12 | O nome `secret` num parâmetro faz a função ser recusada; o mesmo valor num registro ou num `let` passa | A proteção contra vazamento por tempo se perde num passo, e nada avisa | 27 | [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39) |
 
 ## Itens abertos
 
@@ -357,11 +357,11 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 
 - **Programa:** `study/x1.src` (quatro funções que perguntam se um texto está vazio)
 - **Comando:** `lume check study/x1.src` (entrega 2026.52.8, Windows e Linux)
-- **Esperado:** as quatro têm a mesma resposta, ou o manual diz que nomes levam a regra e onde.
+- **Esperado:** as quatro têm a mesma resposta, e o `lume explain C0009` leva ao texto que diz que nomes levam a regra.
 - **Aconteceu:** só `x1_named` é recusada, pelo nome do parâmetro: `C0009: constant-time error: branch condition in 'x1_named' depends on a secret value`. O mesmo valor, também chamado `secret`, passa como membro de registro e num `let`; com o parâmetro chamado `key`, passa. O `lume check` aponta a linha 14 (a chamada) e o `lume build` a linha da função.
-- **Por que importa:** a regra para quem só pergunta se o valor veio e deixa passar um desvio real sobre o mesmo segredo um `let` adiante. O `lume explain C0009` fala do tipo `secret[T]`, "whatever the names are", e não lista os nomes. Aberta na dúvida: pode ser escolha da Lume.
+- **Por que importa:** a regra para quem só pergunta se o valor veio e deixa passar um desvio real sobre o mesmo segredo um `let` adiante. A regra do nome está escrita, e é escolha da Lume: `lume explain reserved` diz que parâmetros `secret` e `secret_*` são segredo em qualquer função. O que pedimos é o resto: o segredo deixa de ser segredo ao passar por um registro ou um `let`, e o `lume explain C0009`, aonde o erro leva, não cita esse texto.
 - **No LumeForge:** a chave que assina um webhook está na coluna `key`, e não `secret`, por causa disto. É só um nome, mas foi a linguagem que o escolheu; voltamos a ele quando houver resposta.
-- **Pronto quando:** a regra segue o tipo `secret[T]` e não um nome, ou o `lume explain C0009` lista os nomes e diz que membro de registro e `let` ficam de fora; e o erro sai na linha do desvio.
+- **Pronto quando:** o desvio sobre um membro ou um `let` chamado `secret` é recusado como o do parâmetro, ou o `lume explain reserved` diz que não é; o `lume explain C0009` cita esse texto; e o erro sai na linha do desvio.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

@@ -203,6 +203,28 @@ law core_one_failing_case_keeps_a_gap_open(cases: int, passes: int, fails: int) 
 law core_a_closed_gap_that_fails_again_is_reopened(cases: int, passes: int, fails: int) =
   if cases >= 0 and passes >= 0 and fails > 0 then core_gap_state(cases, passes, fails, true) == 3 else 1 == 1
 
+## --- soundness (phase 7): what a run says of a program with one error put in. 1 refused, 2 accepted in silence, 0 not judged: the
+## program without the error did not pass, the case did not run, or the tool failed and named no error of its own (a time limit, a
+## tool that does not start). Without the 0 a tool that never works would have a perfect score
+fn core_mutant(base_ok: bool, ran: bool, tool_ok: bool, has_code: bool) -> int
+  ensures result >= 0 and result <= 2
+= if not base_ok or not ran then 0 else if tool_ok then 2 else if has_code then 1 else 0
+
+law core_a_broken_program_judges_nothing(n: int) =
+  core_mutant(false, true, true, true) + core_mutant(false, true, false, true) + core_mutant(true, false, false, true) == 0
+
+fn core_mutant_name(v: int) -> str = if v == 1 then "refused" else if v == 2 then "accepted" else "not-judged"
+fn core_digits(s: str, i: int, n: int) -> bool = n <= 0 or i < count(s) and ord_at(s, i) >= 48 and ord_at(s, i) <= 57 and core_digits(s, i + 1, n - 1)
+fn core_letter(c: int) -> bool = c >= 65 and c <= 90 or c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 95
+## does a text hold the code of an error of Lume: a capital letter and four digits, standing alone (T2001)
+fn core_has_code(s: str, i: int) -> bool =
+    if i + 5 > count(s) then false
+    else if ord_at(s, i) >= 65 and ord_at(s, i) <= 90 and core_digits(s, i + 1, 4) and (i == 0 or not core_letter(ord_at(s, i - 1))) and (i + 5 >= count(s) or not core_letter(ord_at(s, i + 5))) then true
+    else core_has_code(s, i + 1)
+fn test_a_mutant_is_judged_only_beside_a_good_program() =
+    core_mutant(true, true, false, true) == 1 and core_mutant(true, true, true, false) == 2 and core_mutant(true, true, false, false) == 0 and core_mutant(false, true, false, true) == 0 and core_mutant(true, false, false, false) == 0 and
+    core_has_code("a.src:1:2: T2001: type error", 0) and core_has_code("[E0220]", 0) and not core_has_code("native bundling cannot copy source", 0) and not core_has_code("AT2001 T20015 t2001 T201", 0)
+
 fn core_gap_state_name(s: int) -> str =
     if s == 1 then
         "open"
