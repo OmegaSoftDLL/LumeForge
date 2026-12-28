@@ -346,9 +346,15 @@ fn fa_log_page(q: AuthAsked, w: CoreWho) =
 fn fa_results(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run") else httpd_json(200, json_write(jv_arr(fa_map(st_results(h, httpd_int(q, "id")), fa_result_json))))
+## two runs compared, and the addresses of the team told when it was done
+fn fa_cmp(q: AuthAsked, w: CoreWho) =
+    let h = auth_handle(q.env, w) in
+    let r = cmp_runs(h, toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
+    let told = if r.ok then hk_compared(q.env, h, r.number) else 0 in
+    r
 fn fa_compare(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
-    else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
+    else let r = fa_cmp(q, w) in
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
         else if r.err == "run" then fa_err(404, "no such run")
         else if r.err == "project" then fa_err(422, "the two runs are of two projects")
@@ -420,7 +426,7 @@ fn fa_shrink_page(q: AuthAsked, w: CoreWho) =
     if not s.ok then fa_none() else httpd_html(200, pg_shrink_page(w, s, st_case(h, s.item).project, if s.source == "" then "" else fdb_blob_get(h, s.source).data))
 fn fa_compare_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
-    else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
+    else let r = fa_cmp(q, w) in
         if r.ok then httpd_redirect(303, "/app/comparisons/" + str(r.number))
         else if r.err == "run" or r.err == "project" or r.err == "same" then fa_project_page_of(q, w, "Two different runs of this project, please.", 422)
         else fa_fail(r.err)

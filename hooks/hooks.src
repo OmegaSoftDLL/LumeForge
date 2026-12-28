@@ -3,6 +3,7 @@
 ## them (hk_drain: `lumeforge --send-hooks`), again later when the address did not take it, five times at most.
 ##   hk_add(h, url) -> {err, number, key}         err: "" done, "url" (not https, or over 500 characters), "full" (five are on)
 ##   hk_run_ended(db, h, run) -> int               how many lines were written; -1 when they could not be
+##   hk_compared(db, h, comparison) -> int         the same when two runs were compared: event "comparison.done" with its regressed and fixed
 ##   hk_drain(db, now, post) -> {sent, later, failed}     post(url, headers, body) -> {ok, status, err}; hk_post is the real one
 ##   hk_sign(key, at, body) -> the hex of HMAC-SHA256 over "AT.BODY"; it goes in X-LumeForge-Signature after "sha256="
 ## The address was written by somebody else: hk_post asks under the policy "https+public" of std/http (no address of this machine or
@@ -43,15 +44,24 @@ fn hk_body(run: StRunRow, pass: int, fail: int) -> str =
 fn hk_put_all(d: FdbTable, tenant: str, hooks: [StHook], body: str, now: str, n: int) = match hooks
     Nil        => d
     Cons(k, t) => hk_put_all(persist_put(d, [str(n), tenant, str(k.number), body, "pending", "0", now, "0", "", now]), tenant, t, body, now, n + 1)
-fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
+## a line for every address of the team that is on, all in one change
+fn hk_write(db: FdbData, h: FdbTeam, body: str) -> int =
     let hooks = hk_on(st_hooks(h)) in
+    let t = fdb_shared(db, st_hook_out_def()) in
+    if list_len(hooks) == 0 then 0
+    else if t.ok != 1 then -1
+    else if persist_change(t, fn(d) => hk_put_all(d, str(h.number), hooks, body, str(os_unix_time()), list_len(persist_rows(d)) + 1)).ok == 1 then list_len(hooks)
+    else -1
+fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
     let r = st_run(h, run) in
     let rs = st_results(h, run) in
-    let t = fdb_shared(db, st_hook_out_def()) in
-    if list_len(hooks) == 0 or not r.ok then 0
-    else if t.ok != 1 then -1
-    else if persist_change(t, fn(d) => hk_put_all(d, str(h.number), hooks, hk_body(r, hk_count(rs, "pass"), hk_count(rs, "fail")), str(os_unix_time()), list_len(persist_rows(d)) + 1)).ok == 1 then list_len(hooks)
-    else -1
+    if not r.ok then 0 else hk_write(db, h, hk_body(r, hk_count(rs, "pass"), hk_count(rs, "fail")))
+fn hk_compared_body(c: StComparison) -> str =
+    json_write(jv_obj([jv_field("event", jv_str("comparison.done")), jv_field("comparison", jv_int(c.number)), jv_field("before", jv_int(c.before)), jv_field("after", jv_int(c.after)), jv_field("regressed", jv_int(c.regressed)),
+                       jv_field("fixed", jv_int(c.fixed))]))
+fn hk_compared(db: FdbData, h: FdbTeam, number: int) -> int =
+    let c = st_comparison(h, number) in
+    if not c.ok then 0 else hk_write(db, h, hk_compared_body(c))
 
 ## what was written for one address of a team, newest first: {number, state, tries, status, note, body}
 fn hk_lines_of(rows: FdbRows, tenant: str, hook: str, acc: [StHookLine]) -> [StHookLine] = match rows
@@ -156,6 +166,20 @@ fn test_a_run_that_ends_is_told_signed_and_tried_again_later() =
     hk_is(str(none) + " " + rs + " " + str(wrote) + " " + str(norun) + " " + str(down.sent) + str(down.later) + str(down.failed) + " " + str(early.sent) + str(early.later) + str(early.failed) + " " + str(late.sent) + str(late.later) + str(late.failed),
           "0 111 2 0 020 000 101") and hk_is(seen, "https://example.com/a\n" + str(b + 60) + "\nsha256=" + hk_sign(a.key, b + 60, body) + "\n" + body) and hk_is(lines, "sent/2/204/ | failed/2/0/the address was turned off | ") and
     hk_is(hk_sign("key", 0, "") + " " + str(hk_wait(1)) + " " + str(hk_wait(4)), hmac_sha256("key", "0.") + " 60 7200")
+fn test_a_comparison_made_is_told() =
+    let dir = "hooks_t4_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let none = hk_compared(db, h, 1) in
+    let a = hk_add(h, "https://example.com/a") in
+    let n = st_comparison_add(h, 1, 2, [{item: 7, verdict: "regressed"}, {item: 8, verdict: "fixed"}, {item: 9, verdict: "fixed"}]) in
+    let wrote = hk_compared(db, h, n) in
+    let nocmp = hk_compared(db, h, 99) in
+    let sent = hk_drain(db, os_unix_time() + 5, hk_seen(dir + "/seen.txt")) in
+    let seen = fs_read_file(dir + "/seen.txt") in
+    let z = fs_remove(dir + "/seen.txt") + fdb_drop(dir) in
+    hk_is(str(none) + str(wrote) + str(nocmp) + str(sent.sent), "0101") and str_find(seen, "{{\"event\":\"comparison.done\",\"comparison\":1,\"before\":1,\"after\":2,\"regressed\":1,\"fixed\":2}}", 0) >= 0
+
 fn test_five_tries_and_the_line_is_failed() =
     let dir = "hooks_t3_" + str(os_getpid()) in
     let db = fdb_open(dir) in
