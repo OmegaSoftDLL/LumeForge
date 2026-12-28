@@ -14,6 +14,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `c1.src` | `lume build --cert` of a program that uses `std/deflate`: two laws of the library are not proven (issue 17) |
 | `r1.src` | `std/regex` with a pattern a person typed: one that is not a pattern stops the program, and a slow one has no limit (issue 19) |
 | `b1.src` | Braces in a text: the same text cut by a `+` in another place writes one brace less (issue 22) |
+| `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `wrong2.src`, `wrong3.src` | A wrong call with and without a written type: the first is refused, the second passes `lume check` and stops when it runs |
 
 `e1.src` as it is here is the Windows form; on Linux the limits were `{confine_limits(..) with read: [COPY], write: [COPY/build]}`, COPY being a private copy of the Lume installation.

@@ -93,5 +93,6 @@ fn pg_gaps_page(w, gaps, msg, writer) = pg_page("Gaps", [
     h_h1([], [h_text("Gaps")]),
     h_p([], [h_text("What is asked of the Lume developers. The state of a gap comes from the results of its cases. "), pg_link("/api/gaps/export", "The list in Portuguese")]),
     pg_say(msg),
+    pg_form("/app/answers", [pg_field("Paste an error message of Lume", "message", "text")], "Find its gap"),
     h_section([], html_each(gaps, fn(g) => pg_gap(g, writer))),
     html_when(writer, pg_form("/app/gaps", [pg_field("Title", "title", "text"), pg_free("What happens", "text"), pg_field("Done when", "done_when", "text"), pg_free("Issue", "issue")], "Add the gap"))])

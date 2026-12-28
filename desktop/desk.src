@@ -1,0 +1,75 @@
+## desk.src -- the desktop client of LumeForge (std/uikit): the gaps of the team with their state, and "paste the error, get the gap".
+## It speaks to the service through client/lfapi.src, the client `lume new client` writes; the service is asked off the screen (ui_run),
+## so the window answers while it waits.
+##
+##   desk_init(url, token)        the state at the start: nothing asked yet
+##   desk_update(state, msg)      DeskAll (every gap), DeskTyped(text), DeskFind (the gaps of the message typed), DeskGot({gaps, note})
+##   desk_view(state)             the screen
+use std/uikit
+use std/uiparts
+use std/uitext
+use std/apiclient
+use ../client/lfapi
+
+type DeskMsg = enum DeskAll | DeskTyped(str) | DeskFind | DeskGot(any)
+
+fn desk_why(e) -> str =
+    if e.status == 0 then
+        "The service was not reached."
+    else if e.status == 401 then
+        "The service refused the token."
+    else
+        "The service refused (" + str(e.status) + ")."
+fn desk_load(c) = match lfapi_gaps(c)
+    Ok(gs) => {gaps: gs, note: if gs == Nil then "The team has no gap yet." else ""}
+    Err(e) => {gaps: Nil, note: desk_why(e)}
+fn desk_find(c, message: str) = match lfapi_explain(c, [{k: "message", v: message}])
+    Ok(gs) => {gaps: gs, note: if gs == Nil then "No gap of the team has a signature that this message holds." else "The gaps whose signature this message holds:"}
+    Err(e) => {gaps: Nil, note: desk_why(e)}
+fn desk_init(url: str, token: str) = {c: api_bearer({api_client(url) with ms: 10000}, token), gaps: Nil, note: "", message: ""}
+fn desk_update(s, msg) = match msg
+    DeskAll      => ui_do({s with note: "Asking the service..."}, [ui_run(fn() => DeskGot(desk_load(s.c)))])
+    DeskTyped(t) => {s with message: t}
+    DeskFind     => if s.message == "" then
+            {s with note: "Paste an error message first."}
+        else
+            ui_do({s with note: "Asking the service..."}, [ui_run(fn() => DeskGot(desk_find(s.c, s.message)))])
+    DeskGot(r)   => {s with gaps: r.gaps, note: r.note}
+
+## the state of a gap is the one of the last delivery it was judged on
+fn desk_state(states, last: str) -> str = match states
+    Nil        => last
+    Cons(x, t) => desk_state(t, x.state + " on " + x.delivery)
+fn desk_line(g) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + ", " + desk_state(g.states, "not known")
+fn desk_rows(gs) = match gs
+    Nil        => Nil
+    Cons(g, t) => Cons(ui_text(desk_line(g)), desk_rows(t))
+fn desk_view(s) = ui_col([ui_pad(16), ui_gap(8)], [
+    ui_label([ui_bold(), ui_size(18)], "LumeForge: the gaps of the team"),
+    ui_row([ui_gap(8)], [ui_input([ui_grow(1), ui_name("An error message of Lume")], "Paste an error message of Lume", s.message, fn(t) => DeskTyped(t)), ui_button([ui_click(DeskFind)], "Find its gap"),
+                         ui_button([ui_click(DeskAll)], "All the gaps")]),
+    ui_text(s.note),
+    ui_scroll([ui_grow(1), ui_gap(4)], desk_rows(s.gaps))])
+
+fn dt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn dt_has(text: str, piece: str) -> bool =
+    if str_find(text, piece, 0) >= 0 then
+        true
+    else
+        let z = os_fd_write(2, "no '" + piece + "' in:\n" + text + "\n") in
+        false
+## nothing listens on port 9 of this computer
+fn test_the_screen_says_what_happened() =
+    let app = ui_test(720, 520, desk_init("http://127.0.0.1:9", "lf_none"), desk_update, desk_view) in
+    let empty = ui_press(app, "Find its gap") in
+    let first = ui_state(app).note in
+    let all = ui_press(app, "All the gaps") in
+    let w = ui_wait_ms(app, 12000) in
+    dt_is(first, "Paste an error message first.") and dt_is(ui_state(app).note, "The service was not reached.") and dt_has(ui_said(app), "The service was not reached.") and
+    dt_is(desk_line({number: 3, title: "t", issue: "#9", states: [{state: "open", delivery: "2026.52.2", run: 1}, {state: "closed", delivery: "2026.52.3", run: 2}]}), "gap 3: t [#9], closed on 2026.52.3") and
+    dt_is(desk_line({number: 4, title: "u", issue: "", states: Nil}), "gap 4: u, not known")

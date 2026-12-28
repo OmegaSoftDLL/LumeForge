@@ -1,0 +1,210 @@
+# openapi.json as a client: LumeForge 1. Written by `lume new client`; write it again when the description changes, and keep your code in
+# another file. Every function takes a client first and answers `T ! ApiError` (std/apiclient).
+# Who calls:
+#   token: api_bearer(c, token)
+use std/apiclient
+use std/serde
+use std/json
+use std/text
+
+fn lfapi_client() = api_client("http://127.0.0.1:8080")
+# members that are sent as null when they have no value: the service asks for them
+fn lfapi_nulls() = []
+
+@derive(Serde)
+type LfapiMe = {
+    team: str,
+    name: str,
+    plan: str,
+    email: str,
+    role: str
+}
+
+@derive(Serde)
+type LfapiProject = {
+    number: int,
+    name: str,
+    source: str,
+    commands: str
+}
+
+@derive(Serde)
+type LfapiCase = {
+    number: int,
+    command: str,
+    expect: str,
+    code: str,
+    text: str,
+    tree: str
+}
+
+@derive(Serde)
+type LfapiRun = {
+    number: int,
+    project: int,
+    delivery: str
+}
+
+@derive(Serde)
+type LfapiStarted = {
+    run: int,
+    jobs: int
+}
+
+@derive(Serde)
+type LfapiResult = {
+    case: int,
+    attempt: int,
+    outcome: str,
+    ms: int,
+    log: str
+}
+
+@derive(Serde)
+type LfapiVerdict = {
+    case: int,
+    verdict: str
+}
+
+@derive(Serde)
+type LfapiComparison = {
+    number: int,
+    before: int,
+    after: int,
+    regressed: int,
+    fixed: int,
+    same_pass: int,
+    same_fail: int,
+    flaky: int,
+    broken_before: int,
+    not_judged: int,
+    verdicts: [LfapiVerdict]
+}
+
+@derive(Serde)
+type LfapiGapState = {
+    delivery: str,
+    state: str,
+    run: int
+}
+
+@derive(Serde)
+type LfapiGap = {
+    number: int,
+    title: str,
+    text: str,
+    done_when: str,
+    issue: str,
+    cases: [int],
+    states: [LfapiGapState]
+}
+
+@derive(Serde)
+type LfapiMade = {
+    number: int
+}
+
+@derive(Serde)
+type LfapiImported = {
+    added: int,
+    skipped: int
+}
+
+@derive(Serde)
+type LfapiEvent = {
+    number: int,
+    at: int,
+    who: str,
+    from: str,
+    what: str
+}
+
+@derive(Serde)
+type LfapiToken = {
+    token: str
+}
+
+# GET /api/me
+fn lfapi_me(c) -> LfapiMe ! ApiError
+    let a_ = api_send(c, "GET", "/api/me", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiMe.from_value(p_.j))?
+
+# GET /api/projects
+fn lfapi_projects(c) -> [LfapiProject] ! ApiError
+    let a_ = api_send(c, "GET", "/api/projects", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiProject.from_value(e0_.j))))?
+
+# GET /api/projects/{id}/cases
+fn lfapi_cases(c, id: int) -> [LfapiCase] ! ApiError
+    let a_ = api_send(c, "GET", "/api/projects/" + api_seg(str(id)) + "/cases", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiCase.from_value(e0_.j))))?
+
+# POST /api/projects/{id}/cases   payload: [{k, v}]   of path, source, command, expect, code, text
+fn lfapi_case_add(c, id: int, payload: any) -> LfapiMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/projects/" + api_seg(str(id)) + "/cases", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
+
+# POST /api/projects/{id}/runs   payload: [{k, v}]   of delivery
+fn lfapi_run_start(c, id: int, payload: any) -> LfapiStarted ! ApiError
+    let a_ = api_send(c, "POST", "/api/projects/" + api_seg(str(id)) + "/runs", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiStarted.from_value(p_.j))?
+
+# GET /api/runs
+fn lfapi_runs(c) -> [LfapiRun] ! ApiError
+    let a_ = api_send(c, "GET", "/api/runs", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiRun.from_value(e0_.j))))?
+
+# GET /api/runs/{id}/results
+fn lfapi_results(c, id: int) -> [LfapiResult] ! ApiError
+    let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/results", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiResult.from_value(e0_.j))))?
+
+# POST /api/comparisons   payload: [{k, v}]   of before, after
+fn lfapi_compare(c, payload: any) -> LfapiMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/comparisons", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
+
+# GET /api/comparisons/{id}
+fn lfapi_comparison(c, id: int) -> LfapiComparison ! ApiError
+    let a_ = api_send(c, "GET", "/api/comparisons/" + api_seg(str(id)), Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiComparison.from_value(p_.j))?
+
+# GET /api/gaps
+fn lfapi_gaps(c) -> [LfapiGap] ! ApiError
+    let a_ = api_send(c, "GET", "/api/gaps", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiGap.from_value(e0_.j))))?
+
+# POST /api/gaps   payload: [{k, v}]   of title, done_when, text, issue
+fn lfapi_gap_add(c, payload: any) -> LfapiMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/gaps", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
+
+# POST /api/gaps/import   payload: [{k, v}]   of table
+fn lfapi_gaps_import(c, payload: any) -> LfapiImported ! ApiError
+    let a_ = api_send(c, "POST", "/api/gaps/import", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiImported.from_value(p_.j))?
+
+# POST /api/gaps/{id}/cases   payload: [{k, v}]   of case
+fn lfapi_gap_link(c, id: int, payload: any) -> ApiJson ! ApiError
+    let a_ = api_send(c, "POST", "/api/gaps/" + api_seg(str(id)) + "/cases", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => ApiJson.from_value(p_.j))?
+
+# POST /api/gaps/{id}/signatures   payload: [{k, v}]   of code, text
+fn lfapi_signature_add(c, id: int, payload: any) -> ApiJson ! ApiError
+    let a_ = api_send(c, "POST", "/api/gaps/" + api_seg(str(id)) + "/signatures", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => ApiJson.from_value(p_.j))?
+
+# POST /api/answers   payload: [{k, v}]   of message
+fn lfapi_explain(c, payload: any) -> [LfapiGap] ! ApiError
+    let a_ = api_send(c, "POST", "/api/answers", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiGap.from_value(e0_.j))))?
+
+# GET /api/audit
+fn lfapi_audit(c) -> [LfapiEvent] ! ApiError
+    let a_ = api_send(c, "GET", "/api/audit", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiEvent.from_value(e0_.j))))?
+
+# POST /api/tokens   payload: [{k, v}]   of name
+fn lfapi_token_new(c, payload: any) -> LfapiToken ! ApiError
+    let a_ = api_send(c, "POST", "/api/tokens", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiToken.from_value(p_.j))?

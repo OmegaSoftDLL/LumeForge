@@ -12,6 +12,11 @@ use ../corpus/tar
 use std/deflate
 use ../evidence/evidence
 use ../cli/forge
+use ../client/lfapi
+use ../desktop/desk
+use std/uikit
+use std/apiclient
+use std/oaclient
 use std/hash
 use app
 
@@ -360,10 +365,65 @@ fn ok_answers(p) =
     let other = cli_run(u, ta, ["explain", "an error nobody wrote down"]) in
     let theirs = ok_go(p, "POST", "/api/answers", cb, [ok_kv("message", msg)]) in
     let agent = ok_mcp_go(p, tv, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"explain_error\",\"arguments\":{\"message\":\"" + msg + "\"}}}}}}") in
+    let page = ok_go(p, "POST", "/app/answers", ca, [ok_kv("message", msg)]) in
+    let nopage = ok_go(p, "POST", "/app/answers", cb, [ok_kv("message", msg)]) in
     let trail = ok_go(p, "GET", "/api/audit", ca, Nil) in
-    ok_is(str(sig.status) + str(vsig.status) + str(empty.status) + str(nogap.status) + str(found.status) + str(other.status) + " " + slice(vsig.out, 0, 13) + " " + slice(empty.out, 0, 13) + " " + slice(nogap.out, 0, 13) + " " + other.out +
+    ok_is(str(page.status) + str(nopage.status), "200200") and ok_has(page.body, "lume inside the box") and ok_hasnt(page.body, "by a token") and ok_has(nopage.body, "No gap of the team") and ok_hasnt(nopage.body, "lume inside the box") and
+    ok_hasnt(trail.body, "/app/answers") and ok_is(str(sig.status) + str(vsig.status) + str(empty.status) + str(nogap.status) + str(found.status) + str(other.status) + " " + slice(vsig.out, 0, 13) + " " + slice(empty.out, 0, 13) + " " + slice(nogap.out, 0, 13) + " " + other.out +
           " " + theirs.body, "011100 refused (403) refused (422) refused (404) [] []") and ok_has(found.out, "\"number\":1,\"title\":\"lume inside the box\"") and ok_has(agent.body, "gap 1: lume inside the box [#1]") and
     ok_has(trail.body, "POST /api/gaps/1/signatures") and ok_hasnt(trail.body, "/api/answers")
+
+## the client written by `lume new client` from the description the service gives: it is the one in client/, and it speaks to the service
+fn ok_client_me(c) -> str = match lfapi_me(c)
+    Ok(m)  => m.team + "/" + m.role
+    Err(e) => "refused " + str(e.status)
+fn ok_client_titles(gs) -> str = match gs
+    Nil        => ""
+    Cons(g, t) => g.title + ";" + ok_client_titles(t)
+fn ok_client_found(c, msg: str) -> str = match lfapi_explain(c, [{k: "message", v: msg}])
+    Ok(gs) => ok_client_titles(gs)
+    Err(e) => "refused " + str(e.status)
+fn ok_client_gap(c, title: str) -> str = match lfapi_gap_add(c, [{k: "title", v: title}, {k: "done_when", v: "it is done"}])
+    Ok(m)  => "made " + str(m.number > 0)
+    Err(e) => "refused " + str(e.status)
+fn ok_client_verdicts(c) -> str = match lfapi_comparison(c, 1)
+    Ok(r)  => str(r.before) + ">" + str(r.after) + " " + str(list_len(r.verdicts))
+    Err(e) => "refused " + str(e.status)
+fn ok_client(p) =
+    let u = "http://127.0.0.1:" + str(p) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "c")]).body, "\"token\":\"", "\"") in
+    let tv = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "acme", "vera@example.com", "vera pass 123")), [ok_kv("name", "cv")]).body, "\"token\":\"", "\"") in
+    let d = ok_go(p, "GET", "/api/openapi.json", "", Nil) in
+    let made = oaclient("lfapi", "openapi.json", d.body) in
+    let a = api_bearer(api_client(u), ta) in
+    let v = api_bearer(api_client(u), tv) in
+    ok_is(str(d.status) + " " + str(made.ok) + " " + ok_client_me(a) + " " + ok_client_me(v) + " " + ok_client_me(api_bearer(api_client(u), "lf_wrong")) + " " + ok_client_gap(v, "by a viewer") + " " + ok_client_gap(a, "by the client") + " " +
+          ok_client_found(v, "err=[native bundling cannot copy source]") + " " + ok_client_verdicts(a), "200 1 acme/owner acme/viewer refused 401 refused 403 made 1 lume inside the box; 1>2 2") and
+    ok_is(made.module, str_replace(fs_read_file("client/lfapi.src"), "\r", ""))
+
+## the desktop client, on a screen without a window: every gap, the gaps of a message typed, and a token that is refused
+fn ok_desk(p) =
+    let u = "http://127.0.0.1:" + str(p) in
+    let tv = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "acme", "vera@example.com", "vera pass 123")), [ok_kv("name", "d")]).body, "\"token\":\"", "\"") in
+    let tb = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")), [ok_kv("name", "d")]).body, "\"token\":\"", "\"") in
+    let app = ui_test(760, 560, desk_init(u, tv), desk_update, desk_view) in
+    let a1 = ui_press(app, "All the gaps") in
+    let w1 = ui_wait_ms(app, 5000) in
+    let all = ui_said(app) in
+    let a2 = ui_press(app, "An error message of Lume") in
+    let a3 = ui_type(app, "err=[native bundling cannot copy source]") in
+    let a4 = ui_press(app, "Find its gap") in
+    let w2 = ui_wait_ms(app, 5000) in
+    let found = ui_said(app) in
+    let theirs = ui_test(760, 560, desk_init(u, tb), desk_update, desk_view) in
+    let b1 = ui_press(theirs, "All the gaps") in
+    let w3 = ui_wait_ms(theirs, 5000) in
+    let none = ui_test(760, 560, desk_init(u, "lf_wrong"), desk_update, desk_view) in
+    let c1 = ui_press(none, "All the gaps") in
+    let w4 = ui_wait_ms(none, 5000) in
+    ok_has(all, "gap 1: lume inside the box [#1]") and ok_has(all, "by the client") and ok_has(found, "The gaps whose signature this message holds:") and ok_has(found, "gap 1: lume inside the box [#1]") and
+    ok_hasnt(found, "by the client") and ok_hasnt(ui_said(theirs), "lume inside the box") and ok_is(ui_state(none).note, "The service refused the token.")
 
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
@@ -386,6 +446,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

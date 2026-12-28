@@ -15,6 +15,7 @@ use ../gaps/gaps
 use ../evidence/evidence
 use ../mcp/mcp
 use ../answers/answers
+use ../openapi/openapi
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -59,7 +60,7 @@ fn fa_login(s, q) =
 ## the pages of a team; who is not signed in goes to the first page
 ## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team
 fn fa_noted(q, w, a) =
-    if q.method == "GET" or a.status >= 400 or q.path == "/api/answers" then
+    if q.method == "GET" or a.status >= 400 or q.path == "/api/answers" or q.path == "/app/answers" then
         a
     else if st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path) then
         a
@@ -309,6 +310,10 @@ fn fa_comparison_page(q, w) =
     else
         httpd_html(200, pg_comparison_page(w, r.c, r.verdicts))
 fn fa_gaps_page(q, w, msg, status) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
+## paste the error, get the gap: the page of gaps with only those whose signature the message holds
+fn fa_answers_page(q, w) =
+    let found = ans_find(auth_handle(q.env, w), httpd_form(q, "message")) in
+    httpd_html(200, pg_gaps_page(w, found, if found == Nil then "No gap of the team has a signature that this message holds." else "The gaps whose signature this message holds:", false))
 fn fa_gap_web(q, w) =
     if not core_may_write(w.role) then fa_no()
     else let r = gaps_add(auth_handle(q.env, w), str_trim(httpd_form(q, "title")), httpd_form(q, "text"), str_trim(httpd_form(q, "done_when")), str_trim(httpd_form(q, "issue"))) in
@@ -340,6 +345,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("POST", "/app/projects/<id:int>/remove", fn(q) => fa_in(s, q, fn(w) => fa_unproject_by(q, w))),
     httpd_route("POST", "/app/members/remove", fn(q) => fa_in(s, q, fn(w) => fa_unmember_by(s, q, w))),
     httpd_route("POST", "/app/members", fn(q) => fa_in(s, q, fn(w) => fa_member_by(s, q, w))),
+    httpd_route("GET", "/api/openapi.json", fn(q) => httpd_json(200, oa_describe())),
     httpd_route("GET", "/api/me", fn(q) => fa_json(s, q, fa_me)),
     httpd_route("GET", "/api/projects", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_projects(auth_handle(q.env, w)), fa_project_json)))),
     httpd_route("GET", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_cases(q, w))),
@@ -371,6 +377,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/app/runs/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_run_page(q, w))),
     httpd_route("GET", "/app/comparisons/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_comparison_page(q, w))),
     httpd_route("GET", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gaps_page(q, w, "", 200))),
+    httpd_route("POST", "/app/answers", fn(q) => fa_in(s, q, fn(w) => fa_answers_page(q, w))),
     httpd_route("POST", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gap_web(q, w))),
     httpd_route("POST", "/app/gaps/<id:int>/cases", fn(q) => fa_in(s, q, fn(w) => fa_gap_case_web(q, w))),
     httpd_health("/health"),

@@ -3,6 +3,7 @@
 ##   lumeforge --backup DIR     copies every table into DIR, which must not exist
 ##   lumeforge --sign-key FILE  a new key that signs reports, written once (FORGE_SIGN_KEY names the file to the server)
 ##   lumeforge verify REPORT KEY   checks a report against the public key, with no service at hand
+##   lumeforge --openapi        the description of the JSON routes (OpenAPI 3), for `lume new client`: client/lfapi.src is written from it
 ##   lumeforge --runner-add NAME SYSTEM     a runner more: its key is written once, here, and only its hash is kept
 ##   lumeforge                  the server; it does not start on data of another layout
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
@@ -16,6 +17,7 @@ use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
 use ../evidence/evidence
+use ../openapi/openapi
 use std/text
 use app
 
@@ -87,7 +89,7 @@ fn fm_run(st) =
 
 let st = config_load([config_env("FORGE_")], fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
-let out = (if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
+let out = (if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--openapi" then oa_describe() else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
 print out
 ## a report that is refused ends the program with status 1, so a script can tell
 let status = (if what == "verify" and out != fm_good() then os_exit(1) else 0)

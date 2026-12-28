@@ -99,6 +99,24 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não evitamos chaves em texto; onde importa, o JSON é feito com `std/json`.
 - **Pronto quando:** as linhas 2 e 4 de `study/b1.src` escrevem o mesmo texto, ou a linha 4 não compila.
 
+### 10. `std/httpd`: as rotas de um serviço não dão a sua descrição OpenAPI — [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23)
+
+- **Programa:** `openapi/openapi.src` (a descrição escrita à mão) e `client/lfapi.src` (o cliente que `lume new client` escreve dela).
+- **Comando:** `lume explain httpd_openapi`, `openapi_write`, `httpd_describe`.
+- **Esperado:** uma função que dê a descrição a partir das rotas declaradas.
+- **Aconteceu:** nenhuma existe. O caminho inverso existe e funciona: `lume new client` escreveu 17 funções e 14 tipos, e o cliente falou com o serviço na primeira execução.
+- **Por que importa:** cada rota é dita duas vezes (`httpd_route` e a descrição), e as duas podem divergir.
+- **O que não fazemos:** nada foi contornado; a descrição é feita com `std/json` e um teste escreve o cliente de novo e chama o serviço com ele. É pedido, e o produto não espera por ele.
+- **Pronto quando:** um serviço de três rotas dá a sua descrição sem uma segunda lista delas.
+### 11. `std/http`: nenhuma política impede o cliente de ir para dentro da rede quando o endereço foi escrito por outra pessoa (SSRF) — [#24](https://github.com/OmegaSoftDLL/LumeForge/issues/24)
+
+- **Programa:** `study/h1.src`
+- **Comando:** `lume run study/h1.src`
+- **Esperado:** na política mais estrita, um endereço que leva a esta máquina ou à rede interna é recusado sem tentativa de conexão.
+- **Aconteceu:** `https://127.0.0.1:9/` e `https://localhost:9/` respondem `cannot connect`: o cliente tentou. As três políticas olham só o esquema (`http`/`https`). `https://[::1]:9/` é `bad URL` (literal IPv6 não é lido).
+- **Por que importa:** webhook, avatar ou link digitado por um cliente é endereço escrito por outra pessoa; com isso o serviço serve para olhar a própria rede (inclusive `169.254.169.254`). Checagem no texto do endereço não vale: o nome é resolvido de novo na conexão, e um redirecionamento leva a outro lugar.
+- **O que não fazemos:** nenhuma checagem própria do host, nenhum resolvedor ao lado do cliente. **Os webhooks que o LumeForge envia (fase 11) esperam esta issue.**
+- **Pronto quando:** `lume run study/h1.src`, com o transporte novo, diz nas linhas 2 e 3 que o endereço não é público, sem tentar conectar.
 ### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
 
 | Custo | Issues |
@@ -109,6 +127,8 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 | Chaves em texto | [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22) |
 | O compilador não roda confinado: nenhum programa de terceiro roda ainda | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) |
 | Certificado do binário barrado por duas leis da `std/deflate` | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
+| Endereço escrito por terceiro: `std/http` vai para dentro da rede (os webhooks de saída esperam) | [#24](https://github.com/OmegaSoftDLL/LumeForge/issues/24) |
+| Descrição OpenAPI escrita à mão ao lado das rotas | [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23) |
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

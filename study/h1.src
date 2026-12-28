@@ -1,0 +1,12 @@
+## h1.src -- std/http and an address that somebody else wrote (a webhook of a team): the strictest policy looks at the scheme, never at
+## where the address leads. Nothing is listening on port 9 of this computer, so no request is answered; what matters is what was tried.
+use std/http
+
+fn tried(url: str) -> str =
+    let r = http_request_policy("GET", url, Nil, "", {http_policy(2000, 4096, "https") with redirects: 0}) in
+    url + " -> " + (if r.ok then "answered " + str(r.status) else r.err)
+
+print tried("http://203.0.113.7/")
+print tried("https://127.0.0.1:9/")
+print tried("https://localhost:9/")
+print tried("https://[::1]:9/")
