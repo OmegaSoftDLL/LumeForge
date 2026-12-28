@@ -1,0 +1,14 @@
+## x1.src -- the name of a parameter alone makes `lume check` refuse a function (C0009). x1_named asks whether a text is empty and is
+## refused because the parameter is called `secret`; x1_plain is the same function; x1_field and x1_let branch on the same value,
+## called `secret` too, in a record and in a `let`, and pass.
+type X1Hook = {url: str, secret: str}
+fn x1_plain(key: str) -> int = if key == "" then 0 else 1
+fn x1_field(h: X1Hook) -> int = if h.secret == "" then 0 else 1
+fn x1_let(h: X1Hook) -> int =
+    let secret = h.secret in
+    if secret == "" then 0 else 1
+fn x1_named(secret: str) -> int = if secret == "" then 0 else 1
+print x1_plain("a")
+print x1_field({url: "u", secret: "a"})
+print x1_let({url: "u", secret: "a"})
+print x1_named("a")

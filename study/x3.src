@@ -1,0 +1,6 @@
+## x3.src -- inside a function, a parameter written `int` is given to operations that need a text: `lume check` says OK, and each call
+## stops when it runs ("this operation needs a string").
+fn x3_count(n: int) -> int = count(n)
+fn x3_ord(n: int) -> int = ord_at(n, 0)
+fn x3_slice(n: int) -> str = slice(n, 0, 1)
+print x3_count(5)

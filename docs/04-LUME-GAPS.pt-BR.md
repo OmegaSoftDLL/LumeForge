@@ -16,13 +16,15 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 1 | Um nome de tipo que ninguém declarou é aceito em silêncio | Uma letra trocada desliga a conferência da função, e nada avisa | 22 | [#35](https://github.com/OmegaSoftDLL/LumeForge/issues/35) |
 | 2 | Não dá para exigir tipo em tudo: o cliente gerado é recusado e a biblioteca não dá nome aos seus valores | `typed = "public"` existe desde a 2026.52.6 (issue #2) e continua desligado: 99 parâmetros sem tipo no LumeForge, 36 do cliente gerado e 63 com valores da biblioteca | 21 | [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34) |
 | 3 | Erro de tipo apontado no lugar errado | Quem corrige abre um arquivo da instalação ou uma declaração que está certa; uma segunda chamada errada nem aparece | 23 | [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36) |
-| 4 | `lume check` explode em tempo com `push` num laço | Um programa certo de 40 linhas não pode ser conferido: morto aos 120 s | 19 | [#32](https://github.com/OmegaSoftDLL/LumeForge/issues/32) |
-| 5 | O banco sem servidor guarda a tabela inteira na memória e grava uma mudança por vez | Limita o número de clientes e obriga a uma só máquina | 24 | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
-| 6 | Expressão regular sem motor de tempo linear | 26 letras num padrão comum levam mais de 45 s; com limite, a resposta é "limite atingido" | 6 | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) |
-| 7 | Nenhum programa que usa `std/http` ou `std/httpd` tem certificado inteiro | O servidor do LumeForge não pode ser entregue com `.lcert` por duas leis do `std/deflate` | 4 | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
-| 8 | Entregas intermediárias não podem ser baixadas | Achar em que entrega algo quebrou só funciona entre versões públicas | P4 | [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
-| 9 | `httpd_openapi` não descreve um serviço real | A descrição do serviço continua escrita à mão | 20 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33) |
-| 10 | Pasta de `write:` continua gravável na caixa, no Windows | Uma execução confinada herda permissão da anterior | 18 | [#31](https://github.com/OmegaSoftDLL/LumeForge/issues/31) |
+| 4 | Dois erros de tipo passam calados com todos os tipos escritos: texto da biblioteca num parâmetro `int`, e `count`, `ord_at` e `slice` sobre um `int` | O programa errado roda (um imprime um número, o outro para em execução) | 25 e 26 | [#37](https://github.com/OmegaSoftDLL/LumeForge/issues/37), [#38](https://github.com/OmegaSoftDLL/LumeForge/issues/38) |
+| 5 | `lume check` explode em tempo com `push` num laço | Um programa certo de 40 linhas não pode ser conferido: morto aos 120 s | 19 | [#32](https://github.com/OmegaSoftDLL/LumeForge/issues/32) |
+| 6 | O banco sem servidor guarda a tabela inteira na memória e grava uma mudança por vez | Limita o número de clientes e obriga a uma só máquina | 24 | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
+| 7 | Expressão regular sem motor de tempo linear | 26 letras num padrão comum levam mais de 45 s; com limite, a resposta é "limite atingido" | 6 | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) |
+| 8 | Nenhum programa que usa `std/http` ou `std/httpd` tem certificado inteiro | O servidor do LumeForge não pode ser entregue com `.lcert` por duas leis do `std/deflate` | 4 | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
+| 9 | Entregas intermediárias não podem ser baixadas | A busca pela entrega em que algo quebrou não funciona: a 1.3.0 pública não roda dentro da caixa do `std/confine` (medido em 28/12), e só a partir da 2026.52.4 roda | P4 | [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
+| 10 | `httpd_openapi` não descreve um serviço real | A descrição do serviço continua escrita à mão | 20 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33) |
+| 11 | Pasta de `write:` continua gravável na caixa, no Windows | Uma execução confinada herda permissão da anterior | 18 | [#31](https://github.com/OmegaSoftDLL/LumeForge/issues/31) |
+| 12 | O nome `secret` num parâmetro faz a função ser recusada; o mesmo valor num registro ou num `let` passa | Recusa quem só pergunta se o valor veio, e deixa passar o desvio de verdade | 27 | [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39) |
 
 ## Itens abertos
 
@@ -284,6 +286,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Como chegamos:** tipando os valores do LumeForge, escrevemos `w: CoreWho` em nove funções de `pages/pages.src`, que não importava o módulo onde `CoreWho` é declarado. O `lume check` passou; os tipos ali não verificavam nada e nada avisou.
 - **Por que importa:** um tipo num parâmetro é a promessa de que a chamada é verificada; aqui ela vale ou não conforme a grafia de um nome, em silêncio. Com `typed = "public"` (T0617) a opção fica satisfeita com qualquer palavra depois dos dois-pontos.
 - **O que não fazemos:** nada para contornar na linguagem. Procuramos nos nossos arquivos nomes de tipo sem declaração ao alcance (busca nossa, à mão: nenhum restou) e pusemos o `use` que faltava.
+- **Medido em 28/12 (2026.52.8, comentado na issue):** trocamos, um por vez, o tipo de um parâmetro por um nome que ninguém declarou, em cinco arquivos nossos: 93 programas. 87 foram recusados porque o valor ou o uso não cabia, nenhum deles dizendo que o nome não existe; 6 passaram em silêncio.
 - **Pronto quando:** `lume check study/u1.src` recusa o programa e nomeia `Persn` como tipo não declarado.
 
 | Custo | Issues |
@@ -329,6 +332,37 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **O que não fazemos:** nenhum índice nosso em disco nem banco de fora.
 - **O que pedimos, do menor para o maior:** (1) uma gravação em disco para todos os que esperam a trava; (2) ler uma chave sem carregar a tabela; (3) índice em disco; (4) fila, sessão e trava entre máquinas sem PostgreSQL.
 - **Pronto quando:** quatro `p2 inc` ao mesmo tempo terminam em menos de metade do tempo de hoje; uma tabela de 10 milhões de linhas abre em menos de 1 s e responde uma chave em menos de 1 ms; dois servidores em máquinas diferentes usam os mesmos dados.
+### 25. Um texto que uma função da biblioteca devolve é aceito por um parâmetro escrito `int` — [#37](https://github.com/OmegaSoftDLL/LumeForge/issues/37)
+
+- **Programa:** `study/x2.src` (`x2_size(n: int)` chamada com `str_trim(t)`)
+- **Comando:** `lume check study/x2.src` e `lume run study/x2.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** a chamada é recusada: `str_trim` dá um texto e o parâmetro é `int`.
+- **Aconteceu:** `OK (Lume-Core parsed and checked)`, e o programa roda e imprime `3`. Com uma função nossa que diz `-> str` no lugar de `str_trim`, a mesma chamada é recusada (T0603 e T2001). Em `std/text`, `str_trim` não tem o tipo do resultado escrito.
+- **Como chegamos:** o LumeForge põe um erro por vez nos seus próprios programas e conta o que o compilador aceita. De 444 programas errados feitos de cinco arquivos nossos, a Lume recusou 437, sempre com código. Seis dos outros sete são o item 22; o sétimo é este.
+- **Por que importa:** quem escreveu todos os tipos perde a conferência a cada chamada da biblioteca cujo resultado não tem tipo. É vizinho do item 21, mas aqui o programa errado passa calado sem que se peça `typed`.
+- **O que não fazemos:** nada para contornar.
+- **Pronto quando:** `lume check study/x2.src` recusa a chamada `x2_size(str_trim(t))`.
+
+### 26. `count`, `ord_at` e `slice` aceitam um parâmetro escrito `int` — [#38](https://github.com/OmegaSoftDLL/LumeForge/issues/38)
+
+- **Programa:** `study/x3.src`
+- **Comando:** `lume check study/x3.src` e `lume run study/x3.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** três erros de tipo, um em cada função.
+- **Aconteceu:** `OK (Lume-Core parsed and checked)`; o programa para em execução: `lume: type error: this operation needs a string`. O contrário, um texto dado a um operador que pede número, é recusado (T0604).
+- **Por que importa:** todos os tipos estão escritos e o erro cabe numa linha, sem chamada a seguir; mesmo assim só aparece quando a linha roda.
+- **O que não fazemos:** nada para contornar.
+- **Pronto quando:** `lume check study/x3.src` recusa as três funções, cada uma na sua linha.
+
+### 27. O nome `secret` num parâmetro decide a C0009; o mesmo valor num registro ou num `let` passa — [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39)
+
+- **Programa:** `study/x1.src` (quatro funções que perguntam se um texto está vazio)
+- **Comando:** `lume check study/x1.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** as quatro têm a mesma resposta, ou o manual diz que nomes levam a regra e onde.
+- **Aconteceu:** só `x1_named` é recusada, pelo nome do parâmetro: `C0009: constant-time error: branch condition in 'x1_named' depends on a secret value`. O mesmo valor, também chamado `secret`, passa como membro de registro e num `let`; com o parâmetro chamado `key`, passa. O `lume check` aponta a linha 14 (a chamada) e o `lume build` a linha da função.
+- **Por que importa:** a regra para quem só pergunta se o valor veio e deixa passar um desvio real sobre o mesmo segredo um `let` adiante. O `lume explain C0009` fala do tipo `secret[T]`, "whatever the names are", e não lista os nomes. Aberta na dúvida: pode ser escolha da Lume.
+- **No LumeForge:** a chave que assina um webhook está na coluna `key`, e não `secret`, por causa disto. É só um nome, mas foi a linguagem que o escolheu; voltamos a ele quando houver resposta.
+- **Pronto quando:** a regra segue o tipo `secret[T]` e não um nome, ou o `lume explain C0009` lista os nomes e diz que membro de registro e `let` ficam de fora; e o erro sai na linha do desvio.
+
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
@@ -409,6 +443,12 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) | Igual | `study/r2.src`, padrão `(a+)+$`: 0,9 s, 3,4 s e 13,3 s para 18, 20 e 22 letras. |
 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33), [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34), [#35](https://github.com/OmegaSoftDLL/LumeForge/issues/35) | Iguais | abertas no mesmo dia: `study/d1.src`, `study/typed/` e `study/u1.src` dão o mesmo. |
 | [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36) | Aberta hoje | `study/m1.src`, `m2.src`: erro de tipo apontado numa linha da biblioteca e na declaração do tipo (item 23). |
+| [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) | Igual | Um texto dado a `fn same(x: int) -> int = x`: T2001 no `lume check`, T0001 no `lume build`. |
+| [#4](https://github.com/OmegaSoftDLL/LumeForge/issues/4) | Igual | Um erro de nome e um de tipo no mesmo arquivo: o `lume check --json` dá só o de nome (R0200). |
+| [#11](https://github.com/OmegaSoftDLL/LumeForge/issues/11) | Igual | `match` com o alvo `lumb`: `[T0900] construct 'match' is outside the native target fragment`. |
+| [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) | Medida | A 1.3.0 pública roda à mão, mas dentro da caixa responde `native bundling cannot copy source`; o seu `lume --version` não diz a entrega. |
+| [#37](https://github.com/OmegaSoftDLL/LumeForge/issues/37), [#38](https://github.com/OmegaSoftDLL/LumeForge/issues/38), [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39) | Abertas hoje | `study/x2.src`, `x3.src` e `x1.src` (itens 25, 26 e 27). |
+
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:

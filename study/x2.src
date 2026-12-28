@@ -1,0 +1,7 @@
+## x2.src -- a text that a function of the library returns is taken by a parameter written `int`, and the program runs. With x2_cut,
+## which is ours and says `-> str`, in the place of str_trim the same call is refused (T0603).
+use std/text
+fn x2_cut(t: str) -> str = slice(t, 0, 3)
+fn x2_size(n: int) -> int = count(n)
+fn x2_wrong(t: str) -> int = x2_size(str_trim(t))
+print x2_wrong("abc")

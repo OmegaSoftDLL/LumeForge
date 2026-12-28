@@ -30,6 +30,9 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `u1.src` | Issue 35: a type name that no one declared (`Persn` for `Person`); `lume check` says OK, the function typed with it takes any record and its `str` result prints 7 |
 | `m1.src`, `m2.src` | Issue 36: a type error told at the wrong place: at `persist.src:188` of the installation for a mistake in `m1.src`, and at the declaration of the type for a record with a member missing in `m2.src` |
 | `m3.src` | Issue 36, third case: a wrong argument in a statement of the file is told at the line where the function is declared, and a second wrong call is not told |
+| `x1.src` | Issue 39: a parameter called `secret` makes `lume check` refuse a function (C0009); the same value in a record or a `let` passes |
+| `x2.src` | Issue 37: a text returned by `str_trim` is taken by a parameter written `int`; the program runs |
+| `x3.src` | Issue 38: `count`, `ord_at` and `slice` accept an `int`; the program stops when it runs |
 | `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |
