@@ -86,13 +86,15 @@ fn run_files(cfg, box, job: int, claim: str, files, i: int) -> str =
 fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
 fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
-## a job that asks for a smaller program: the one file of the case is made smaller here (reduce) and the answer goes to /shrunk
+## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
+## (reduce) with the others as they are, and the answer goes to /shrunk
 fn run_shrink_job(cfg, j, job: int, claim: str) =
-    let f = json_at(json_get(j, "files"), 0) in
-    let a = run_file(cfg, job, claim, json_str(json_get(f, "hash"))) in
-    let good = a.ok and a.status == 200 and sha256(a.body) == json_str(json_get(f, "hash")) in
-    let r = if good then red_program(a.body, cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms)
-            else {ok: false, err: "the file of the case did not come as its hash names", source: "", before: 0, after: 0} in
+    let files = json_get(j, "files") in
+    let box = confine_box() in
+    let e = if box.ok != 1 then "no box: " + box.err else run_files(cfg, box, job, claim, files, 0) in
+    let r = if e == "" then red_in_box(box, json_str(json_get(json_at(files, 0), "path")), cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms)
+            else {ok: false, err: e, source: "", before: 0, after: 0} in
+    let z = if box.ok == 1 then confine_box_close(box) else 0 in
     let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
     if p.ok and p.status == 200 then {did: true, err: "", job: job, outcome: if r.ok then "shrunk to " + str(r.after) + " lines of " + str(r.before) else "no: " + r.err}
     else run_no("the answer was not taken: " + (if p.ok then "status " + str(p.status) else p.err), job)

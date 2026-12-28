@@ -5,7 +5,7 @@
 ##   me | projects | runs | gaps | export           what the team has; export is the list of gaps in pt-BR
 ##   run PROJECT DELIVERY                           every case of a project on a delivery of Lume
 ##   results RUN                                    the results of a run
-##   shrink CASE DELIVERY                           asks for the program of a case (one file) to be made smaller on a delivery
+##   shrink CASE DELIVERY                           asks for the program of a case to be made smaller on a delivery (of several files, the one the tool is run on)
 ##   shrunk N                                       that request: asked, done (with the smaller program) or no (and why)
 ##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
 ##   report N                                       the signed report of a comparison (lumeforge verify checks it)

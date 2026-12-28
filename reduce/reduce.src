@@ -5,10 +5,12 @@
 ## limit of the box). A reducer over the tree comes when a program of 400 lines takes more than a few minutes.
 ##
 ##   red_shrink(lines, fails) -> lines      fails: fn(lines) => bool. The lines as given when they do not fail
-##   red_fails_with(box, lume, home, command, code, text, ms) -> fn(lines) => bool
-##        the question asked of Lume itself, inside a box of std/confine: `lume COMMAND main.src` ends with a failure whose output
+##   red_fails_with(box, path, lume, home, command, code, text, ms) -> fn(lines) => bool
+##        the question asked of Lume itself, inside a box of std/confine: `lume COMMAND PATH` ends with a failure whose output
 ##        holds the code and the piece of text ("" for any). A program that fails in another way does not count.
-##   red_program(source, lume, home, command, code, text, ms) -> {ok, err, source, before, after}     the whole of it for one file
+##   red_in_box(box, path, lume, home, command, code, text, ms) -> {ok, err, source, before, after}
+##        a box that holds a program of several files: the file `path` is made smaller, the others stay
+##   red_program(source, lume, home, command, code, text, ms) -> the same, for a program of one file
 use std/confine
 use std/text
 
@@ -63,26 +65,30 @@ fn red_shrink(lines, fails) =
         let n = red_len(lines) in
         red_small(red_loop(lines, fails, if n >= 2 then n / 2 else 1), fails)
 fn red_text(lines) -> str = str_join(lines, "\n") + "\n"
-fn red_fails_with(box, lume: str, home: str, command: str, code: str, text: str, ms: int) =
-    fn(lines) => let w = fs_write_sync(box.dir + "/main.src", red_text(lines)) in
-        let r = confine_run_in(box, lume, [command, "main.src"], "", {confine_limits(ms) with read: [home]}) in
+fn red_fails_with(box, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+    fn(lines) => let w = fs_write_sync(box.dir + "/" + path, red_text(lines)) in
+        let r = confine_run_in(box, lume, [command, path], "", {confine_limits(ms) with read: [home]}) in
         let said = r.out + r.err in
         w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
+## the file `path` of a box that already holds the program: it alone is made smaller, the other files stay as they are
+fn red_in_box(box, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+    let source = fs_read_file(box.dir + "/" + path) in
+    let lines = str_lines(source) in
+    let fails = red_fails_with(box, path, lume, home, command, code, text, ms) in
+    let first = fails(lines) in
+    let small = if first then red_shrink(lines, fails) else lines in
+    if first then
+        {ok: true, err: "", source: red_text(small), before: red_len(lines), after: red_len(small)}
+    else
+        {ok: false, err: "the program does not fail that way", source: source, before: red_len(lines), after: red_len(lines)}
 fn red_program(source: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
     let box = confine_box() in
-    if box.ok != 1 then
+    if box.ok != 1 or fs_write_sync(box.dir + "/main.src", source) != 1 then
         {ok: false, err: "no box: " + box.err, source: source, before: 0, after: 0}
     else
-        let lines = str_lines(source) in
-        let fails = red_fails_with(box, lume, home, command, code, text, ms) in
-        let first = fails(lines) in
-        let small = if first then red_shrink(lines, fails) else lines in
+        let r = red_in_box(box, "main.src", lume, home, command, code, text, ms) in
         let z = confine_box_close(box) in
-        if first then
-            {ok: true, err: "", source: red_text(small), before: red_len(lines), after: red_len(small)}
-        else
-            {ok: false, err: "the program does not fail that way", source: source, before: red_len(lines), after: red_len(lines)}
-
+        r
 ## --- tests: the question is played by a function, so no tool is run -------------------------------------------------------------------
 fn rt_has(xs, w: str) -> bool = match xs
     Nil        => false

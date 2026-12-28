@@ -62,7 +62,7 @@ fn pg_project_page(w, p, cases, runs, msg, writer) = pg_page(p.name, [
     html_when(writer, h_section([], [
         pg_form("/app/projects/" + str(p.number) + "/runs", [pg_field("Delivery of Lume (for example 2026.52.1)", "delivery", "text")], "Run every case"),
         pg_form("/app/projects/" + str(p.number) + "/comparisons", [pg_field("Run before", "before", "number"), pg_field("Run after", "after", "number")], "Compare the two runs"),
-        pg_form("/app/projects/" + str(p.number) + "/shrinks", [pg_field("A failing case of one file", "case", "number"), pg_field("Delivery of Lume where it fails", "delivery", "text")], "Make its program smaller")]))])
+        pg_form("/app/projects/" + str(p.number) + "/shrinks", [pg_field("A failing case", "case", "number"), pg_field("Delivery of Lume where it fails", "delivery", "text")], "Make its program smaller")]))])
 
 ## a request for a smaller program: what was asked, and the program when a runner has answered
 fn pg_shrink_page(w, s, project, source) = pg_page("Smaller program " + str(s.number), [
