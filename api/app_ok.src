@@ -517,12 +517,17 @@ fn ok_shrinks(p) =
     let again = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "0"), ok_kv("note", "twice")]) in
     let got2 = ok_go(p, "GET", "/api/shrinks/2", cb, Nil) in
     let tar = tt_close(tt_entry("lib/util.src", "fn util_half(x: int) -> int = x / 2\n", "0") + tt_entry("main.src", "use lib/util\nfn one(x: int) -> int = x + 1\nprint one(1)\nprint util_half(\"ten\")\n", "0")) in
-    let c2 = ok_put(p, cb, "/api/projects/" + project + "/archive?command=check&expect=fail&code=T2001&entry=main.src", gzip_str(tar)) in
     let c3 = ok_put(p, cb, "/api/projects/" + project + "/archive?command=check&expect=fail&entry=main.src", gzip_str(tar)) in
     let vague = ok_go(p, "POST", "/api/cases/" + str(json_int(ok_sj(c3, "number"))) + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
-    let s3 = ok_go(p, "POST", "/api/cases/" + str(json_int(ok_sj(c2, "number"))) + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
+    let u = "http://127.0.0.1:" + str(p) in
+    let tb = str_between(ok_go(p, "POST", "/api/tokens", cb, [ok_kv("name", "cli")]).body, "\"token\":\"", "\"") in
+    let file = "shrink_" + str(os_getpid()) + ".tar" in
+    let wrote = fs_write_sync(file, tar) in
+    let c2 = cli_run(u, tb, ["push", project, file, "check", "fail", "main.src", "T2001", "expects int"]) in
+    let z = fs_remove(file) in
+    let s3 = cli_run(u, tb, ["shrink", str_between(c2.out, "\"number\":", "}"), cfg.delivery]) in
     let did3 = run_once(cfg) in
-    let got3 = ok_go(p, "GET", "/api/shrinks/" + str(json_int(ok_sj(s3, "number"))), cb, Nil) in
+    let got3 = cli_run(u, tb, ["shrunk", str_between(s3.out, "\"number\":", "}")]) in
     let page = ok_go(p, "GET", "/app/shrinks/1", cb, Nil) in
     let page2 = ok_go(p, "GET", "/app/shrinks/2", cb, Nil) in
     let nopage = ok_go(p, "GET", "/app/shrinks/1", ca, Nil) in
@@ -531,7 +536,7 @@ fn ok_shrinks(p) =
     ok_is(str(c.status) + " " + str(bad.status) + " " + str(nocase.status) + " " + str(s1.status) + " " + json_str(ok_sj(asked, "state")) + " " + str(theirs.status) + " " + did.err + did.outcome, "201 422 404 201 asked 404 shrunk to 2 lines of 8") and
     ok_is(json_str(ok_sj(got, "state")) + " " + str(json_int(ok_sj(got, "before"))) + " " + str(json_int(ok_sj(got, "after"))) + " " + json_str(ok_sj(got, "source")), "done 8 2 fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n") and
     ok_is(str(s2.status) + " " + str(t.status) + " " + str(wrong.status) + " " + str(more.status) + " " + str(no.status) + " " + str(again.status) + " " + json_str(ok_sj(got2, "state")) + " " + json_str(ok_sj(got2, "note")),
-          "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"") and ok_is(str(c2.status) + " " + str(s3.status) + " " + did3.err + did3.outcome + " " + json_str(ok_sj(got3, "source")), "201 201 shrunk to 2 lines of 4 use lib/util\nprint util_half(\"ten\")\n") and ok_is(str(c3.status) + " " + str(vague.status), "201 422") and ok_is(str(page.status) + " " + str(nopage.status) + " " + str(web.status) + " " + str(badweb.status), "200 404 303 404") and ok_has(page.body, "2 lines of 8 still fail the same way:") and
+          "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"") and ok_is(str(wrote) + str(z) + " " + str(c2.status) + str(s3.status) + str(got3.status) + " " + did3.err + did3.outcome, "11 000 shrunk to 2 lines of 4") and ok_has(got3.out, "\"source\":\"use lib/util\\nprint util_half(\\\"ten\\\")\\n\"") and ok_is(str(c3.status) + " " + str(vague.status), "201 422") and ok_is(str(page.status) + " " + str(nopage.status) + " " + str(web.status) + " " + str(badweb.status), "200 404 303 404") and ok_has(page.body, "2 lines of 8 still fail the same way:") and
     ok_has(page.body, "fn half(x: int) -&gt; int = x / 2") and ok_has(page2.body, "It was not made smaller: the program does not fail that way") and ok_has(badweb.body, "No such case.")
 
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
