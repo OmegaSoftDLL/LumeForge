@@ -1,0 +1,113 @@
+## reduce.src -- from "it broke" to the smallest program that still breaks the same way. A program is its lines; lines are taken away,
+## many at a time and then fewer, while what is left still fails as asked. What comes back cannot lose one more line and still fail.
+##
+## shortcut: lines are the unit (not the tree of the program), and the number of tries has no limit of its own (each try has the time
+## limit of the box). A reducer over the tree comes when a program of 400 lines takes more than a few minutes.
+##
+##   red_shrink(lines, fails) -> lines      fails: fn(lines) => bool. The lines as given when they do not fail
+##   red_fails_with(box, lume, home, command, code, text, ms) -> fn(lines) => bool
+##        the question asked of Lume itself, inside a box of std/confine: `lume COMMAND main.src` ends with a failure whose output
+##        holds the code and the piece of text ("" for any). A program that fails in another way does not count.
+##   red_program(source, lume, home, command, code, text, ms) -> {ok, err, source, before, after}     the whole of it for one file
+use std/confine
+use std/text
+
+fn red_len(xs) -> int = match xs
+    Nil        => 0
+    Cons(_, t) => 1 + red_len(t)
+fn red_take(xs, n: int) = if n <= 0 then Nil else match xs
+    Nil        => Nil
+    Cons(h, t) => Cons(h, red_take(t, n - 1))
+fn red_drop(xs, n: int) = if n <= 0 then xs else match xs
+    Nil        => Nil
+    Cons(_, t) => red_drop(t, n - 1)
+fn red_join(a, b) = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, red_join(t, b))
+fn red_without(xs, from: int, size: int) = red_join(red_take(xs, from), red_drop(xs, from + size))
+## the first piece of `size` lines that can go: {hit, xs}. Large pieces are tried side by side; a piece of 8 lines or fewer is tried
+## from every line, so a function of three lines goes whole wherever it begins
+fn red_try(xs, fails, size: int, from: int, len: int) =
+    if from >= len then
+        {hit: false, xs: xs}
+    else
+        let c = red_without(xs, from, size) in
+        if c != Nil and fails(c) then
+            {hit: true, xs: c}
+        else
+            red_try(xs, fails, size, from + (if size <= 8 then 1 else size), len)
+fn red_loop(xs, fails, size: int) =
+    let len = red_len(xs) in
+    if len <= 1 then
+        xs
+    else
+        let r = red_try(xs, fails, size, 0, len) in
+        if r.hit then
+            red_loop(r.xs, fails, if size >= red_len(r.xs) and red_len(r.xs) > 1 then red_len(r.xs) - 1 else size)
+        else if size <= 1 then
+            xs
+        else
+            red_loop(xs, fails, if size <= 8 then size - 1 else size / 2)
+## the small pieces again, from 8 lines down, until a whole round takes nothing: what a round took may let a larger piece go
+fn red_small(xs, fails) =
+    let n = red_len(xs) in
+    let ys = if n <= 1 then xs else red_loop(xs, fails, if n - 1 < 8 then n - 1 else 8) in
+    if red_len(ys) < n then
+        red_small(ys, fails)
+    else
+        ys
+fn red_shrink(lines, fails) =
+    if not fails(lines) then
+        lines
+    else
+        let n = red_len(lines) in
+        red_small(red_loop(lines, fails, if n >= 2 then n / 2 else 1), fails)
+fn red_text(lines) -> str = str_join(lines, "\n") + "\n"
+fn red_fails_with(box, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+    fn(lines) => let w = fs_write_sync(box.dir + "/main.src", red_text(lines)) in
+        let r = confine_run_in(box, lume, [command, "main.src"], "", {confine_limits(ms) with read: [home]}) in
+        let said = r.out + r.err in
+        w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
+fn red_program(source: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+    let box = confine_box() in
+    if box.ok != 1 then
+        {ok: false, err: "no box: " + box.err, source: source, before: 0, after: 0}
+    else
+        let lines = str_lines(source) in
+        let fails = red_fails_with(box, lume, home, command, code, text, ms) in
+        let first = fails(lines) in
+        let small = if first then red_shrink(lines, fails) else lines in
+        let z = confine_box_close(box) in
+        if first then
+            {ok: true, err: "", source: red_text(small), before: red_len(lines), after: red_len(small)}
+        else
+            {ok: false, err: "the program does not fail that way", source: source, before: red_len(lines), after: red_len(lines)}
+
+## --- tests: the question is played by a function, so no tool is run -------------------------------------------------------------------
+fn rt_has(xs, w: str) -> bool = match xs
+    Nil        => false
+    Cons(h, t) => h == w or rt_has(t, w)
+fn rt_lines(n: int, acc) = if n <= 0 then acc else rt_lines(n - 1, Cons("line " + str(n), acc))
+fn rt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn test_four_hundred_lines_come_back_as_the_two_that_matter() =
+    let needs = fn(xs) => rt_has(xs, "line 37") and rt_has(xs, "line 311") in
+    let one = fn(xs) => rt_has(xs, "line 400") in
+    rt_is(str_join(red_shrink(rt_lines(400, Nil), needs), ";") + " | " + str_join(red_shrink(rt_lines(400, Nil), one), ";") + " | " + str(red_len(red_shrink(rt_lines(9, Nil), fn(xs) => false))) + " | " +
+          str_join(red_shrink(rt_lines(7, Nil), fn(xs) => red_len(xs) >= 3), ";") + " | " + str_join(red_shrink(["only"], fn(xs) => true), ";"),
+          "line 37;line 311 | line 400 | 9 | line 4;line 5;line 6 | only")
+
+## functions of three lines after one line of heading: a function that lost a line is another failure, so it goes whole or stays
+fn rt_n(xs, a: int) -> int = (if rt_has(xs, "line " + str(a)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 1)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 2)) then 1 else 0)
+fn rt_whole(xs, a: int, last: int) -> bool =
+    if a > last then
+        true
+    else
+        (rt_n(xs, a) == 0 or rt_n(xs, a) == 3) and rt_whole(xs, a + 3, last)
+fn test_a_function_of_three_lines_goes_whole() =
+    rt_is(str_join(red_shrink(rt_lines(61, Nil), fn(xs) => rt_has(xs, "line 30") and rt_whole(xs, 2, 59)), ";"), "line 29;line 30;line 31") and
+    rt_is(str_join(red_shrink(rt_lines(8, Nil), fn(xs) => rt_has(xs, "line 4") and rt_has(xs, "line 8") and rt_whole(xs, 1, 1) and rt_whole(xs, 5, 5)), ";"), "line 4;line 8")
