@@ -1,0 +1,5 @@
+## a.src -- a project with its own lume.toml uses a module that is not in it: `use lib/m` is found in the folder above the project.
+##   cd study/up/proj && lume run a.src        prints 1; there is no lib/ in this folder and none in lume_modules
+use lib/m
+
+print m_v()

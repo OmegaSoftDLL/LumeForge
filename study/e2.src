@@ -1,0 +1,12 @@
+## e2.src -- issue 1: lume inside the box, the installation given for reading only.   e2 LUME INSTALL GOOD_SRC
+use std/confine
+
+fn show(what: str, r)
+    print "{what}: ok={r.ok} status={r.status} timed_out={r.timed_out} out=[{slice(r.out, 0, 200)}] err=[{slice(r.err, 0, 300)}]"
+
+let box = confine_box()
+let src = confine_give(box, os_arg_at(3))
+let l = {confine_limits(60000) with read: [os_arg_at(2)]}
+show("lume check inside the box, installation read-only", confine_run_in(box, os_arg_at(1), ["check", src], "", l))
+show("lume test inside the box, installation read-only", confine_run_in(box, os_arg_at(1), ["test", src], "", l))
+let z = confine_box_close(box)

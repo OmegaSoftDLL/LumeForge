@@ -18,7 +18,9 @@ Each phase ends when its "done when" is true: a test ran and would have failed o
 | 9 and 10 | planned |
 | 11 | planned. The webhooks LumeForge sends wait for [issue #24](https://github.com/OmegaSoftDLL/LumeForge/issues/24) (`std/http` and an address written by a team) |
 | 12. Other clients | **done** 2026-12-27: API tokens, and the program `forge` (`cli`): a command line that speaks to the API with a token, held by the HTTP test. The MCP server is there in both transports: `POST /mcp` on the service and `forge mcp` on the standard input and output (tools `list_gaps`, `gap_state`), done by hand with the built programs. The service describes its JSON routes (`GET /api/openapi.json`, `lumeforge --openapi`) and `client/lfapi.src` is the typed client `lume new client` writes from it; the test of the service writes it again and calls the service with it. The desktop client (`desktop/`, program `forgedesk`, `std/uikit`) shows the gaps and finds the gap of a pasted error over that client; its screen is driven in the test of the service without a window, and the built program opened its window on Windows. Every part of the phase is there, and what it is done when holds; the command line was written before the generated client and still makes its own calls |
-| 13 to 16 | planned |
+| 13 and 14 | planned |
+| 15. forgedb for everyone | **in part** 2026-12-27: `forgedb/` is a package (`lume.toml`, version 0.1.0) that `lume pkg publish` stores with its hash; `examples/notes` is a second project that takes it (`lume pkg install`, `use forgedb`), keeps its data in it and runs its tests; the test of forgedb that forks is in `forgedb/ok/`, out of the package, so a project that takes it grants nothing. Not done: a sibling project of the family using it; time series on the database of LumeOS |
+| 16 | planned |
 
 ## Phases
 

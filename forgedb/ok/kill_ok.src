@@ -1,0 +1,34 @@
+## kill_ok.src -- the test of forgedb that kills a writer. It forks, which asks for unsafe; in this folder it is not part of the package
+## forgedb (a package is the files beside its lume.toml), so a project that takes forgedb grants it nothing.
+use std/persist
+use std/text
+use ../forgedb
+
+## a program killed while it writes: every row it had acknowledged (its number is in the file `ack`, written after the change came
+## back) is in the table, and the table opens
+fn ft_writer(t, ack: str, i: int) = let u = persist_set(t, [str(i), "row " + str(i)]) in
+    if u.ok != 1 then 0 else let z = fs_append_sync(ack, str(i) + "\n") in ft_writer(u, ack, i + 1)
+fn ft_all_there(t, ids) -> bool = match ids
+    Nil        => true
+    Cons(h, r) => if h == "" then ft_all_there(t, r) else ft_name(t, toint(h)) == "row " + h and ft_all_there(t, r)
+fn ft_wait(f: str, n: int) =
+    if count(fs_read_file(f)) > 40 or n == 0 then
+        0
+    else
+        let z = os_sleep_ms(20) in
+        ft_wait(f, n - 1)
+fn test_a_kill_loses_nothing_acknowledged() =
+    let dir = "fdb_t3_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let ack = dir + "/ack" in
+    let pid = (unsafe os_fork()) in
+    if pid == 0 then
+        (let w = ft_writer(fdb_shared(db, ft_def()), ack, 1) in let e = os_exit(0) in false)
+    else
+        let w = ft_wait(ack, 500) in
+        let k = os_kill(pid, 9) + os_waitpid(pid) in
+        let t = fdb_shared(db, ft_def()) in
+        let ids = str_lines(fs_read_file(ack)) in
+        let r = ft_is(str(t.ok) + t.err, "1") and count(fs_read_file(ack)) > 40 and ft_all_there(t, ids) and persist_count(t) >= list_len(ids) - 1 in
+        let z = fs_remove(ack) + ft_rm(dir) in
+        r

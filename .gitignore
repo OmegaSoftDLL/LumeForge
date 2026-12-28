@@ -6,3 +6,4 @@ build/
 .lume/
 .claude/
 .env
+lume_modules/

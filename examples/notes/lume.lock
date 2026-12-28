@@ -1,0 +1,7 @@
+# lume.lock — deterministic content-addressed lockfile (P26, P32)
+version = 1
+manifest = {"name":"notes","version":"0.1.0","edition":"2026","capabilities":"io"}
+manifest_sha256 = "315f7508572864c000435bd1c7d2ca9a6ed8f9af87ac2e64cd0f5bfc761b9fb9"
+module "notes.src" sha256 = "c4ff7c9d01a42c4e21d6a96c7b59be76258a4bd5b688499d29d995da3ffe7375"
+[packages]
+forgedb 0.1.0 45a9f29df93d906ddaa196bafaeaa1347a00aa51d99021549ec6f6ec4fbea899

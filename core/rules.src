@@ -103,8 +103,8 @@ fn core_version_ok(s: str) -> bool = count(s) >= 1 and count(s) <= 24 and core_v
 fn core_job_free(taken: bool, until: int, now: int) -> bool = if taken then until < now else true
 
 ## The other half, "a job before its time is kept" (if lease >= 0 then not core_job_free(true, now + lease, now)), is true and is not a
-## law here yet: lume prove does not decide a law that says a function is false (issue 15, study/l1.src). test_jobs holds it by examples
-## until then; the law comes back, as it is written above, when the issue is closed.
+## law here yet. Since 2026.52.4 lume prove proves it (issue 15), but lume certify does not check the proof term it gives, so lume verify
+## refuses the file (issue 26, study/l1.src). test_jobs holds it by examples until then; the law comes back, as it is written above.
 law core_a_job_past_its_time_is_free(now: int, until: int) =
   if until < now then core_job_free(true, until, now) else 1 == 1
 
@@ -193,9 +193,9 @@ fn core_gap_state(cases: int, passes: int, fails: int, was_closed: bool) -> int
 law core_a_gap_is_closed_only_when_every_case_passed(cases: int, passes: int, fails: int) =
   if cases >= 0 and passes >= 0 and fails >= 0 and core_gap_state(cases, passes, fails, true) == 2 then fails == 0 and passes == cases and cases > 0 else 1 == 1
 
-## no law here yet for "one failing case keeps a gap open" and "a closed gap that fails again is reopened": lume prove does not decide a
-## law about a function that branches on a bool argument (issue 16, study/l2.src). test_gap_states holds them by examples until then;
-## the two laws come back, with was_closed a bool as it is, when the issue is closed.
+## no law here yet for "one failing case keeps a gap open" and "a closed gap that fails again is reopened". Since 2026.52.4 lume prove
+## proves them (issue 16), but lume certify does not check the proof term of a law about a function with a bool argument, so lume verify
+## refuses the file (issue 26, study/l2.src). test_gap_states holds them by examples until then; the two laws come back as they were.
 fn core_gap_state_name(s: int) -> str =
     if s == 1 then
         "open"

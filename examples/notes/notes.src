@@ -1,0 +1,21 @@
+## notes.src -- a second project that keeps its data in forgedb, taken as a package: the notes of each tenant in its own folder.
+## From the top of the repository:
+##   lume pkg publish forgedb --store=build/pkgstore            forgedb's tests and proofs run, then it is stored with its SHA-256
+##   lume pkg install examples/notes --store=build/pkgstore     writes lume_modules/ here and checks lume.lock
+##   cd examples/notes && lume test notes.src
+use forgedb
+use std/persist
+
+fn notes_def() = fdb_def("note", [{name: "number", type: "int"}, {name: "text", type: "str"}], 1)
+fn notes_add(h, text: str) -> bool =
+    let t = fdb_table(h, notes_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), text])).ok == 1
+fn notes_count(h) -> int = let t = fdb_table(h, notes_def()) in if t.ok != 1 then 0 - 1 else list_len(persist_rows(t))
+
+fn test_the_notes_of_a_tenant_are_its_own() =
+    let dir = "notes_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let a = notes_add(fdb_tenant(db, 1), "one") and notes_add(fdb_tenant(db, 1), "two") and notes_add(fdb_tenant(db, 2), "theirs") in
+    let r = a and notes_count(fdb_tenant(db, 1)) == 2 and notes_count(fdb_tenant(db, 2)) == 1 and notes_count(fdb_tenant(db, 3)) == 0 in
+    let z = fdb_drop(dir) in
+    r

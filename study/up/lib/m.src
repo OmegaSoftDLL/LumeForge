@@ -1,0 +1,2 @@
+## m.src -- a module in a folder beside the project, outside it (see ../proj/a.src)
+fn m_v() = 1

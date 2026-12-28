@@ -19,7 +19,7 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não reescrevemos a regra para caber (seria contorno). `core` segue provado no próprio arquivo; a fase 6 espera esta issue.
 - **Pronto quando:** `lume certify study/v1_user.src` responde `proven` para `rank`.
 
-### 2. `lume prove` decide a lei que diz "é verdadeiro" e não a gêmea que diz "é falso" — [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15)
+### 2. `lume prove` decide a lei que diz "é verdadeiro" e não a gêmea que diz "é falso" — [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) — **provador resolvido na 2026.52.4; a lei espera a #26**
 
 - **Programa:** `study/l1.src`
 - **Comando:** `lume prove study/l1.src`
@@ -29,7 +29,7 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** a lei não foi reescrita numa forma que o provador aceite. Ela saiu de `core/rules.src` com um comentário e o número da issue, a regra fica garantida por teste (`test_jobs`), e a lei volta como está escrita quando a issue fechar.
 - **Pronto quando:** `lume prove study/l1.src` responde `proven` nas duas.
 
-### 3. `lume prove` não decide uma lei sobre uma função que ramifica num argumento `bool` — [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16)
+### 3. `lume prove` não decide uma lei sobre uma função que ramifica num argumento `bool` — [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16) — **provador resolvido na 2026.52.4; a lei espera a #26**
 
 - **Programa:** `study/l2.src`
 - **Comando:** `lume prove study/l2.src`
@@ -117,18 +117,37 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Por que importa:** webhook, avatar ou link digitado por um cliente é endereço escrito por outra pessoa; com isso o serviço serve para olhar a própria rede (inclusive `169.254.169.254`). Checagem no texto do endereço não vale: o nome é resolvido de novo na conexão, e um redirecionamento leva a outro lugar.
 - **O que não fazemos:** nenhuma checagem própria do host, nenhum resolvedor ao lado do cliente. **Os webhooks que o LumeForge envia (fase 11) esperam esta issue.**
 - **Pronto quando:** `lume run study/h1.src`, com o transporte novo, diz nas linhas 2 e 3 que o endereço não é público, sem tentar conectar.
+### 12. `use a/b` é achado na pasta acima do projeto, fora dele, e a referência não diz onde um módulo é procurado — [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25)
+
+- **Programa:** `study/up/` (`lib/m.src` e o projeto `proj/` com `lume.toml` próprio)
+- **Comando:** `cd study/up/proj && lume run a.src`
+- **Esperado:** módulo não encontrado: não há `lib/` no projeto nem em `lume_modules`.
+- **Aconteceu:** imprime `1`: o módulo veio da pasta de cima. Três pastas abaixo não acha.
+- **Por que importa:** escrevemos `use forgedb/forgedb` onde era `use forgedb`; compilou e os testes passaram com um fonte que não era o pacote instalado nem o hash do `lume.lock`, sem aviso. O mesmo projeto, copiado uma pasta abaixo, não compila.
+- **O que não fazemos:** nada depende disso; o exemplo usa `use forgedb`.
+- **Pronto quando:** o comando acima diz que o módulo não foi encontrado (ou avisa com o caminho), e a referência traz a ordem de busca.
+### 13. `lume certify` não confere o termo de prova de uma lei que o `lume prove` agora prova, e o `lume verify` reprova o arquivo — [#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)
+
+- **Programa:** `study/l1.src` e `study/l2.src`
+- **Comando:** `lume prove study/l2.src` e `lume certify study/l2.src` (entrega 2026.52.4)
+- **Esperado:** o que o provador prova, o certificado confere.
+- **Aconteceu:** `prove`: 2 de 2. `certify`: `"badge":"unverified"`, status 3, com `"checked":false` no termo `(if false (== 3 1) (== 1 1))` (e, no `l1`, `(== (< until now) 0)`). A resposta não diz qual termo foi recusado nem por quê; achamos contando `"checked":false`.
+- **Por que importa:** `lume verify` é o portão de todo arquivo do LumeForge. As três leis voltaram ao `core/rules.src` (24 de 24 provadas) e o arquivo reprovou; saíram de novo.
+- **O que não fazemos:** não reescrevemos as leis com `0` e `1` no lugar do `bool`.
+- **Pronto quando:** `lume certify study/l1.src` e `study/l2.src` terminam com status 0, e `lume verify core/rules.src` passa com as três leis.
 ### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
 
 | Custo | Issues |
 |---|---|
 | Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
-| Provador irregular, e sem dizer o motivo | [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15), [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16), [#21](https://github.com/OmegaSoftDLL/LumeForge/issues/21) |
+| Provador e certificado em desacordo, e sem dizer o motivo | [#21](https://github.com/OmegaSoftDLL/LumeForge/issues/21), [#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26) |
 | `std/regex` sem limite de trabalho para entrada de terceiros | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) |
 | Chaves em texto | [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22) |
 | O compilador não roda confinado: nenhum programa de terceiro roda ainda | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) |
 | Certificado do binário barrado por duas leis da `std/deflate` | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
 | Endereço escrito por terceiro: `std/http` vai para dentro da rede (os webhooks de saída esperam) | [#24](https://github.com/OmegaSoftDLL/LumeForge/issues/24) |
 | Descrição OpenAPI escrita à mão ao lado das rotas | [#23](https://github.com/OmegaSoftDLL/LumeForge/issues/23) |
+| Módulo achado fora do projeto, sem aviso | [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25) |
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
@@ -149,6 +168,17 @@ Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.c
 
 A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 
+### Conferido na entrega 2026.52.4 (6a89dc4c), 27/12/2026, Windows e Linux
+
+| Issue | Na 2026.52.4 | O que rodamos |
+|---|---|---|
+| [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) | **Resolvida** | `study/e2.src`: `confine_run_in(box, lume, ["check", arquivo], "", {confine_limits(60000) with read: [instalação]})` responde `OK` e `lume test` responde `1 passed`, no Windows (`C:\Lume`) e no Linux, com a instalação só para leitura. Sem a instalação liberada para leitura o erro agora é `lcaas status 32512`. **Destrava o executor confinado e a fase 5.** |
+| [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) | **Resolvida no provador**; a lei segue fora | `lume prove study/l1.src`: 2 de 2 provadas (o "pronto quando" da issue). Mas `lume certify study/l1.src` responde `unverified`, status 3: o termo de prova da lei não é conferido ([#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)). |
+| [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16) | **Resolvida no provador**; as leis seguem fora | `lume prove study/l2.src`: 2 de 2 provadas. Com as três leis de volta, `lume prove core/rules.src` deu 24 de 24 e `lume verify core/rules.src` reprovou no `certify` ([#26](https://github.com/OmegaSoftDLL/LumeForge/issues/26)); foram retiradas de novo. |
+| [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) | Igual | `lume certify --outside core/rules.src` sem Lean: `"ran":false` e status 0. |
+| [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) | Igual | `lume build --cert study/c1.src`: as duas leis da `std/deflate` não provadas, status 3. |
+| [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2), [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) | Iguais | `study/wrong3.src` passa no `lume check`; `T2001` no check, `T0001` no run. |
+| [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18) a [#25](https://github.com/OmegaSoftDLL/LumeForge/issues/25) | Iguais | `study/r1.src` (22 letras: 21,7 s), `b1.src`, `h1.src`, `up/`; `lume manual ai for stdin | mcp | failure | try` sem linha; `lume explain re_check | httpd_openapi` sem resposta. Abertas hoje, depois do corte desta entrega. |
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:
