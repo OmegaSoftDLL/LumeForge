@@ -26,6 +26,9 @@ use std/text
 ## the data of the service (a folder) and the part of it that is one team's
 type FdbData = {dir: str}
 type FdbTeam = {dir: str, number: int}
+## a table of std/persist as far as we read it (ok is 1 when it is open, err says why it is not), and its rows: each a list of texts
+type FdbTable = {ok: int, err: str}
+type FdbRows = [[str]]
 fn fdb_open(dir: str) -> FdbData =
     let z = fs_mkdir(dir) + fs_mkdir(dir + "/shared") + fs_mkdir(dir + "/tenant") in
     {dir: dir}
@@ -35,15 +38,15 @@ fn fdb_def(name: str, cols, keys: int) = {name: name, cols: cols, keys: keys}
 fn fdb_name_char(c: int) -> bool = c >= 97 and c <= 122 or c == 95
 fn fdb_name_all(s: str, i: int) -> bool = i >= count(s) or fdb_name_char(ord_at(s, i)) and fdb_name_all(s, i + 1)
 fn fdb_name_ok(s: str) -> bool = count(s) >= 1 and count(s) <= 40 and fdb_name_all(s, 0)
-fn fdb_at(folder: str, def) =
+fn fdb_at(folder: str, def) -> FdbTable =
     if fdb_name_ok(def.name) then
         persist_table(folder + "/" + def.name + ".tbl", def.cols, def.keys)
     else
         {ok: 0, err: "forgedb: not the name of a table: " + def.name}
 
-fn fdb_shared(db: FdbData, def) = fdb_at(db.dir + "/shared", def)
+fn fdb_shared(db: FdbData, def) -> FdbTable = fdb_at(db.dir + "/shared", def)
 fn fdb_tenant(db: FdbData, number: int) -> FdbTeam = {dir: db.dir + "/tenant/" + str(number), number: number}
-fn fdb_table(h: FdbTeam, def) =
+fn fdb_table(h: FdbTeam, def) -> FdbTable =
     if h.number < 1 then
         {ok: 0, err: "forgedb: no tenant"}
     else

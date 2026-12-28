@@ -18,15 +18,15 @@ use ../store/store
 
 fn q_table(db: FdbData) = fdb_shared(db, st_job_def())
 
-fn q_of_run(rows, tenant: str, run: str) -> int = match rows
+fn q_of_run(rows: FdbRows, tenant: str, run: str) -> int = match rows
     Nil        => 0
     Cons(h, t) => match h
         [_, tn, rn, _, _, _, _] => (if tn == tenant and rn == run then 1 else 0) + q_of_run(t, tenant, run)
         _                       => q_of_run(t, tenant, run)
-fn q_put_items(d, tenant: str, run: str, items, n: int) = match items
+fn q_put_items(d: FdbTable, tenant: str, run: str, items, n: int) = match items
     Nil        => d
     Cons(h, t) => q_put_items(persist_put(d, [str(n), tenant, run, str(h), "ready", "", "0"]), tenant, run, t, n + 1)
-fn q_put_in(d, tenant: str, run: str, items) =
+fn q_put_in(d: FdbTable, tenant: str, run: str, items) =
     let rows = persist_rows(d) in
     if q_of_run(rows, tenant, run) > 0 then
         d
@@ -57,14 +57,14 @@ fn q_free(row, now: int) -> bool = match row
 fn q_fits(row, fits) -> bool = match row
     [_, tn, rn, _, _, _, _] => fits(toint(tn), toint(rn))
     _                       => false
-fn q_first_free(rows, now: int, fits) = match rows
+fn q_first_free(rows: FdbRows, now: int, fits) = match rows
     Nil        => Nil
     Cons(h, t) => if q_free(h, now) and q_fits(h, fits) then h else q_first_free(t, now, fits)
-fn q_take_in(d, claim: str, now: int, lease: int, fits) = match q_first_free(persist_rows(d), now, fits)
+fn q_take_in(d: FdbTable, claim: str, now: int, lease: int, fits) = match q_first_free(persist_rows(d), now, fits)
     [n, tn, rn, it, _, _, _] => persist_put(d, [n, tn, rn, it, "taken", claim, str(now + lease)])
     _                        => persist_refuse(d, "empty")
 fn q_nothing(err: str) = {ok: false, err: err, number: 0, tenant: 0, run: 0, item: 0, claim: ""}
-fn q_mine(rows, claim: str) = match rows
+fn q_mine(rows: FdbRows, claim: str) = match rows
     Nil        => q_nothing("")
     Cons(h, t) => match h
         [n, tn, rn, it, "taken", who, _] => if who == claim then
@@ -82,7 +82,7 @@ fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits) =
 fn q_take(db: FdbData, taker: str, now: int, lease: int) = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
 
 ## the job that this claim holds, for the runner that asks for its files or gives its answer
-fn q_job_of(t, number: int, claim: str) = match persist_get(t, [str(number)])
+fn q_job_of(t: FdbTable, number: int, claim: str) = match persist_get(t, [str(number)])
     {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
             {ok: true, err: "", number: toint(n), tenant: toint(tn), run: toint(rn), item: toint(it), claim: claim}
         else
@@ -94,7 +94,7 @@ fn q_job(db: FdbData, number: int, claim: str) =
         q_nothing(t.err)
     else
         q_job_of(t, number, claim)
-fn q_done_in(d, number: int, claim: str) = match persist_get(d, [str(number)])
+fn q_done_in(d: FdbTable, number: int, claim: str) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
             persist_put(d, [n, tn, rn, it, "done", who, "0"])
         else
@@ -105,7 +105,7 @@ fn q_done(db: FdbData, number: int, claim: str) -> bool =
     t.ok == 1 and persist_change(t, fn(d) => q_done_in(d, number, claim)).ok == 1
 
 ## how many jobs of a run are not done yet: 0 when the run has ended
-fn q_left_in(rows, tenant: str, run: str) -> int = match rows
+fn q_left_in(rows: FdbRows, tenant: str, run: str) -> int = match rows
     Nil        => 0
     Cons(h, t) => match h
         [_, tn, rn, _, s, _, _] => (if tn == tenant and rn == run and s != "done" then 1 else 0) + q_left_in(t, tenant, run)
@@ -116,7 +116,7 @@ fn q_left(db: FdbData, tenant: int, run: int) -> int =
         -1
     else
         q_left_in(persist_rows(t), str(tenant), str(run))
-fn q_count(rows, state: str) -> int = match rows
+fn q_count(rows: FdbRows, state: str) -> int = match rows
     Nil        => 0
     Cons(h, t) => match h
         [_, _, _, _, s, _, _] => (if s == state then 1 else 0) + q_count(t, state)

@@ -38,7 +38,7 @@ fn hk_count(rs, outcome: str) -> int = match rs
 fn hk_body(run, pass: int, fail: int) -> str =
     json_write(jv_obj([jv_field("event", jv_str("run.ended")), jv_field("run", jv_int(run.number)), jv_field("project", jv_int(run.project)), jv_field("delivery", jv_str(run.delivery)), jv_field("pass", jv_int(pass)),
                        jv_field("fail", jv_int(fail))]))
-fn hk_put_all(d, tenant: str, hooks, body: str, now: str, n: int) = match hooks
+fn hk_put_all(d: FdbTable, tenant: str, hooks, body: str, now: str, n: int) = match hooks
     Nil        => d
     Cons(k, t) => hk_put_all(persist_put(d, [str(n), tenant, str(k.number), body, "pending", "0", now, "0", "", now]), tenant, t, body, now, n + 1)
 fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
@@ -52,7 +52,7 @@ fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
     else -1
 
 ## what was written for one address of a team, newest first: {number, state, tries, status, note, body}
-fn hk_lines_of(rows, tenant: str, hook: str, acc) = match rows
+fn hk_lines_of(rows: FdbRows, tenant: str, hook: str, acc) = match rows
     Nil        => acc
     Cons(h, t) => match h
         [n, tn, k, body, state, tries, _, status, note, _] => hk_lines_of(t, tenant, hook, if tn == tenant and k == hook then Cons({number: toint(n), state: state, tries: toint(tries), status: toint(status), note: note, body: body}, acc) else acc)
@@ -72,7 +72,7 @@ fn hk_wait(tries: int) -> int = if tries <= 1 then 60 else if tries == 2 then 30
 fn hk_find(hooks, number: int) = match hooks
     Nil        => {number: 0, url: "", key: "", state: ""}
     Cons(k, t) => if k.number == number then k else hk_find(t, number)
-fn hk_due(rows, now: int) = match rows
+fn hk_due(rows: FdbRows, now: int) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [_, _, _, _, "pending", _, next, _, _, _] => if toint(next) <= now then
@@ -81,7 +81,7 @@ fn hk_due(rows, now: int) = match rows
                 hk_due(t, now)
         _                                         => hk_due(t, now)
 ## one line: asked now, and written back as sent, as pending for later, or as failed (the fifth try, or an address turned off)
-fn hk_one(db: FdbData, t, row, now: int, post) -> str = match row
+fn hk_one(db: FdbData, t: FdbTable, row, now: int, post) -> str = match row
     [n, tn, hook, body, _, tries, _, _, _, at] =>
         let k = hk_find(st_hooks(fdb_tenant(db, toint(tn))), toint(hook)) in
         let r = if k.state == "on" then post(k.url, [hk_kv("Content-Type", "application/json"), hk_kv("X-LumeForge-Event", "run.ended"), hk_kv("X-LumeForge-Time", str(now)), hk_kv("X-LumeForge-Signature", "sha256=" + hk_sign(k.key, now, body))], body)
@@ -92,7 +92,7 @@ fn hk_one(db: FdbData, t, row, now: int, post) -> str = match row
         let note = if good then "" else if r.ok then "status " + str(r.status) else slice(r.err, 0, 300) in
         if persist_change(t, fn(d) => persist_put(d, [n, tn, hook, body, state, str(n_tries), str(now + hk_wait(n_tries)), str(if r.ok then r.status else 0), note, at])).ok == 1 then (if state == "pending" then "later" else state) else "later"
     _                                          => "failed"
-fn hk_all(db: FdbData, t, rows, now: int, post, acc) = match rows
+fn hk_all(db: FdbData, t: FdbTable, rows: FdbRows, now: int, post, acc) = match rows
     Nil           => acc
     Cons(h, rest) => let s = hk_one(db, t, h, now, post) in
         hk_all(db, t, rest, now, post, {sent: acc.sent + (if s == "sent" then 1 else 0), later: acc.later + (if s == "later" then 1 else 0), failed: acc.failed + (if s == "failed" then 1 else 0)})

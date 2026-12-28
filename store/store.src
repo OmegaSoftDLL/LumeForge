@@ -21,7 +21,7 @@ fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
-fn st_tenant_row(t, slug: str) = match persist_get(t, [slug])
+fn st_tenant_row(t: FdbTable, slug: str) = match persist_get(t, [slug])
     {ok: 1, row: [_, n, name, plan, state, _]} => if state == "active" then
             {ok: true, err: "", number: toint(n), slug: slug, name: name, plan: plan}
         else
@@ -35,10 +35,10 @@ fn st_tenant(db: FdbData, slug: str) =
     else
         st_tenant_row(t, slug)
 
-fn st_reserve_in(d, slug: str, name: str) = match persist_get(d, [slug])
+fn st_reserve_in(d: FdbTable, slug: str, name: str) = match persist_get(d, [slug])
     {ok: 1, row: _} => persist_refuse(d, "taken")
     _               => persist_put(d, [slug, str(list_len(persist_rows(d)) + 1), name, "free", "new", str(os_unix_time())])
-fn st_number_of(t, slug: str) -> int = match persist_get(t, [slug])
+fn st_number_of(t: FdbTable, slug: str) -> int = match persist_get(t, [slug])
     {ok: 1, row: [_, n, _, _, _, _]} => toint(n)
     _                                => 0
 ## an address is taken, with a number nobody else has: {ok, err, number}; err "taken" when it is someone's
@@ -47,7 +47,7 @@ fn st_reserve(db: FdbData, slug: str, name: str) =
     if t.ok != 1 then {ok: false, err: t.err, number: 0}
     else let c = persist_change(t, fn(d) => st_reserve_in(d, slug, name)) in
         if c.ok == 1 then {ok: true, err: "", number: st_number_of(c, slug)} else {ok: false, err: c.err, number: 0}
-fn st_activate_in(d, slug: str) = match persist_get(d, [slug])
+fn st_activate_in(d: FdbTable, slug: str) = match persist_get(d, [slug])
     {ok: 1, row: [_, n, name, plan, "new", created]} => persist_put(d, [slug, n, name, plan, "active", created])
     _                                                => persist_refuse(d, "not a new tenant")
 fn st_activate(db: FdbData, slug: str) -> bool =
@@ -55,7 +55,7 @@ fn st_activate(db: FdbData, slug: str) -> bool =
     t.ok == 1 and persist_change(t, fn(d) => st_activate_in(d, slug)).ok == 1
 
 ## what a stop left "new" gives its address back; the number stays used ("~<number>" is no address a person can type)
-fn st_repair_rows(d, rows) = match rows
+fn st_repair_rows(d: FdbTable, rows: FdbRows) = match rows
     Nil        => d
     Cons(h, t) => st_repair_rows(match h
         [slug, n, name, plan, "new", created] => persist_put(persist_del(d, [slug]), ["~" + n, n, name, plan, "void", created])
@@ -66,7 +66,7 @@ fn st_repair(db: FdbData) -> bool =
 
 ## --- members ----------------------------------------------------------------------------------------------------------------------
 fn st_no_member(err: str) = {ok: false, err: err, number: 0, pass: "", role: ""}
-fn st_member_row(t, email: str) = match persist_get(t, [email])
+fn st_member_row(t: FdbTable, email: str) = match persist_get(t, [email])
     {ok: 1, row: [_, n, pass, role]} => if role == "removed" then
             st_no_member("")
         else
@@ -78,7 +78,7 @@ fn st_member(h: FdbTeam, email: str) =
         st_no_member(t.err)
     else
         st_member_row(t, email)
-fn st_people(rows) = match rows
+fn st_people(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [email, n, _, role] => if role == "removed" then
@@ -93,7 +93,7 @@ fn st_members(h: FdbTeam) =
     else
         st_people(persist_rows(t))
 ## counted and added in one change, so that two requests at once cannot both take the last place of the plan
-fn st_member_add_in(d, plan: str, email: str, pass: str, role: str) =
+fn st_member_add_in(d: FdbTable, plan: str, email: str, pass: str, role: str) =
     let n = list_len(persist_rows(d)) in
     let room = core_may_add(list_len(st_people(persist_rows(d))), core_plan_members(plan)) in
     match persist_get(d, [email])
@@ -107,7 +107,7 @@ fn st_member_add_in(d, plan: str, email: str, pass: str, role: str) =
             else
                 persist_refuse(d, "full")
 ## a removed member keeps the row and the number, because runs name who started them; the password is not kept
-fn st_member_remove_in(d, email: str) = match persist_get(d, [email])
+fn st_member_remove_in(d: FdbTable, email: str) = match persist_get(d, [email])
     {ok: 1, row: [_, _, _, "owner"]}   => persist_refuse(d, "owner")
     {ok: 1, row: [_, _, _, "removed"]} => persist_refuse(d, "none")
     {ok: 1, row: [_, n, _, _]}         => persist_put(d, [email, n, "", "removed"])
@@ -125,7 +125,7 @@ fn st_member_add(h: FdbTeam, plan: str, email: str, pass: str, role: str) -> str
         if c.ok == 1 then "" else if c.err == "taken" or c.err == "full" then c.err else "the data: " + c.err
 
 ## --- projects: a removed one keeps its row and its number, because results will name it ----------------------------------------------
-fn st_active(rows) = match rows
+fn st_active(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, name, source, commands, "active", _] => Cons({number: toint(n), name: name, source: source, commands: commands}, st_active(t))
@@ -136,7 +136,7 @@ fn st_projects(h: FdbTeam) =
         Nil
     else
         st_active(persist_rows(t))
-fn st_project_add_in(d, plan: str, name: str, source: str, commands: str) =
+fn st_project_add_in(d: FdbTable, plan: str, name: str, source: str, commands: str) =
     let rows = persist_rows(d) in
     if core_may_add(list_len(st_active(rows)), core_plan_projects(plan)) then persist_put(d, [str(list_len(rows) + 1), name, source, commands, "active", str(os_unix_time())])
     else persist_refuse(d, "full")
@@ -146,7 +146,7 @@ fn st_project_add(h: FdbTeam, plan: str, name: str, source: str, commands: str) 
     if t.ok != 1 then "the data: " + t.err
     else let c = persist_change(t, fn(d) => st_project_add_in(d, plan, name, source, commands)) in
         if c.ok == 1 then "" else if c.err == "full" then c.err else "the data: " + c.err
-fn st_project_remove_in(d, number: int) = match persist_get(d, [str(number)])
+fn st_project_remove_in(d: FdbTable, number: int) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, name, source, commands, "active", created]} => persist_put(d, [n, name, source, commands, "removed", created])
     _                                                            => persist_refuse(d, "no such project")
 fn st_project_remove(h: FdbTeam, number: int) -> bool =
@@ -204,7 +204,7 @@ fn st_run_def() = fdb_def("run", [st_col("number", "int"), st_col("project", "in
 fn st_job_def() = fdb_def("job", [st_col("number", "int"), st_col("tenant", "int"), st_col("run", "int"), st_col("item", "int"), st_col("state", "str"), st_col("taker", "str"), st_col("until", "int")], 1)
 
 fn st_no_project() = {ok: false, number: 0, name: "", source: "", commands: ""}
-fn st_project_row(t, number: int) = match persist_get(t, [str(number)])
+fn st_project_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, name, source, commands, "active", _]} => {ok: true, number: number, name: name, source: source, commands: commands}
     _                                                      => st_no_project()
 ## an active project of this tenant
@@ -215,7 +215,7 @@ fn st_project(h: FdbTeam, number: int) =
     else
         st_project_row(t, number)
 
-fn st_cases_of(rows, project: str) = match rows
+fn st_cases_of(rows: FdbRows, project: str) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, p, tree, command, expect, code, text, "active", _] => if p == project then
@@ -229,7 +229,7 @@ fn st_cases(h: FdbTeam, project: int) =
         Nil
     else
         st_cases_of(persist_rows(t), str(project))
-fn st_case_add_in(d, plan: str, row) =
+fn st_case_add_in(d: FdbTable, plan: str, row) =
     let n = list_len(persist_rows(d)) in
     if core_may_add(n, core_plan_cases(plan)) then
         persist_put(d, Cons(str(n + 1), row))
@@ -247,7 +247,7 @@ fn st_run_add(h: FdbTeam, project: int, delivery: str, by: int) -> int =
     let t = fdb_table(h, st_run_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(project), delivery, str(by), str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_runs_of(rows) = match rows
+fn st_runs_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, p, delivery, _, _] => Cons({number: toint(n), project: toint(p), delivery: delivery}, st_runs_of(t))
@@ -281,7 +281,7 @@ fn st_comparison_def() = fdb_def("comparison", [st_col("number", "int"), st_col(
 fn st_runner_def() = fdb_def("runner_node", [st_col("key_hash", "str"), st_col("name", "str"), st_col("system", "str"), st_col("created", "int")], 1)
 
 fn st_no_run() = {ok: false, number: 0, project: 0, delivery: ""}
-fn st_run_row(t, number: int) = match persist_get(t, [str(number)])
+fn st_run_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, p, delivery, _, _]} => {ok: true, number: number, project: toint(p), delivery: delivery}
     _                                    => st_no_run()
 fn st_run(h: FdbTeam, number: int) =
@@ -291,7 +291,7 @@ fn st_run(h: FdbTeam, number: int) =
     else
         st_run_row(t, number)
 fn st_no_case() = {ok: false, number: 0, project: 0, tree: "", command: "", expect: "", code: "", text: ""}
-fn st_case_row(t, number: int) = match persist_get(t, [str(number)])
+fn st_case_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, p, tree, command, expect, code, text, "active", _]} => {ok: true, number: number, project: toint(p), tree: tree, command: command, expect: expect, code: code, text: text}
     _                                                                   => st_no_case()
 fn st_case(h: FdbTeam, number: int) =
@@ -301,7 +301,7 @@ fn st_case(h: FdbTeam, number: int) =
     else
         st_case_row(t, number)
 
-fn st_attempts(rows, item: str) -> int = match rows
+fn st_attempts(rows: FdbRows, item: str) -> int = match rows
     Nil        => 0
     Cons(h, t) => match h
         [i, _, _, _, _, _, _] => (if i == item then 1 else 0) + st_attempts(t, item)
@@ -310,7 +310,7 @@ fn st_attempts(rows, item: str) -> int = match rows
 fn st_result_add(h: FdbTeam, run: int, item: int, tool_ok: bool, outcome: str, ms: int, log: str) -> bool =
     let t = fdb_table(fdb_run(h, run), st_result_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(item), str(st_attempts(persist_rows(d), str(item)) + 1), (if tool_ok then "1" else "0"), outcome, str(ms), log, str(os_unix_time())])).ok == 1
-fn st_results_of(rows) = match rows
+fn st_results_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [i, a, ok, outcome, ms, log, _] => Cons({item: toint(i), attempt: toint(a), tool_ok: ok == "1", outcome: outcome, ms: toint(ms), log: log}, st_results_of(t))
@@ -328,12 +328,12 @@ fn st_count_of(rs, item: int, outcome: str) -> int = match rs
 fn st_outcome(rs, item: int) -> int = core_outcome(st_count_of(rs, item, "pass"), st_count_of(rs, item, "fail"))
 
 ## the verdicts of a comparison, written whole in one change over what an unfinished one left; then its row. vs: [{item, verdict}]
-fn st_verdicts_drop(d, rows, c: str) = match rows
+fn st_verdicts_drop(d: FdbTable, rows: FdbRows, c: str) = match rows
     Nil        => d
     Cons(h, t) => match h
         [k, i, _] => st_verdicts_drop(if k == c then persist_del(d, [k, i]) else d, t, c)
         _         => st_verdicts_drop(d, t, c)
-fn st_verdicts_put(d, vs, c: str) = match vs
+fn st_verdicts_put(d: FdbTable, vs, c: str) = match vs
     Nil        => d
     Cons(h, t) => st_verdicts_put(persist_put(d, [c, str(h.item), h.verdict]), t, c)
 fn st_count_v(vs, name: str) -> int = match vs
@@ -351,7 +351,7 @@ fn st_comparison_add(h: FdbTeam, before: int, after: int, vs) -> int =
     else if persist_change(ct, fn(d) => if list_len(persist_rows(d)) + 1 == n then persist_put(d, st_comparison_row(n, before, after, vs)) else persist_refuse(d, "another comparison took the number")).ok == 1 then n
     else 0
 fn st_no_comparison() = {ok: false, number: 0, before: 0, after: 0, regressed: 0, fixed: 0, same_pass: 0, same_fail: 0, flaky: 0, broken_before: 0, not_judged: 0}
-fn st_comparison_of(t, number: int) = match persist_get(t, [str(number)])
+fn st_comparison_of(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, b, a, reg, fix, sp, sf, fl, bb, nj, _]} => {ok: true, number: number, before: toint(b), after: toint(a), regressed: toint(reg), fixed: toint(fix), same_pass: toint(sp), same_fail: toint(sf),
                                                                   flaky: toint(fl), broken_before: toint(bb), not_judged: toint(nj)}
     _                                                        => st_no_comparison()
@@ -361,7 +361,7 @@ fn st_comparison(h: FdbTeam, number: int) =
         st_no_comparison()
     else
         st_comparison_of(t, number)
-fn st_verdicts_of(rows, c: str) = match rows
+fn st_verdicts_of(rows: FdbRows, c: str) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [k, i, v] => if k == c then Cons({item: toint(i), verdict: v}, st_verdicts_of(t, c)) else st_verdicts_of(t, c)
@@ -377,7 +377,7 @@ fn st_verdicts(h: FdbTeam, c) =
 fn st_runner_add(db: FdbData, key_hash: str, name: str, system: str) -> bool =
     let t = fdb_shared(db, st_runner_def()) in
     t.ok == 1 and persist_set(t, [key_hash, name, system, str(os_unix_time())]).ok == 1
-fn st_runner_row(t, key_hash: str) = match persist_get(t, [key_hash])
+fn st_runner_row(t: FdbTable, key_hash: str) = match persist_get(t, [key_hash])
     {ok: 1, row: [_, name, system, _]} => {ok: true, name: name, system: system}
     _                                  => {ok: false, name: "", system: ""}
 fn st_runner(db: FdbData, key_hash: str) =
@@ -392,7 +392,7 @@ fn st_token_def() = fdb_def("api_token", [st_col("key_hash", "str"), st_col("slu
 fn st_token_add(db: FdbData, key_hash: str, slug: str, email: str, name: str) -> bool =
     let t = fdb_shared(db, st_token_def()) in
     t.ok == 1 and persist_set(t, [key_hash, slug, email, name, str(os_unix_time())]).ok == 1
-fn st_token_row(t, key_hash: str) = match persist_get(t, [key_hash])
+fn st_token_row(t: FdbTable, key_hash: str) = match persist_get(t, [key_hash])
     {ok: 1, row: [_, slug, email, _, _]} => {ok: true, slug: slug, email: email}
     _                                    => {ok: false, slug: "", email: ""}
 fn st_token(db: FdbData, key_hash: str) =
@@ -407,7 +407,7 @@ fn st_audit_def() = fdb_def("audit_event", [st_col("number", "int"), st_col("at"
 fn st_audit_add(h: FdbTeam, who: str, from: str, what: str) -> bool =
     let t = fdb_table(h, st_audit_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(os_unix_time()), who, from, what])).ok == 1
-fn st_audit_of(rows) = match rows
+fn st_audit_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, at, who, from, what] => Cons({number: toint(n), at: toint(at), who: who, from: from, what: what}, st_audit_of(t))
@@ -424,7 +424,7 @@ fn st_sig_def() = fdb_def("error_signature", [st_col("number", "int"), st_col("g
 fn st_sig_add(h: FdbTeam, gap: int, code: str, text: str) -> bool =
     let t = fdb_table(h, st_sig_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(gap), code, text])).ok == 1
-fn st_sigs_of(rows) = match rows
+fn st_sigs_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [_, gap, code, text] => Cons({gap: toint(gap), code: code, text: text}, st_sigs_of(t))
@@ -438,7 +438,7 @@ fn st_shrink_add(h: FdbTeam, item: int, delivery: str) -> int =
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(item), delivery, "asked", "0", "0", "", ""])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
 fn st_no_shrink() = {ok: false, number: 0, item: 0, delivery: "", state: "", before: 0, after: 0, source: "", note: ""}
-fn st_shrink_row(t, number: int) = match persist_get(t, [str(number)])
+fn st_shrink_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, item, delivery, state, before, after, source, note]} => {ok: true, number: number, item: toint(item), delivery: delivery, state: state, before: toint(before), after: toint(after), source: source, note: note}
     _                                                                    => st_no_shrink()
 fn st_shrink(h: FdbTeam, number: int) =
@@ -448,7 +448,7 @@ fn st_shrink(h: FdbTeam, number: int) =
     else
         st_shrink_row(t, number)
 ## only a request that is still asked is answered, and once
-fn st_shrink_set_in(d, number: int, state: str, before: int, after: int, source: str, note: str) = match persist_get(d, [str(number)])
+fn st_shrink_set_in(d: FdbTable, number: int, state: str, before: int, after: int, source: str, note: str) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, item, delivery, "asked", _, _, _, _]} => persist_put(d, [n, item, delivery, state, str(before), str(after), source, note])
     _                                                      => persist_refuse(d, "not asked")
 fn st_shrink_set(h: FdbTeam, number: int, state: str, before: int, after: int, source: str, note: str) -> bool =
@@ -464,13 +464,13 @@ fn st_hook_add(h: FdbTeam, url: str, key: str) -> int =
     let t = fdb_table(h, st_hook_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), url, key, "on", str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_hooks_of(rows) = match rows
+fn st_hooks_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, url, key, state, _] => Cons({number: toint(n), url: url, key: key, state: state}, st_hooks_of(t))
         _                          => st_hooks_of(t)
 fn st_hooks(h: FdbTeam) = let t = fdb_table(h, st_hook_def()) in if t.ok != 1 then Nil else st_hooks_of(persist_rows(t))
-fn st_hook_off_in(d, number: int) = match persist_get(d, [str(number)])
+fn st_hook_off_in(d: FdbTable, number: int) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, url, key, "on", at]} => persist_put(d, [n, url, key, "off", at])
     _                                        => persist_refuse(d, "no such hook that is on")
 fn st_hook_off(h: FdbTeam, number: int) -> bool =
@@ -485,7 +485,7 @@ fn st_signin(h: FdbTeam, email: str) =
     else match persist_get(t, [email])
         {ok: 1, row: [_, fails, last]} => {fails: toint(fails), last: toint(last)}
         _                              => {fails: 0, last: 0}
-fn st_signin_failed_in(d, email: str, now: int) = match persist_get(d, [email])
+fn st_signin_failed_in(d: FdbTable, email: str, now: int) = match persist_get(d, [email])
     {ok: 1, row: [_, fails, last]} => persist_put(d, [email, str(core_signin_fails(toint(fails), toint(last), now)), str(now)])
     _                              => persist_put(d, [email, "1", str(now)])
 fn st_signin_failed(h: FdbTeam, email: str, now: int) -> bool =
@@ -528,7 +528,7 @@ fn st_gap_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) -> 
     let t = fdb_table(h, st_gap_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), title, text, done_when, issue, str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_gaps_of(rows) = match rows
+fn st_gaps_of(rows: FdbRows) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, title, text, done_when, issue, _] => Cons({number: toint(n), title: title, text: text, done_when: done_when, issue: issue}, st_gaps_of(t))
@@ -537,7 +537,7 @@ fn st_gaps(h: FdbTeam) = let t = fdb_table(h, st_gap_def()) in if t.ok != 1 then
 fn st_gap_link(h: FdbTeam, gap: int, item: int) -> bool =
     let t = fdb_table(h, st_gap_case_def()) in
     t.ok == 1 and persist_set(t, [str(gap), str(item)]).ok == 1
-fn st_gap_items_of(rows, gap: str) = match rows
+fn st_gap_items_of(rows: FdbRows, gap: str) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [g, i] => if g == gap then Cons(toint(i), st_gap_items_of(t, gap)) else st_gap_items_of(t, gap)
@@ -553,7 +553,7 @@ fn st_gap_items(h: FdbTeam, gap: int) =
 fn st_gap_state_set(h: FdbTeam, gap: int, delivery: str, state: str, run: int) -> bool =
     let t = fdb_table(h, st_gap_state_def()) in
     t.ok == 1 and persist_set(t, [str(gap), delivery, state, str(run)]).ok == 1
-fn st_gap_states_of(rows, gap: str) = match rows
+fn st_gap_states_of(rows: FdbRows, gap: str) = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [g, delivery, state, run] => if g == gap then
