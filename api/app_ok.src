@@ -425,6 +425,26 @@ fn ok_desk(p) =
     ok_has(all, "gap 1: lume inside the box [#1]") and ok_has(all, "by the client") and ok_has(found, "The gaps whose signature this message holds:") and ok_has(found, "gap 1: lume inside the box [#1]") and
     ok_hasnt(found, "by the client") and ok_hasnt(ui_said(theirs), "lume inside the box") and ok_is(ui_state(none).note, "The service refused the token.")
 
+## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
+## after the 15 minutes the right password enters
+fn ok_wrong(p, slug, email, n) =
+    if n <= 0 then
+        ""
+    else
+        str((ok_login(p, slug, email, "not the password")).status) + " " + ok_wrong(p, slug, email, n - 1)
+fn ok_guessing(p, dir) =
+    let five = ok_wrong(p, "beta", "bia@example.com", 5) in
+    let waits = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
+    let other = ok_login(p, "acme", "ana@example.com", "a long pass 1") in
+    let ghost = ok_wrong(p, "beta", "nobody@example.com", 6) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, (st_tenant(db, "beta")).number) in
+    let rows = str((st_signin(h, "bia@example.com")).fails) + " " + str((st_signin(h, "nobody@example.com")).fails) in
+    let soon = auth_login(db, "beta", "bia@example.com", "a long pass 1", os_unix_time() + 800) in
+    let later = auth_login(db, "beta", "bia@example.com", "a long pass 1", os_unix_time() + 901) in
+    let again = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
+    ok_is(five + "| " + str(waits.status) + " " + str(other.status) + " | " + rows + " | " + str(soon.ok) + " " + str(later.ok) + " " + str((st_signin(h, "bia@example.com")).fails) + " " + str(again.status), "401 401 401 401 401 | 401 303 | 5 0 | 0 1 0 303") and ok_has(waits.body, "waits 15 minutes")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -446,6 +466,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

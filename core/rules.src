@@ -217,3 +217,17 @@ fn core_version_less(a: str, b: str) -> bool = core_parts_less(str_split(a, ".")
 fn test_gap_states() = core_gap_state(2, 2, 0, false) == 2 and core_gap_state(2, 1, 1, false) == 1 and core_gap_state(2, 1, 1, true) == 3 and core_gap_state(2, 1, 0, false) == 0 and core_gap_state(0, 0, 0, true) == 0 and core_gap_state_name(3) == "reopened"
 fn test_versions() = core_version_less("2026.52", "2026.52.1") and core_version_less("2026.52.1", "2026.100") and core_version_less("2026.51.35", "2026.52") and (not core_version_less("2026.52", "2026.52")) and
     (not core_version_less("2026.100", "2026.52.1")) and not core_version_less("2026.52.1", "2026.52")
+
+## --- wrong passwords: after five in a row an account waits 15 minutes, whatever is typed; a right one, or the 15 minutes, start the count again ---
+## the seconds an account still waits, from how many passwords were wrong and when the last one was
+fn core_signin_wait(fails: int, last: int, now: int) -> int
+    ensures result >= 0 and result <= 900
+    = if fails < 5 or now >= last + 900 then 0 else if now < last then 900 else last + 900 - now
+## how many are wrong after one more
+fn core_signin_fails(fails: int, last: int, now: int) -> int
+    ensures result >= 1
+    = if fails < 1 or now >= last + 900 then 1 else fails + 1
+law core_fewer_than_five_wrong_passwords_never_wait(fails: int, last: int, now: int) = if fails < 5 then core_signin_wait(fails, last, now) == 0 else true
+law core_the_wait_of_an_account_ends(fails: int, last: int) = core_signin_wait(fails, last, last + 900) == 0
+law core_five_wrong_passwords_wait(last: int) = core_signin_wait(5, last, last) == 900
+fn test_wrong_passwords() = core_signin_wait(4, 100, 100) == 0 and core_signin_wait(5, 100, 100) == 900 and core_signin_wait(7, 100, 999) == 1 and core_signin_wait(7, 100, 1000) == 0 and core_signin_wait(5, 100, 50) == 900 and core_signin_fails(0, 0, 100) == 1 and core_signin_fails(4, 100, 200) == 5 and core_signin_fails(9, 100, 1000) == 1

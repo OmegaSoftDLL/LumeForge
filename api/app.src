@@ -49,13 +49,13 @@ fn fa_signup(s, q) =
     else
         fa_fail(r.err)
 fn fa_login(s, q) =
-    let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
+    let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password"), os_unix_time()) in
     if r.ok then
         fa_entered(s, q, r.who)
     else if r.err != "" then
         fa_fail(r.err)
     else
-        fa_home(401, "The team, the e-mail or the password is not right.")
+        fa_home(401, "The team, the e-mail or the password is not right. After five wrong passwords in a row an account waits 15 minutes.")
 
 ## the pages of a team; who is not signed in goes to the first page
 ## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team

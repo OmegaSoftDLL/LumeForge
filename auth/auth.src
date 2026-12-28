@@ -6,7 +6,8 @@
 ##   auth_start(s, q, answer, w)         the answer with a new session for w
 ##   auth_signup(db, slug, name, email, pw) -> {ok, err, who}     a new tenant and its owner. err: "slug", "name", "email", "password"
 ##                                       (what was typed is not right), "taken", or a failure of ours
-##   auth_login(db, slug, email, pw) -> {ok, err, who}            err "" when the team, the e-mail or the password is not right
+##   auth_login(db, slug, email, pw, now) -> {ok, err, who}       err "" when the team, the e-mail or the password is not right, or the
+##                                       account waits: five wrong passwords in a row make it wait 15 minutes (core_signin_wait)
 ##                                       (never which), or a failure of ours
 use std/httpd
 use std/session
@@ -52,13 +53,19 @@ fn auth_signup(db, slug: str, name: str, email: str, pw: str) =
                 else {ok: true, err: "", who: auth_person({number: r.number, slug: slug, name: name, plan: "free"}, 1, email, "owner")}
 
 ## the same work, and about the same time, for a team, an e-mail or a password that is wrong
-fn auth_login(db, slug: str, email: str, pw: str) =
+## the password is checked even while the account waits, so the answer takes the same time; while it waits nothing is counted
+fn auth_login(db, slug: str, email: str, pw: str, now: int) =
     let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
-    let m = if t.ok then st_member(fdb_tenant(db, t.number), email) else st_no_member("") in
+    let h = fdb_tenant(db, t.number) in
+    let m = if t.ok then st_member(h, email) else st_no_member("") in
+    let f = if m.ok then st_signin(h, email) else {fails: 0, last: 0} in
+    let waits = core_signin_wait(f.fails, f.last, now) > 0 in
     let good = password_verify(if m.ok then m.pass else password_dummy(), pw) in
-    if t.ok and m.ok and good then
+    if t.ok and m.ok and good and not waits then
+        let z = if f.fails > 0 then st_signin_clear(h, email) else true in
         {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
     else
+        let z = if m.ok and not waits then st_signin_failed(h, email, now) else true in
         auth_no(if t.err != "" then t.err else m.err)
 
 ## a runner shows its key (Authorization: Bearer KEY); it is known by the SHA-256 of the key, which is all that is kept
