@@ -69,7 +69,7 @@ fn fa_noted(q: AuthAsked, w: CoreWho, a) =
     else
         let z = os_fd_write(2, "lumeforge: an audit event was not written: " + q.method + " " + q.path + "\n") in
         a
-fn fa_in(s, q: AuthAsked, f) =
+fn fa_in(s, q: AuthAsked, f: fn(CoreWho)) =
     let w = auth_who(s, q) in
     if w.signed then
         session_keep(s, q, fa_noted(q, w, f(w)))
@@ -126,7 +126,7 @@ fn fa_me(w: CoreWho) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name"
 ## --- cases and runs of a project, as JSON ---------------------------------------------------------------------------------------------
 fn fa_err(status: int, msg: str) = httpd_json(status, json_write(jv_obj([jv_field("error", jv_str(msg))])))
 ## the session of a person, or the token of a program that speaks as a member
-fn fa_api(s, q: AuthAsked, f) =
+fn fa_api(s, q: AuthAsked, f: fn(CoreWho)) =
     let w = auth_who(s, q) in
     let b = if w.signed then w else auth_bearer(q.env, q) in
     if w.signed then
@@ -135,7 +135,7 @@ fn fa_api(s, q: AuthAsked, f) =
         fa_noted(q, b, f(b))
     else
         fa_err(401, "sign in first, or send a token")
-fn fa_json(s, q: AuthAsked, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
+fn fa_json(s, q: AuthAsked, f: fn(CoreWho)) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
 fn fa_event_json(e: StEvent) = jv_obj([jv_field("number", jv_int(e.number)), jv_field("at", jv_int(e.at)), jv_field("who", jv_str(e.who)), jv_field("from", jv_str(e.from)), jv_field("what", jv_str(e.what))])
 fn fa_audit(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then
@@ -457,7 +457,7 @@ fn fa_gap_case_web(q: AuthAsked, w: CoreWho) =
 ## --- evidence: the report of a comparison, signed; and the public key that checks it. sign: {sk, pk} in hex, empty on a server with no key
 fn fa_signed(q: AuthAsked, w: CoreWho, sign: EvKey) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
-    if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report(r.c, r.verdicts, sign.sk, sign.pk))
+    if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report({number: r.c.number, before: r.c.before, after: r.c.after}, r.verdicts, sign.sk, sign.pk))
 
 ## --- MCP: an agent asks with the token (or the session) of a member. Nothing is changed through it, so it is not an audit event ------------
 fn fa_mcp(s, q: AuthAsked) =

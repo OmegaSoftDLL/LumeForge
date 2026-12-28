@@ -90,7 +90,7 @@ fn run_file(cfg: RunCfg, job: int, claim: str, hash: str) =
         let z = if cfg.cache != "" and a.ok and a.status == 200 and run_hash_ok(hash, 0) and sha256(a.body) == hash then fs_write_sync(kept, a.body) else 0 in
         a
 ## every file of the job, read from the service and written under the box; "" or what failed
-fn run_files(cfg: RunCfg, box, job: int, claim: str, files, i: int) -> str =
+fn run_files(cfg: RunCfg, box: RedBox, job: int, claim: str, files, i: int) -> str =
     if i >= json_len(files) then "" else
         let path = json_str(json_get(json_at(files, i), "path")) in
         let hash = json_str(json_get(json_at(files, i), "hash")) in
@@ -106,7 +106,7 @@ fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time l
 fn run_no(err: str, job: int) -> RunDone = {did: true, err: err, job: job, outcome: ""}
 ## a job is its runner's for 600 s; making a program smaller can take longer, so every two minutes of it the runner asks for 600 s more.
 ## When the service refuses (the job went to another), the work goes on and its answer is refused at the end
-fn run_renew(cfg: RunCfg, job: int, claim: str, last, now: int) -> int =
+fn run_renew(cfg: RunCfg, job: int, claim: str, last: cell[int], now: int) -> int =
     if now - last.get() < 120 then 0 else let z = last.set(now) in if run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/renew", [run_kv("claim", claim)]).status == 200 then 1 else 0
 ## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
 ## (reduce) with the others as they are, and the answer goes to /shrunk
