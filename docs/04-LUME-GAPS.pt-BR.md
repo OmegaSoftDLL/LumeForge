@@ -5,7 +5,24 @@ Para os desenvolvedores da Lume. Cada item traz um programa pequeno que mostra o
 1. **Nada entra neste documento sem issue no GitHub.** Cada pendência, dívida ou pedido tem a sua, com o rótulo `lume-toolchain`, e o número fica ao lado do item.
 2. **Um problema da linguagem nunca é contornado**, nem com outra linguagem nem com um desvio em Lume. O que depende dele para, com o número da issue, e o trabalho segue em outra parte até a solução vir dos desenvolvedores da Lume.
 
-Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026.52 (2187f5d9)`.
+Entrega instalada: `lume 1.3.0`, `2026.52.8 (8044764f)`; o estudo começou na `2026.52 (2187f5d9)`.
+
+## O que mais pesa hoje, em ordem (28/12/2026, entrega 2026.52.8)
+
+Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um tem item e issue; a ordem é a de quanto custam a quem escreve um serviço em Lume.
+
+| # | Ponto fraco | O que custa | Item | Issue |
+|:-:|---|---|:-:|---|
+| 1 | Um nome de tipo que ninguém declarou é aceito em silêncio | Uma letra trocada desliga a conferência da função, e nada avisa | 22 | [#35](https://github.com/OmegaSoftDLL/LumeForge/issues/35) |
+| 2 | Não dá para exigir tipo em tudo: o cliente gerado é recusado e a biblioteca não dá nome aos seus valores | `typed = "public"` existe desde a 2026.52.6 (issue #2) e continua desligado: 99 parâmetros sem tipo no LumeForge, 36 do cliente gerado e 63 com valores da biblioteca | 21 | [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34) |
+| 3 | Erro de tipo apontado no lugar errado | Quem corrige abre um arquivo da instalação ou uma declaração que está certa; uma segunda chamada errada nem aparece | 23 | [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36) |
+| 4 | `lume check` explode em tempo com `push` num laço | Um programa certo de 40 linhas não pode ser conferido: morto aos 120 s | 19 | [#32](https://github.com/OmegaSoftDLL/LumeForge/issues/32) |
+| 5 | O banco sem servidor guarda a tabela inteira na memória e grava uma mudança por vez | Limita o número de clientes e obriga a uma só máquina | 24 | [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9) |
+| 6 | Expressão regular sem motor de tempo linear | 26 letras num padrão comum levam mais de 45 s; com limite, a resposta é "limite atingido" | 6 | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) |
+| 7 | Nenhum programa que usa `std/http` ou `std/httpd` tem certificado inteiro | O servidor do LumeForge não pode ser entregue com `.lcert` por duas leis do `std/deflate` | 4 | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
+| 8 | Entregas intermediárias não podem ser baixadas | Achar em que entrega algo quebrou só funciona entre versões públicas | P4 | [#7](https://github.com/OmegaSoftDLL/LumeForge/issues/7) |
+| 9 | `httpd_openapi` não descreve um serviço real | A descrição do serviço continua escrita à mão | 20 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33) |
+| 10 | Pasta de `write:` continua gravável na caixa, no Windows | Uma execução confinada herda permissão da anterior | 18 | [#31](https://github.com/OmegaSoftDLL/LumeForge/issues/31) |
 
 ## Itens abertos
 
@@ -293,6 +310,25 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Terceiro caso (28/12, comentado na issue):** `study/m3.src`: um argumento errado numa instrução do próprio arquivo (`print m3_len(7)`, linhas 10 e 11) é apontado em `m3.src:6:4`, a linha onde a função é declarada, e a segunda chamada errada não é apontada. A mesma chamada dentro de uma função é apontada na linha e coluna dela.
 - **Pronto quando:** `lume check study/m1.src` aponta `m1.src:7` e `lume check study/m2.src` aponta `m2.src:8`; `lume check study/m3.src` aponta as linhas 10 e 11.
 
+### 24. O banco sem servidor: tabela inteira na memória, uma mudança por vez, uma só máquina — [#9](https://github.com/OmegaSoftDLL/LumeForge/issues/9)
+
+- **Programas:** `study/p1.src` e `study/p2.src`
+- **Comando:** `lume build study/p1.src -o p1`, depois `p1 t.tbl 100000`; `lume build study/p2.src -o p2`, depois quatro `p2 inc t.tbl 300` ao mesmo tempo.
+- **Esperado:** abrir uma tabela e ler uma linha custa o que custa a linha, e programas que esperam a mesma trava dividem uma gravação em disco.
+- **Aconteceu (medido de novo na 2026.52.8, Windows):**
+
+  | linhas | gravar tudo numa mudança | abrir de novo | ler uma por chave (tabela já aberta) |
+  |---|---|---|---|
+  | 1.000 | 25 ms | 29 ms | 54 µs |
+  | 10.000 | 199 ms | 137 ms | 67 µs |
+  | 100.000 | 2.644 ms | 884 ms | 50 µs |
+
+  Mudanças de uma linha: um programa, 300 em 5,2 s (cerca de 17 ms cada); quatro programas, 1.200 em 21,7 s (cerca de 18 ms cada). Quatro programas juntos não gravam mais por segundo do que um. Na 2026.52 tínhamos medido 31 ms com quatro. O resultado é sempre exato (`counter=1200`).
+- **O que procuramos antes de pedir:** `lume manual ai for database`, `for storage`, `for table`, `for queue` e `for index`, e os nomes dos módulos da instalação. Sem servidor achamos `persist` e `kv`, e os dois guardam tudo na memória; `kv` regrava o arquivo inteiro a cada `kv_save`.
+- **Por que importa:** o LumeForge é um serviço com dados só em Lume. Serve para os primeiros clientes; cada processo novo paga a abertura da tabela, e o total de gravações por segundo não cresce com mais processos.
+- **O que não fazemos:** nenhum índice nosso em disco nem banco de fora.
+- **O que pedimos, do menor para o maior:** (1) uma gravação em disco para todos os que esperam a trava; (2) ler uma chave sem carregar a tabela; (3) índice em disco; (4) fila, sessão e trava entre máquinas sem PostgreSQL.
+- **Pronto quando:** quatro `p2 inc` ao mesmo tempo terminam em menos de metade do tempo de hoje; uma tabela de 10 milhões de linhas abre em menos de 1 s e responde uma chave em menos de 1 ms; dois servidores em máquinas diferentes usam os mesmos dados.
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
@@ -429,6 +465,7 @@ Sete pontos que pesam no projeto inteiro, não num programa só. Cada um diz o q
 - **Por que importa aqui.** O LumeForge promete evidência confiável; o próprio serviço não pode cair em execução por um erro que o compilador viu passar. E a nota de solidez (F10) vai contar exatamente estes casos.
 - **O que pedimos.** (1) `lume check --no-any`, ou equivalente, que recuse parâmetro sem tipo e `any` em assinatura pública, ligável por projeto no `lume.toml`. (2) Inferir o tipo do parâmetro pelo uso quando ele é único (`x / 2` pede número) e recusar a chamada com texto. (3) Tipar `std/json`, `std/httpd`, `std/session` e `std/persist`, que são a base de um serviço.
 - **Pronto quando:** `study/wrong3.src` é recusado no `lume check` com a linha da chamada, e um projeto consegue exigir zero `any` nas próprias assinaturas.
+- **Respondido na 2026.52.6, em parte:** `study/wrong3.src` é recusado (T0604) e `[check] typed` existe. Falta o pedido (3), os tipos da biblioteca: issue [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34), item 21.
 
 ### P3. O dialeto é estreito: o código é moldado pelo compilador
 
