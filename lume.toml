@@ -7,3 +7,7 @@ edition = "2026"
 allow = ["io", "net"]
 
 [dependencies]
+
+# an odd brace in a text (W0006) refuses the program. typed = "public" is not on yet: it asks a type of every parameter (133 in store alone)
+[check]
+braces = "error"
