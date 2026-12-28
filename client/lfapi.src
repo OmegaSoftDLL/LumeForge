@@ -57,6 +57,28 @@ type LfapiLog = {
 }
 
 @derive(Serde)
+type LfapiHook = {
+    number: int,
+    url: str,
+    state: str
+}
+
+@derive(Serde)
+type LfapiHookMade = {
+    number: int,
+    secret: str
+}
+
+@derive(Serde)
+type LfapiHookLine = {
+    number: int,
+    state: str,
+    tries: int,
+    status: int,
+    note: str
+}
+
+@derive(Serde)
 type LfapiShrink = {
     number: int,
     case: int,
@@ -175,6 +197,26 @@ fn lfapi_runs(c) -> [LfapiRun] ! ApiError
 fn lfapi_results(c, id: int) -> [LfapiResult] ! ApiError
     let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/results", Nil, Nil, "", "")?
     api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiResult.from_value(e0_.j))))?
+
+# GET /api/hooks
+fn lfapi_hooks(c) -> [LfapiHook] ! ApiError
+    let a_ = api_send(c, "GET", "/api/hooks", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiHook.from_value(e0_.j))))?
+
+# POST /api/hooks   payload: [{k, v}]   of url
+fn lfapi_hook_add(c, payload: any) -> LfapiHookMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/hooks", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiHookMade.from_value(p_.j))?
+
+# POST /api/hooks/{id}/remove   payload: [{k, v}]
+fn lfapi_hook_off(c, id: int, payload: any) -> ApiJson ! ApiError
+    let a_ = api_send(c, "POST", "/api/hooks/" + api_seg(str(id)) + "/remove", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => ApiJson.from_value(p_.j))?
+
+# GET /api/hooks/{id}/sent
+fn lfapi_hook_sent(c, id: int) -> [LfapiHookLine] ! ApiError
+    let a_ = api_send(c, "GET", "/api/hooks/" + api_seg(str(id)) + "/sent", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiHookLine.from_value(e0_.j))))?
 
 # GET /api/logs/{hash}
 fn lfapi_log(c, hash: str) -> LfapiLog ! ApiError

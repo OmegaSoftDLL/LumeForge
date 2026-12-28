@@ -15,6 +15,7 @@ use ../cli/forge
 use ../client/lfapi
 use ../desktop/desk
 use ../runner/runner
+use ../hooks/hooks
 use std/json
 use std/uikit
 use std/apiclient
@@ -575,6 +576,47 @@ fn ok_port(f, n) =
     else
         let z = os_sleep_ms(50) in
         ok_port(f, n - 1)
+## hooks: who manages a team writes an https address; when the last job of a run is done a line waits for it, and only for that team;
+## the sender (played here, so nothing leaves this machine) signs what it sends with the secret shown once
+fn ok_all_done(p, delivery, n) =
+    let t = ok_rgo(p, "POST", "/runner/take", "test-runner-key", [ok_kv("delivery", delivery)]) in
+    if t.status != 200 or n > 50 then n
+    else let d = ok_done(p, ok_job(t), ok_claim(t), "1", "42", "5") in ok_all_done(p, delivery, n + 1)
+fn ok_hooks(p, dir) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cd = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let plain = ok_go(p, "POST", "/api/hooks", cb, [ok_kv("url", "http://example.com/hook")]) in
+    let made = ok_go(p, "POST", "/api/hooks", cb, [ok_kv("url", "https://example.com/hook")]) in
+    let key = str_between(made.body, "\"secret\":\"", "\"") in
+    let viewer = ok_go(p, "GET", "/api/hooks", cd, Nil) in
+    let viewer_add = ok_go(p, "POST", "/api/hooks", cd, [ok_kv("url", "https://example.com/caio")]) in
+    let nobody = ok_go(p, "GET", "/api/hooks", "", Nil) in
+    let list = ok_go(p, "GET", "/api/hooks", cb, Nil) in
+    let run = ok_run(p, cb, project, "2026.77.1") in
+    let jobs = ok_all_done(p, "2026.77.1", 0) in
+    let waits = ok_go(p, "GET", "/api/hooks/1/sent", cb, Nil) in
+    let theirs = ok_go(p, "GET", "/api/hooks/1/sent", ca, Nil) in
+    let none = ok_go(p, "GET", "/api/hooks", ca, Nil) in
+    let seen = dir + ".hook" in
+    let now = os_unix_time() + 5 in
+    let sent = hk_drain(fdb_open(dir), now, fn(url, hs, body) => let z = fs_write_sync(seen, url + "\n" + (match hs
+                                                                                                             [_, _, _, sig] => sig.v
+                                                                                                             _              => "?") + "\n" + body) in {ok: true, status: 200, err: ""}) in
+    let got = str_lines(fs_read_file(seen)) in
+    let z = fs_remove(seen) in
+    let after = ok_go(p, "GET", "/api/hooks/1/sent", cb, Nil) in
+    let off = ok_go(p, "POST", "/api/hooks/1/remove", cb, Nil) in
+    let again = ok_go(p, "POST", "/api/hooks/1/remove", cb, Nil) in
+    let last = ok_go(p, "GET", "/api/hooks", cb, Nil) in
+    ok_is(str(plain.status) + " " + str(made.status) + " " + str(count(key) >= 32) + " " + str(viewer.status) + " " + str(viewer_add.status) + " " + str(nobody.status) + " " + str(run.status) + " " + str(jobs > 0), "422 201 1 403 403 401 201 1") and
+    ok_is(list.body, "[{\"number\":1,\"url\":\"https://example.com/hook\",\"state\":\"on\"}]") and ok_is(waits.body + " " + theirs.body + " " + none.body, "[{\"number\":1,\"state\":\"pending\",\"tries\":0,\"status\":0,\"note\":\"\"}] [] []") and
+    ok_is(str(sent.sent) + str(sent.later) + str(sent.failed), "100") and (match got
+        [url, sig, body] => ok_is(url, "https://example.com/hook") and ok_is(sig, "sha256=" + hk_sign(key, now, body)) and ok_has(body, "\"event\":\"run.ended\"") and ok_has(body, "\"delivery\":\"2026.77.1\"") and ok_is(str(json_int(json_get(json_parse(body).value, "pass")) + json_int(json_get(json_parse(body).value, "fail"))), str(jobs))
+        _                => ok_is(str(list_len(got)), "3 lines seen")) and ok_is(after.body, "[{\"number\":1,\"state\":\"sent\",\"tries\":1,\"status\":200,\"note\":\"\"}]") and
+    ok_is(str(off.status) + " " + str(again.status), "200 404") and ok_has(last.body, "\"state\":\"off\"")
 fn test_two_teams_over_http() =
     let dir = "app_ok_" + str(os_getpid()) in
     let f = dir + ".port" in
@@ -589,6 +631,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

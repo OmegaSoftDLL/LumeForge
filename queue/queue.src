@@ -104,6 +104,18 @@ fn q_done(db, number: int, claim: str) -> bool =
     let t = q_table(db) in
     t.ok == 1 and persist_change(t, fn(d) => q_done_in(d, number, claim)).ok == 1
 
+## how many jobs of a run are not done yet: 0 when the run has ended
+fn q_left_in(rows, tenant: str, run: str) -> int = match rows
+    Nil        => 0
+    Cons(h, t) => match h
+        [_, tn, rn, _, s, _, _] => (if tn == tenant and rn == run and s != "done" then 1 else 0) + q_left_in(t, tenant, run)
+        _                       => q_left_in(t, tenant, run)
+fn q_left(db, tenant: int, run: int) -> int =
+    let t = q_table(db) in
+    if t.ok != 1 then
+        -1
+    else
+        q_left_in(persist_rows(t), str(tenant), str(run))
 fn q_count(rows, state: str) -> int = match rows
     Nil        => 0
     Cons(h, t) => match h

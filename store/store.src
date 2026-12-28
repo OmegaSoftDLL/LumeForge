@@ -15,9 +15,9 @@ fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", 
 fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def()]
+fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -439,6 +439,28 @@ fn st_shrink_set_in(d, number: int, state: str, before: int, after: int, source:
 fn st_shrink_set(h, number: int, state: str, before: int, after: int, source: str, note: str) -> bool =
     let t = fdb_table(h, st_shrink_def()) in
     t.ok == 1 and persist_change(t, fn(d) => st_shrink_set_in(d, number, state, before, after, source, note)).ok == 1
+
+## --- the addresses a team wants told when a run of its ends (hooks). The key signs what is sent, so it is kept as it is (the name `secret` would ask Lume for constant time, which a table cannot give). A hook
+## is never removed, only turned off. What is to be sent waits in a table of all the teams (st_hook_out_def, used by `hooks`)
+fn st_hook_def() = fdb_def("hook", [st_col("number", "int"), st_col("url", "str"), st_col("key", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_hook_out_def() = fdb_def("hook_out", [st_col("number", "int"), st_col("tenant", "int"), st_col("hook", "int"), st_col("body", "str"), st_col("state", "str"), st_col("tries", "int"), st_col("next", "int"),
+                                            st_col("status", "int"), st_col("note", "str"), st_col("created", "int")], 1)
+fn st_hook_add(h, url: str, key: str) -> int =
+    let t = fdb_table(h, st_hook_def()) in
+    if t.ok != 1 then 0
+    else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), url, key, "on", str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
+fn st_hooks_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [n, url, key, state, _] => Cons({number: toint(n), url: url, key: key, state: state}, st_hooks_of(t))
+        _                          => st_hooks_of(t)
+fn st_hooks(h) = let t = fdb_table(h, st_hook_def()) in if t.ok != 1 then Nil else st_hooks_of(persist_rows(t))
+fn st_hook_off_in(d, number: int) = match persist_get(d, [str(number)])
+    {ok: 1, row: [n, url, key, "on", at]} => persist_put(d, [n, url, key, "off", at])
+    _                                        => persist_refuse(d, "no such hook that is on")
+fn st_hook_off(h, number: int) -> bool =
+    let t = fdb_table(h, st_hook_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_hook_off_in(d, number)).ok == 1
 
 ## --- the wrong passwords of a member: how many in a row, and when the last one was. A right one clears them ----------------------------
 fn st_signin_def() = fdb_def("signin_fail", [st_col("email", "str"), st_col("fails", "int"), st_col("last", "int")], 1)
