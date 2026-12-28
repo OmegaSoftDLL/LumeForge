@@ -9,6 +9,7 @@
 ##                                             and past its time (now > until). It is the taker's for `lease` seconds
 ##   q_take_for(db, taker, now, lease, fits)   the same among the jobs that fits(tenant, run) says yes to
 ##   q_done(db, number, claim) -> bool         only by who holds it
+##   q_renew(db, number, claim, now, lease) -> bool    the job is its holder's for lease seconds more from now; only by who holds it
 ##   q_counts(db) -> {ready, taken, done}
 use std/persist
 use std/table
@@ -104,6 +105,17 @@ fn q_done(db: FdbData, number: int, claim: str) -> bool =
     let t = q_table(db) in
     t.ok == 1 and persist_change(t, fn(d) => q_done_in(d, number, claim)).ok == 1
 
+## a work that takes longer than the lease (making a program smaller) asks for more time while it goes on
+fn q_renew_in(d: FdbTable, number: int, claim: str, till: int) = match persist_get(d, [str(number)])
+    {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
+            persist_put(d, [n, tn, rn, it, "taken", who, str(till)])
+        else
+            persist_refuse(d, "not yours")
+    _                                              => persist_refuse(d, "not taken")
+fn q_renew(db: FdbData, number: int, claim: str, now: int, lease: int) -> bool =
+    let t = q_table(db) in
+    t.ok == 1 and persist_change(t, fn(d) => q_renew_in(d, number, claim, now + lease)).ok == 1
+
 ## how many jobs of a run are not done yet: 0 when the run has ended
 fn q_left_in(rows: FdbRows, tenant: str, run: str) -> int = match rows
     Nil        => 0
@@ -160,6 +172,23 @@ fn test_a_run_is_queued_once_and_taken_in_order() =
     let r = qt_is(str(a) + " " + str(again) + " " + str(other) + " " + str(none) + " " + str(first.number) + "/" + str(first.tenant) + "/" + str(first.item) + " " + rest + str(empty.ok) + empty.err + " " +
                   str(thief) + " " + str(late.number) + " " + str(stale) + str(mine) + str(twice) + " " + str(c.ready) + "/" + str(c.taken) + "/" + str(c.done),
                   "12 12 1 -1 1/3/101 2/102 3/103 4/104 5/105 6/106 7/107 8/108 9/109 10/110 11/111 12/112 13/7 0 0 1 010 0/12/1") in
+    let z = fdb_drop(dir) in
+    r
+
+## a job held at 100 for 10 s is free at 111; renewed at 105 for 10 s more it is not, and at 116 it is. Only its holder renews it
+fn test_a_job_renewed_is_not_taken_by_another() =
+    let dir = "queue_t3_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let a = q_put_run(db, fdb_tenant(db, 3), 1, [101]) in
+    let first = q_take(db, "r", 100, 10) in
+    let thief = q_renew(db, first.number, "someone#1.1", 105, 10) in
+    let more = q_renew(db, first.number, first.claim, 105, 10) in
+    let early = q_take(db, "s", 111, 10) in
+    let late = q_take(db, "s", 116, 10) in
+    let lost = q_renew(db, first.number, first.claim, 117, 10) in
+    let done = q_done(db, late.number, late.claim) in
+    let after = q_renew(db, late.number, late.claim, 118, 10) in
+    let r = qt_is(str(a) + " " + str(thief) + str(more) + " " + str(early.ok) + " " + str(late.number) + " " + str(lost) + str(done) + str(after), "1 01 0 1 010") in
     let z = fdb_drop(dir) in
     r
 

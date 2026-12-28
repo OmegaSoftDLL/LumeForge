@@ -173,6 +173,8 @@ fn ok_runner(p: int) =
     let file = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + hash + "?claim=" + ok_esc(ok_claim(t1), 0, strb_new()), "test-runner-key", Nil) in
     let nofile = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + sha256("print 43") + "?claim=" + ok_esc(ok_claim(t1), 0, strb_new()), "test-runner-key", Nil) in
     let thief = ok_rgo(p, "GET", "/runner/jobs/" + ok_job(t1) + "/files/" + hash + "?claim=someone", "test-runner-key", Nil) in
+    let renew = ok_rgo(p, "POST", "/runner/jobs/" + ok_job(t1) + "/renew", "test-runner-key", [ok_kv("claim", ok_claim(t1))]) in
+    let norenew = ok_rgo(p, "POST", "/runner/jobs/" + ok_job(t1) + "/renew", "test-runner-key", [ok_kv("claim", "someone")]) in
     let steal = ok_done(p, ok_job(t1), "someone", "1", "", "1") in
     let d1 = ok_done(p, ok_job(t1), ok_claim(t1), "1", "42", "12") in
     let again = ok_done(p, ok_job(t1), ok_claim(t1), "1", "42", "12") in
@@ -181,7 +183,7 @@ fn ok_runner(p: int) =
     let t3 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
     let d3 = ok_done(p, ok_job(t3), ok_claim(t3), "1", "2 passed", "30") in
     let t4 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
-    ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_has(t1.body, "\"kind\":\"run\",\"command\":\"run\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
+    ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_is(str(renew.status) + " " + str(norenew.status), "200 409") and ok_has(t1.body, "\"kind\":\"run\",\"command\":\"run\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
 fn ok_compare(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in

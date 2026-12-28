@@ -234,6 +234,12 @@ fn fa_job_file(q: AuthAsked, r: StRunner) =
     let h = auth_job_handle(q.env, j) in
     let b = (if j.ok then corpus_file_of(h, st_case(h, j.item).tree, httpd_param(q, "hash")) else {ok: false, data: ""}) in
     if not j.ok then fa_err(409, "the job is not yours") else if not b.ok then fa_err(404, "no such file of this job") else httpd_answer(200, "application/octet-stream", b.data)
+## a runner whose work on a job goes on asks for ten minutes more from now
+fn fa_job_renew(q: AuthAsked, r: StRunner) =
+    if q_renew(q.env, httpd_int(q, "id"), httpd_form(q, "claim"), os_unix_time(), 600) then
+        httpd_json(200, json_write(jv_obj([jv_field("ok", jv_bool(true))])))
+    else
+        fa_err(409, "the job is not yours")
 ## the answer of the tool: ok (1 when its status was 0), output (what it wrote), ms. Whether the case passed is decided here, by
 ## core_case_met, from what the case expects
 fn fa_job_done(q: AuthAsked, r: StRunner) =
@@ -486,7 +492,7 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("POST", "/mcp", fn(q) => fa_mcp(s, q)),
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
-    httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
+    httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))), httpd_route("POST", "/runner/jobs/<id:int>/renew", fn(q) => fa_runner(q, fn(r) => fa_job_renew(q, r))),
         httpd_route("POST", "/runner/jobs/<id:int>/shrunk", fn(q) => fa_runner(q, fn(r) => fa_job_shrunk(q, r))),
         httpd_route("POST", "/api/cases/<id:int>/shrinks", fn(q) => fa_api(s, q, fn(w) => fa_shrink_add(q, w))),
         httpd_route("GET", "/api/shrinks/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_shrink(q, w))),

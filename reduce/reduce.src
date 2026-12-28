@@ -10,6 +10,7 @@
 ##        holds the code and the piece of text ("" for any). A program that fails in another way does not count.
 ##   red_in_box(box, path, lume, home, command, code, text, ms) -> {ok, err, source, before, after}
 ##        a box that holds a program of several files: the file `path` is made smaller, the others stay
+##   red_in_box_with(.., ms, tick)          the same; tick: fn() => int, called before every run of the tool
 ##   red_program(source, lume, home, command, code, text, ms) -> the same, for a program of one file
 use std/confine
 use std/text
@@ -73,10 +74,15 @@ fn red_fails_with(box: RedBox, path: str, lume: str, home: str, command: str, co
         let said = r.out + r.err in
         w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
 ## the file `path` of a box that already holds the program: it alone is made smaller, the other files stay as they are
-fn red_in_box(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+## a question with something said before it each time it is asked
+fn red_ticking(run: fn([str]) -> bool, tick: fn() -> int) = fn(ls) => let z = tick() in run(ls)
+fn red_in_box(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) = red_in_box_with(box, path, lume, home, command, code, text, ms, fn() => 0)
+## the same; 	ick is called before every run of the tool, for who must say now and then that the work goes on
+fn red_in_box_with(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int, tick: fn() -> int) =
     let source = fs_read_file(box.dir + "/" + path) in
     let lines = str_lines(source) in
-    let fails = red_fails_with(box, path, lume, home, command, code, text, ms) in
+    let run = red_fails_with(box, path, lume, home, command, code, text, ms) in
+    let fails = red_ticking(run, tick) in
     let first = fails(lines) in
     let small = if first then red_shrink(lines, fails) else lines in
     if first then
@@ -116,6 +122,13 @@ fn rt_whole(xs: [str], a: int, last: int) -> bool =
         true
     else
         (rt_n(xs, a) == 0 or rt_n(xs, a) == 3) and rt_whole(xs, a + 3, last)
+## tick is called once before every question, and the answer is the one of the question
+fn test_every_question_is_told_before_it_is_asked() =
+    let ticks = cell(0) in
+    let asked = cell(0) in
+    let small = red_shrink(rt_lines(9, Nil), red_ticking(fn(xs) => let z = asked.set(asked.get() + 1) in rt_has(xs, "line 3"), fn() => ticks.set(ticks.get() + 1))) in
+    rt_is(str_join(small, ";"), "line 3") and ticks.get() == asked.get() and asked.get() > 1
+
 fn test_a_function_of_three_lines_goes_whole() =
     rt_is(str_join(red_shrink(rt_lines(61, Nil), fn(xs) => rt_has(xs, "line 30") and rt_whole(xs, 2, 59)), ";"), "line 29;line 30;line 31") and
     rt_is(str_join(red_shrink(rt_lines(8, Nil), fn(xs) => rt_has(xs, "line 4") and rt_has(xs, "line 8") and rt_whole(xs, 1, 1) and rt_whole(xs, 5, 5)), ";"), "line 4;line 8")

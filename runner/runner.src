@@ -104,14 +104,18 @@ fn run_files(cfg: RunCfg, box, job: int, claim: str, files, i: int) -> str =
 fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
 fn run_no(err: str, job: int) -> RunDone = {did: true, err: err, job: job, outcome: ""}
-## shortcut: a shrink that takes longer than the lease of its job (600 s) is taken again by another runner and its answer refused; renew the lease while shrinking when programs of thousands of lines are asked
+## a job is its runner's for 600 s; making a program smaller can take longer, so every two minutes of it the runner asks for 600 s more.
+## When the service refuses (the job went to another), the work goes on and its answer is refused at the end
+fn run_renew(cfg: RunCfg, job: int, claim: str, last, now: int) -> int =
+    if now - last.get() < 120 then 0 else let z = last.set(now) in if run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/renew", [run_kv("claim", claim)]).status == 200 then 1 else 0
 ## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
 ## (reduce) with the others as they are, and the answer goes to /shrunk
 fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) -> RunDone =
     let files = json_get(j, "files") in
     let box = confine_box() in
     let e = if box.ok != 1 then "no box: " + box.err else run_files(cfg, box, job, claim, files, 0) in
-    let r = if e == "" then red_in_box(box, json_str(json_get(json_at(files, 0), "path")), cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms)
+    let last = cell(os_unix_time()) in
+    let r = if e == "" then red_in_box_with(box, json_str(json_get(json_at(files, 0), "path")), cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms, fn() => run_renew(cfg, job, claim, last, os_unix_time()))
             else {ok: false, err: e, source: "", before: 0, after: 0} in
     let z = if box.ok == 1 then confine_box_close(box) else 0 in
     let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
@@ -144,6 +148,12 @@ fn run_once(cfg: RunCfg) -> RunDone =
     else if a.status == 204 then {did: false, err: "", job: 0, outcome: ""}
     else if a.status != 200 then {did: false, err: "the service answered " + str(a.status), job: 0, outcome: ""}
     else let j = json_parse(a.body) in if j.ok then run_job(cfg, j.value) else {did: false, err: "the job is not JSON", job: 0, outcome: ""}
+
+## before two minutes nothing is asked; after them the service is asked (here there is none, so the answer is no) and the two minutes start again
+fn test_more_time_is_asked_every_two_minutes() =
+    let last = cell(1000) in
+    let cfg = run_cfg("http://127.0.0.1:9", "k", "", "", "") in
+    run_renew(cfg, 1, "c", last, 1119) == 0 and last.get() == 1000 and run_renew(cfg, 1, "c", last, 1120) == 0 and last.get() == 1120 and run_renew(cfg, 1, "c", last, 1121) == 0
 
 fn test_a_form_and_the_arguments_of_a_tool() =
     run_form([run_kv("claim", "r1#12.5"), run_kv("output", "a b\n{{x}}&=")], "") == "claim=r1%2312.5&output=a%20b%0A%7Bx%7D%26%3D" and str_join(run_args("build", "src/main.src"), " ") == "build src/main.src -o out" and
