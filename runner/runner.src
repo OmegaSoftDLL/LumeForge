@@ -18,6 +18,18 @@ use ../core/rules
 use ../reduce/reduce
 
 fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
+## the time one run of the tool may take, from the setting: nothing set is 120 s; a job is the runner's for 600 s (the lease of
+## the service), so more than 540 s is refused, and so is less than a second. 0: refused
+fn run_ms(set: str) -> int =
+    if set == "" then
+        120000
+    else
+        let n = toint(set) in
+        if n >= 1000 and n <= 540000 then
+            n
+        else
+            0
+fn test_the_time_limit_comes_from_the_setting() = run_ms("") == 120000 and run_ms("300000") == 300000 and run_ms("540001") == 0 and run_ms("999") == 0 and run_ms("soon") == 0 and run_ms("-5") == 0
 fn run_limits(cfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
 
 ## "delivery 2026.52.4 (6a89dc4c)" in what `lume --version` writes
@@ -86,6 +98,7 @@ fn run_files(cfg, box, job: int, claim: str, files, i: int) -> str =
 fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
 fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
+## shortcut: a shrink that takes longer than the lease of its job (600 s) is taken again by another runner and its answer refused; renew the lease while shrinking when programs of thousands of lines are asked
 ## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
 ## (reduce) with the others as they are, and the answer goes to /shrunk
 fn run_shrink_job(cfg, j, job: int, claim: str) =

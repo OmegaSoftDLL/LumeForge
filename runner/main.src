@@ -6,7 +6,8 @@
 ##                        FORGE_LUME and FORGE_LUME_HOME only (reduce.src)
 ## Settings: FORGE_URL (the service), FORGE_RUNNER_KEY (what `lumeforge --runner-add` wrote), FORGE_LUME (the program `lume`, its whole
 ## path) and FORGE_LUME_HOME (the folder of that installation: the box may read it and nothing else of the machine). FORGE_RUNNER_CACHE,
-## when set, is a folder that exists where the files of the cases are kept by their hash between jobs.
+## when set, is a folder that exists where the files of the cases are kept by their hash between jobs. FORGE_RUNNER_MS, when set, is
+## the time one run of the tool may take, in milliseconds (120000 when not set; the top file of a large project can need more).
 use runner
 use ../core/rules
 use ../reduce/reduce
@@ -36,10 +37,12 @@ let shrink = os_arg_at(1) == "--shrink"
 let lume = os_getenv("FORGE_LUME")
 let home = os_getenv("FORGE_LUME_HOME")
 let delivery = (if lume == "" or home == "" then "" else run_delivery(lume, home))
-let cfg = {run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, home, delivery) with cache: os_getenv("FORGE_RUNNER_CACHE")}
+let ms = run_ms(os_getenv("FORGE_RUNNER_MS"))
+let cfg = {run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, home, delivery) with cache: os_getenv("FORGE_RUNNER_CACHE"), ms: (if ms > 0 then ms else 120000)}
 let bad = (if shrink and (lume == "" or home == "") then "FORGE_LUME and FORGE_LUME_HOME, please"
            else if shrink and (fs_path_exists(os_arg_at(2)) != 1 or not core_command_ok(os_arg_at(3))) then "a file that exists and one of check, test, prove, build, run: forgerunner --shrink FILE COMMAND CODE TEXT"
            else if (not shrink) and (cfg.url == "" or cfg.key == "" or lume == "" or home == "") then "FORGE_URL, FORGE_RUNNER_KEY, FORGE_LUME and FORGE_LUME_HOME, please"
+           else if ms == 0 then "FORGE_RUNNER_MS is the time one run of the tool may take, in milliseconds, from 1000 to 540000"
            else if confine_supported() != "" then "this system cannot confine a program: " + confine_supported()
            else if delivery == "" then "that installation of Lume does not say its delivery" else "")
 let told = (if bad != "" then os_fd_write(2, "forgerunner: " + bad + "\n") else if shrink then 0 else os_fd_write(1, "forgerunner: Lume " + delivery + "\n"))

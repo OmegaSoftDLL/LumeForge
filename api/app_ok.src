@@ -471,7 +471,8 @@ fn ok_real_runner(p) =
     let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
     let src1 = "fn double(x: int) -> int = x * 2\nfn test_double() = double(21) == 42\nprint double(21)\n" in
     let c1 = ok_rcase(p, cb, project, src1, "test", "pass", "", "") in
-    let src2 = "fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n" in
+    ## a type error that says T2001 on every delivery so far; the same call with `/` in the function changed to T0604 on 2026.52.6 (issue 30, study/t1.src)
+    let src2 = "fn plus(x: int) -> int = x + 2\nprint plus(\"ten\")\n" in
     let c2 = ok_rcase(p, cb, project, src2, "check", "fail", "T2001", "expects int") in
     let src3 = "print \"net \" + str(net_tcp_connect(445)) + \" file \" + str(fs_write_sync(\"../lumeforge_escape.txt\", \"out\"))\n" in
     let c3 = ok_rcase(p, cb, project, src3, "run", "pass", "", "net -1 file 0") in
@@ -505,7 +506,7 @@ fn ok_shrinks(p) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
     let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
-    let src = "fn one(x: int) -> int = x + 1\nfn half(x: int) -> int = x / 2\nfn two(x: int) -> int =\n    let y = x + 2 in\n    y\nprint one(1)\nprint half(\"ten\")\nprint two(2)\n" in
+    let src = "fn one(x: int) -> int = x + 1\nfn plus(x: int) -> int = x + 2\nfn two(x: int) -> int =\n    let y = x + 2 in\n    y\nprint one(1)\nprint plus(\"ten\")\nprint two(2)\n" in
     let c = ok_rcase(p, cb, project, src, "check", "fail", "T2001", "expects int") in
     let n = str(json_int(ok_sj(c, "number"))) in
     let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
@@ -524,7 +525,7 @@ fn ok_shrinks(p) =
     let no = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "0"), ok_kv("note", "the program does not fail that way")]) in
     let again = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "0"), ok_kv("note", "twice")]) in
     let got2 = ok_go(p, "GET", "/api/shrinks/2", cb, Nil) in
-    let tar = tt_close(tt_entry("lib/util.src", "fn util_half(x: int) -> int = x / 2\n", "0") + tt_entry("main.src", "use lib/util\nfn one(x: int) -> int = x + 1\nprint one(1)\nprint util_half(\"ten\")\n", "0")) in
+    let tar = tt_close(tt_entry("lib/util.src", "fn util_plus(x: int) -> int = x + 2\n", "0") + tt_entry("main.src", "use lib/util\nfn one(x: int) -> int = x + 1\nprint one(1)\nprint util_plus(\"ten\")\n", "0")) in
     let c3 = ok_put(p, cb, "/api/projects/" + project + "/archive?command=check&expect=fail&entry=main.src", gzip_str(tar)) in
     let vague = ok_go(p, "POST", "/api/cases/" + str(json_int(ok_sj(c3, "number"))) + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
     let u = "http://127.0.0.1:" + str(p) in
@@ -542,10 +543,10 @@ fn ok_shrinks(p) =
     let web = ok_go(p, "POST", "/app/projects/" + project + "/shrinks", cb, [ok_kv("case", n), ok_kv("delivery", cfg.delivery)]) in
     let badweb = ok_go(p, "POST", "/app/projects/" + project + "/shrinks", cb, [ok_kv("case", "999"), ok_kv("delivery", cfg.delivery)]) in
     ok_is(str(c.status) + " " + str(bad.status) + " " + str(nocase.status) + " " + str(s1.status) + " " + json_str(ok_sj(asked, "state")) + " " + str(theirs.status) + " " + did.err + did.outcome, "201 422 404 201 asked 404 shrunk to 2 lines of 8") and
-    ok_is(json_str(ok_sj(got, "state")) + " " + str(json_int(ok_sj(got, "before"))) + " " + str(json_int(ok_sj(got, "after"))) + " " + json_str(ok_sj(got, "source")), "done 8 2 fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n") and
+    ok_is(json_str(ok_sj(got, "state")) + " " + str(json_int(ok_sj(got, "before"))) + " " + str(json_int(ok_sj(got, "after"))) + " " + json_str(ok_sj(got, "source")), "done 8 2 fn plus(x: int) -> int = x + 2\nprint plus(\"ten\")\n") and
     ok_is(str(s2.status) + " " + str(t.status) + " " + str(wrong.status) + " " + str(more.status) + " " + str(no.status) + " " + str(again.status) + " " + json_str(ok_sj(got2, "state")) + " " + json_str(ok_sj(got2, "note")),
-          "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"") and ok_is(str(wrote) + str(z) + " " + str(c2.status) + str(s3.status) + str(got3.status) + " " + did3.err + did3.outcome, "11 000 shrunk to 2 lines of 4") and ok_has(got3.out, "\"source\":\"use lib/util\\nprint util_half(\\\"ten\\\")\\n\"") and ok_is(str(c3.status) + " " + str(vague.status), "201 422") and ok_is(str(page.status) + " " + str(nopage.status) + " " + str(web.status) + " " + str(badweb.status), "200 404 303 404") and ok_has(page.body, "2 lines of 8 still fail the same way:") and
-    ok_has(page.body, "fn half(x: int) -&gt; int = x / 2") and ok_has(page2.body, "It was not made smaller: the program does not fail that way") and ok_has(badweb.body, "No such case.")
+          "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"") and ok_is(str(wrote) + str(z) + " " + str(c2.status) + str(s3.status) + str(got3.status) + " " + did3.err + did3.outcome, "11 000 shrunk to 2 lines of 4") and ok_has(got3.out, "\"source\":\"use lib/util\\nprint util_plus(\\\"ten\\\")\\n\"") and ok_is(str(c3.status) + " " + str(vague.status), "201 422") and ok_is(str(page.status) + " " + str(nopage.status) + " " + str(web.status) + " " + str(badweb.status), "200 404 303 404") and ok_has(page.body, "2 lines of 8 still fail the same way:") and
+    ok_has(page.body, "fn plus(x: int) -&gt; int = x + 2") and ok_has(page2.body, "It was not made smaller: the program does not fail that way") and ok_has(badweb.body, "No such case.")
 
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters

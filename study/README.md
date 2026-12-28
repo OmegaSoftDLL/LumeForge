@@ -19,8 +19,11 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `r2.src` | Issue 19 again: six patterns with no backreference whose search doubles with each letter, and seven texts that are not patterns |
 | `b2.src` | Issue 22 again: nineteen texts with braces, whole and cut by a `+`, and what each writes |
 | `p3.src` | Issue 21: seven true laws of seven shapes; the three that are not proven get the same line, with no reason |
-| `e5.src` | Issue 27: a folder given to a confined program in `write:`; granted on Linux, refused on Windows |
+| `e5.src` | Issue 27: a folder given to a confined program in `write:`; granted on Linux, and on Windows from 2026.52.6 on |
+| `e6.src` | Issue 31: how long a folder given in `write:` stays writable: for the run on Linux, for the box on Windows |
 | `n1.src` | Issue 28: a name error in a file that uses `std/tls` is reported at a file of the installation |
+| `t1.src` | Issue 30: a text given to a parameter written `int` answers T0604 on 2026.52.6 where it answered T2001 |
+| `h2.src` | The policy `"https+public"` of `std/http` (2026.52.6, issue 24 answered): sixteen addresses that lead inside, none connected |
 | `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |

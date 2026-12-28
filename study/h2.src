@@ -1,0 +1,25 @@
+## h2.src -- std/http under the policy "https+public" (2026.52.6): an address somebody else wrote is asked for only when it leads
+## outside. Each line: the address and what was answered. Nothing is listening on port 9; what matters is whether a connection was tried.
+use std/http
+
+fn try(url: str)
+    let r = http_request_policy("POST", url, Nil, "{{}}", http_policy(4000, 65536, "https+public"))
+    print url + " -> " + (if r.ok then "status " + str(r.status) else r.err)
+
+try("http://example.com/")
+try("https://127.0.0.1:9/")
+try("https://localhost:9/")
+try("https://[::1]:9/")
+try("https://10.0.0.1:9/")
+try("https://192.168.1.1:9/")
+try("https://172.16.0.1:9/")
+try("https://169.254.169.254/latest/meta-data/")
+try("https://100.64.0.1:9/")
+try("https://0.0.0.0:9/")
+try("https://2130706433:9/")
+try("https://0x7f.0.0.1:9/")
+try("https://127.1:9/")
+try("https://[::ffff:127.0.0.1]:9/")
+try("https://[fd00::1]:9/")
+try("https://[fe80::1]:9/")
+try("https://example.com/")

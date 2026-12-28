@@ -102,9 +102,10 @@ fn core_version_ok(s: str) -> bool = count(s) >= 1 and count(s) <= 24 and core_v
 ## a job may be taken when nobody has it, or when the time of who took it has passed
 fn core_job_free(taken: bool, until: int, now: int) -> bool = if taken then until < now else true
 
-## The other half, "a job before its time is kept" (if lease >= 0 then not core_job_free(true, now + lease, now)), is true and is not a
-## law here yet. Since 2026.52.4 lume prove proves it (issue 15), but lume certify does not check the proof term it gives, so lume verify
-## refuses the file (issue 26, study/l1.src). test_jobs holds it by examples until then; the law comes back, as it is written above.
+## the other half is a law since 2026.52.6, when lume certify came to check the term of a law over a truth value (issues 15 and 26)
+law core_a_job_before_its_time_is_kept(now: int, lease: int) =
+  if lease >= 0 then not core_job_free(true, now + lease, now) else 1 == 1
+
 law core_a_job_past_its_time_is_free(now: int, until: int) =
   if until < now then core_job_free(true, until, now) else 1 == 1
 
@@ -193,9 +194,13 @@ fn core_gap_state(cases: int, passes: int, fails: int, was_closed: bool) -> int
 law core_a_gap_is_closed_only_when_every_case_passed(cases: int, passes: int, fails: int) =
   if cases >= 0 and passes >= 0 and fails >= 0 and core_gap_state(cases, passes, fails, true) == 2 then fails == 0 and passes == cases and cases > 0 else 1 == 1
 
-## no law here yet for "one failing case keeps a gap open" and "a closed gap that fails again is reopened". Since 2026.52.4 lume prove
-## proves them (issue 16), but lume certify does not check the proof term of a law about a function with a bool argument, so lume verify
-## refuses the file (issue 26, study/l2.src). test_gap_states holds them by examples until then; the two laws come back as they were.
+## laws since 2026.52.6 (issues 16 and 26: a law about a function with a bool argument is proved and its term checked)
+law core_one_failing_case_keeps_a_gap_open(cases: int, passes: int, fails: int) =
+  if cases >= 0 and passes >= 0 and fails > 0 then core_gap_state(cases, passes, fails, false) == 1 else 1 == 1
+
+law core_a_closed_gap_that_fails_again_is_reopened(cases: int, passes: int, fails: int) =
+  if cases >= 0 and passes >= 0 and fails > 0 then core_gap_state(cases, passes, fails, true) == 3 else 1 == 1
+
 fn core_gap_state_name(s: int) -> str =
     if s == 1 then
         "open"

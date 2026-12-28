@@ -1,0 +1,23 @@
+## e6.src -- std/confine, how long a folder given in `write:` stays writable: for the run it was given to, or longer.
+## e6 LUME INSTALL OUT   (OUT: a folder that exists, of the caller). Each line: 1 when the confined program wrote in OUT.
+use std/confine
+
+fn wrote(r) -> str = if str_find(r.out, "wrote 1", 0) >= 0 then "1" else "0"
+fn prog(box) = fs_write_sync(box.dir + "/w.src", "print \"wrote \" + str(fs_write_sync(os_arg_at(1) + \"/\" + os_arg_at(2), \"42\"))\n")
+fn go(box, name: str, given: bool) =
+    let lim = confine_limits(120000) in
+    let out = os_arg_at(3) in
+    wrote(confine_run_in(box, os_arg_at(1), ["run", "w.src", out, name], "", if given then {lim with read: [os_arg_at(2)], write: [out]} else {lim with read: [os_arg_at(2)]}))
+
+let a = confine_box()
+let b = confine_box()
+let w = prog(a) + prog(b)
+print "box A, the folder given:                 {go(a, "a1.txt", true)}"
+print "box A again, the folder not given:       {go(a, "a2.txt", false)}"
+print "box B, never given, while A is open:     {go(b, "b1.txt", false)}"
+let z = confine_box_close(a)
+print "box B, never given, after A closed:      {go(b, "b2.txt", false)}"
+let c = confine_box()
+let w2 = prog(c)
+print "box C, made after A closed, never given: {go(c, "c1.txt", false)}"
+let z2 = confine_box_close(b) + confine_box_close(c)

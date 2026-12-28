@@ -1,0 +1,4 @@
+## t1.src -- a text given to a parameter written `int`: T2001 until 2026.52.5, T0604 on 2026.52.6 when the function divides by it
+## (lume check t1.src). With `x + 2` in place of `x / 2`, or with `x` alone, the answer is T2001 as before.
+fn half(x: int) -> int = x / 2
+print half("ten")
