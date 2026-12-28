@@ -52,6 +52,18 @@ type LfapiStarted = {
 }
 
 @derive(Serde)
+type LfapiShrink = {
+    number: int,
+    case: int,
+    delivery: str,
+    state: str,
+    before: int,
+    after: int,
+    source: str,
+    note: str
+}
+
+@derive(Serde)
 type LfapiResult = {
     case: int,
     attempt: int,
@@ -158,6 +170,16 @@ fn lfapi_runs(c) -> [LfapiRun] ! ApiError
 fn lfapi_results(c, id: int) -> [LfapiResult] ! ApiError
     let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/results", Nil, Nil, "", "")?
     api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiResult.from_value(e0_.j))))?
+
+# POST /api/cases/{id}/shrinks   payload: [{k, v}]   of delivery
+fn lfapi_shrink_ask(c, id: int, payload: any) -> LfapiMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/cases/" + api_seg(str(id)) + "/shrinks", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
+
+# GET /api/shrinks/{id}
+fn lfapi_shrink(c, id: int) -> LfapiShrink ! ApiError
+    let a_ = api_send(c, "GET", "/api/shrinks/" + api_seg(str(id)), Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiShrink.from_value(p_.j))?
 
 # POST /api/comparisons   payload: [{k, v}]   of before, after
 fn lfapi_compare(c, payload: any) -> LfapiMade ! ApiError
