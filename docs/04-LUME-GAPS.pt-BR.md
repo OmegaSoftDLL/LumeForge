@@ -258,6 +258,17 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não editamos o cliente à mão nem o tiramos do projeto para ligar a opção. Ela fica desligada no LumeForge até o cliente passar. Tipar os nossos valores não espera por isto.
 - **Pronto quando:** `lume check y2_client.src` passa em `study/typed/`; e o `y1.src` consegue nomear o pedido, a tabela e o valor JSON com tipos da biblioteca.
 
+### 22. Um nome de tipo que ninguém declarou é aceito em silêncio — [#35](44235)
+
+- **Programa:** `study/u1.src` (`type Person = {name: str, age: int}` e `fn u1_wrong(w: Persn) -> str = w.name`: `Persn` é `Person` com uma letra a menos)
+- **Comando:** `lume check study/u1.src` e `lume run study/u1.src` (entrega 2026.52.6)
+- **Esperado:** um erro dizendo que `Persn` não é um tipo declarado, com o nome mais próximo, como acontece com função desconhecida.
+- **Aconteceu:** `OK (Lume-Core parsed and checked)`, e o programa roda e imprime `ana`, `ana`, `7`. A função tipada com o nome desconhecido aceita registro de qualquer forma, e o resultado, tipado `str`, é o número 7. Com `Person` escrito certo as três chamadas são recusadas (T1001, T1001, T0001). O nome não é ignorado de todo: texto ou número são recusados, e um valor devolvido como `Persn` é recusado onde se pede `Person`; ele vale como um tipo próprio em que todo registro cabe.
+- **Como chegamos:** tipando os valores do LumeForge, escrevemos `w: CoreWho` em nove funções de `pages/pages.src`, que não importava o módulo onde `CoreWho` é declarado. O `lume check` passou; os tipos ali não verificavam nada e nada avisou.
+- **Por que importa:** um tipo num parâmetro é a promessa de que a chamada é verificada; aqui ela vale ou não conforme a grafia de um nome, em silêncio. Com `typed = "public"` (T0617) a opção fica satisfeita com qualquer palavra depois dos dois-pontos.
+- **O que não fazemos:** nada para contornar na linguagem. Procuramos nos nossos arquivos nomes de tipo sem declaração ao alcance (busca nossa, à mão: nenhum restou) e pusemos o `use` que faltava.
+- **Pronto quando:** `lume check study/u1.src` recusa o programa e nomeia `Persn` como tipo não declarado.
+
 | Custo | Issues |
 |---|---|
 | Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
@@ -336,6 +347,7 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#32](31432) | Aberta hoje | `study/o1.src`, `o2.src`, `o3.src`: uma função com 8 `push` leva 12 s numa passagem do `check`; com 16 sob `if` a ferramenta é morta aos 120 s (item 19). |
 | [#33](32533) | Aberta hoje | `study/d1.src`: o `httpd_openapi` não descreve listas, formulários, 201, nomes, rotas de fora nem a assinatura (item 20). |
 | [#34](33634) | Aberta hoje | `study/typed/`: com `typed = "public"` o cliente do `lume new client` é recusado, e a biblioteca não nomeia o pedido, a tabela nem o valor JSON (item 21). |
+| [#35](34835) | Aberta hoje | `study/u1.src`: um nome de tipo não declarado (`Persn`) passa no `check`; a função aceita qualquer registro e o resultado `str` imprime 7 (item 22). |
 
 ## Observações da fase de estudo (27/12/2026)
 

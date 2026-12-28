@@ -1,0 +1,8 @@
+## u1.src -- a type name that no one declared. `Persn` is `Person` with a letter missing. `lume check u1.src` says OK and nothing of the
+## name; the function typed with it takes a record of any shape, and its result, typed `str`, is the number 7 on the last line.
+## With `Person` written right, each of the last three lines is refused (T1001, T1001, T0001).
+type Person = {name: str, age: int}
+fn u1_wrong(w: Persn) -> str = w.name
+print u1_wrong({name: "ana"})
+print u1_wrong({name: "ana", city: "x"})
+print u1_wrong({name: 7, age: 1})

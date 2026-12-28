@@ -27,6 +27,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `o1.src`, `o2.src`, `o3.src` | Issue 32: one function that fills a list with `push` in a loop; 8 lines take 12 s in one pass of `lume check`, 16 under an `if` are never answered (`lume check study/o2.src` is killed after 120 s), and the same lines by comprehension take milliseconds |
 | `d1.src` | Issue 33: what `httpd_openapi` says of a service that answers a list, reads a form, answers 201 and has a page; given to `lume new client` the list becomes `int`, the POST has no payload and the page gets a function |
 | `typed/` (`lume.toml`, `y1.src`, `d1.json`, `y2_client.src`) | Issue 34: a small project with `[check] typed = "public"`; `lume check` refuses the client `lume new client` wrote (`y2_client.src`) and every function of `y1.src` that takes a request, a table or a JSON value, but for the one typed with a record of our own |
+| `u1.src` | Issue 35: a type name that no one declared (`Persn` for `Person`); `lume check` says OK, the function typed with it takes any record and its `str` result prints 7 |
 | `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |

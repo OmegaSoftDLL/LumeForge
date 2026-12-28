@@ -3,6 +3,8 @@
 use std/text
 
 ## core_room(have, limit): how many more fit
+## who asks: a member of a team, or nobody (signed false)
+type CoreWho = {signed: bool, t: int, slug: str, name: str, plan: str, u: int, email: str, role: str}
 fn core_room(have: int, limit: int) -> int
   requires have >= 0 and limit >= 0
   ensures result >= 0 and result <= limit

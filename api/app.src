@@ -27,13 +27,13 @@ fn fa_fail(err) =
 fn fa_no() = httpd_text(403, "your role does not allow this\n")
 
 ## a sign-in, a new team and a sign-out are in the audit trail of the team too. A sign-in that was refused is not: it has no member
-fn fa_trail(q, w) = st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path)
-fn fa_entered(s, q, w) = let z = fa_trail(q, w) in auth_start(s, q, fa_back(), w)
-fn fa_left(s, q) =
+fn fa_trail(q: AuthAsked, w: CoreWho) = st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path)
+fn fa_entered(s, q: AuthAsked, w: CoreWho) = let z = fa_trail(q, w) in auth_start(s, q, fa_back(), w)
+fn fa_left(s, q: AuthAsked) =
     let w = auth_who(s, q) in
     let z = if w.signed then fa_trail(q, w) else false in
     session_end(s, q, httpd_redirect(303, "/"))
-fn fa_signup(s, q) =
+fn fa_signup(s, q: AuthAsked) =
     let r = auth_signup(q.env, str_trim(httpd_form(q, "slug")), str_trim(httpd_form(q, "name")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
     if r.ok then
         fa_entered(s, q, r.who)
@@ -49,7 +49,7 @@ fn fa_signup(s, q) =
         fa_home(409, "That address belongs to another team.")
     else
         fa_fail(r.err)
-fn fa_login(s, q) =
+fn fa_login(s, q: AuthAsked) =
     let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password"), os_unix_time()) in
     if r.ok then
         fa_entered(s, q, r.who)
@@ -60,7 +60,7 @@ fn fa_login(s, q) =
 
 ## the pages of a team; who is not signed in goes to the first page
 ## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team
-fn fa_noted(q, w, a) =
+fn fa_noted(q: AuthAsked, w: CoreWho, a) =
     if q.method == "GET" or a.status >= 400 or q.path == "/api/answers" or q.path == "/app/answers" then
         a
     else if st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path) then
@@ -68,18 +68,18 @@ fn fa_noted(q, w, a) =
     else
         let z = os_fd_write(2, "lumeforge: an audit event was not written: " + q.method + " " + q.path + "\n") in
         a
-fn fa_in(s, q, f) =
+fn fa_in(s, q: AuthAsked, f) =
     let w = auth_who(s, q) in
     if w.signed then
         session_keep(s, q, fa_noted(q, w, f(w)))
     else
         httpd_redirect(303, "/")
-fn fa_panel_of(q, w, msg, status) =
+fn fa_panel_of(q: AuthAsked, w: CoreWho, msg, status) =
     let h = auth_handle(q.env, w) in
     httpd_html(status, pg_panel(w, st_projects(h), if core_may_manage(w.role) then st_members(h) else Nil, msg, core_may_manage(w.role), core_may_write(w.role)))
-fn fa_panel(s, q, msg, status) = fa_in(s, q, fn(w) => fa_panel_of(q, w, msg, status))
+fn fa_panel(s, q: AuthAsked, msg, status) = fa_in(s, q, fn(w) => fa_panel_of(q, w, msg, status))
 
-fn fa_project_by(s, q, w) =
+fn fa_project_by(s, q: AuthAsked, w: CoreWho) =
     let name = str_trim(httpd_form(q, "name")) in
     let source = str_trim(httpd_form(q, "source")) in
     let commands = str_trim(httpd_form(q, "commands")) in
@@ -87,14 +87,14 @@ fn fa_project_by(s, q, w) =
     else if (not core_name_ok(name)) or count(source) > 500 or count(commands) > 500 then fa_panel(s, q, "A project takes a name of 1 to 100 characters, and at most 500 for its source and for its commands.", 422)
     else let e = st_project_add(auth_handle(q.env, w), w.plan, name, source, commands) in
         if e == "" then fa_back() else if e == "full" then fa_panel(s, q, "The plan of the team holds no more projects.", 409) else fa_fail(e)
-fn fa_unproject_by(q, w) =
+fn fa_unproject_by(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then
         fa_no()
     else
         let z = st_project_remove(auth_handle(q.env, w), httpd_int(q, "id")) in
         fa_back()
 
-fn fa_member_by(s, q, w) =
+fn fa_member_by(s, q: AuthAsked, w: CoreWho) =
     let email = core_email_norm(httpd_form(q, "email")) in
     let pw = httpd_form(q, "password") in
     let role = str_trim(httpd_form(q, "role")) in
@@ -106,7 +106,7 @@ fn fa_member_by(s, q, w) =
         else if e == "taken" then fa_panel(s, q, "That person is a member already.", 409) else fa_fail(e)
 
 ## a manager removes whom they could have added; nobody removes themselves, and the owner stays
-fn fa_unmember_by(s, q, w) =
+fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
     let email = core_email_norm(httpd_form(q, "email")) in
     let m = st_member(auth_handle(q.env, w), email) in
     if not core_may_manage(w.role) then fa_no()
@@ -120,12 +120,12 @@ fn fa_map(xs, f) = match xs
     Nil        => Nil
     Cons(h, t) => Cons(f(h), fa_map(t, f))
 fn fa_project_json(p) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])
-fn fa_me(w) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
+fn fa_me(w: CoreWho) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
 
 ## --- cases and runs of a project, as JSON ---------------------------------------------------------------------------------------------
 fn fa_err(status, msg) = httpd_json(status, json_write(jv_obj([jv_field("error", jv_str(msg))])))
 ## the session of a person, or the token of a program that speaks as a member
-fn fa_api(s, q, f) =
+fn fa_api(s, q: AuthAsked, f) =
     let w = auth_who(s, q) in
     let b = if w.signed then w else auth_bearer(q.env, q) in
     if w.signed then
@@ -134,14 +134,14 @@ fn fa_api(s, q, f) =
         fa_noted(q, b, f(b))
     else
         fa_err(401, "sign in first, or send a token")
-fn fa_json(s, q, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
+fn fa_json(s, q: AuthAsked, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
 fn fa_event_json(e) = jv_obj([jv_field("number", jv_int(e.number)), jv_field("at", jv_int(e.at)), jv_field("who", jv_str(e.who)), jv_field("from", jv_str(e.from)), jv_field("what", jv_str(e.what))])
-fn fa_audit(q, w) =
+fn fa_audit(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then
         fa_err(403, "your role does not allow this")
     else
         httpd_json(200, json_write(jv_arr(fa_map(st_audit(auth_handle(q.env, w)), fa_event_json))))
-fn fa_token_new(q, w) =
+fn fa_token_new(q: AuthAsked, w: CoreWho) =
     let name = str_trim(httpd_form(q, "name")) in
     let key = (if core_name_ok(name) then auth_token_new(q.env, w, name) else "") in
     if not core_name_ok(name) then fa_err(422, "a name of 1 to 100 characters for the token, please")
@@ -150,7 +150,7 @@ fn fa_token_new(q, w) =
 fn fa_down(err) = let z = os_fd_write(2, "lumeforge: " + err + "\n") in fa_err(503, "something failed on our side")
 fn fa_case_json(c) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("command", jv_str(c.command)), jv_field("expect", jv_str(c.expect)), jv_field("code", jv_str(c.code)),
                              jv_field("text", jv_str(c.text)), jv_field("tree", jv_str(c.tree))])
-fn fa_cases(q, w) =
+fn fa_cases(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     if not st_project(h, httpd_int(q, "id")).ok then fa_err(404, "no such project") else httpd_json(200, json_write(jv_arr(fa_map(st_cases(h, httpd_int(q, "id")), fa_case_json))))
 fn fa_case_why(err) =
@@ -163,7 +163,7 @@ fn fa_case_why(err) =
     else
         "the code takes at most 20 bytes and the text at most 500"
 ## one file for now: the path and the source of a form
-fn fa_case_add(q, w) =
+fn fa_case_add(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = corpus_add_case(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), [corpus_file(str_trim(httpd_form(q, "path")), httpd_form(q, "source"))],
                                  str_trim(httpd_form(q, "command")), str_trim(httpd_form(q, "expect")), str_trim(httpd_form(q, "code")), httpd_form(q, "text")) in
@@ -174,7 +174,7 @@ fn fa_case_add(q, w) =
         else fa_down(r.err)
 ## a whole project as one case: the body is a tar archive, plain or in gzip; the command, what is expected and, when the tool is not to
 ## run on the first file, the entry are in the address; so are the code and the text of the failure expected, when one is
-fn fa_archive(q, w) =
+fn fa_archive(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = corpus_add_archive_at(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), fs_read_file(q.file), httpd_query(q, "command"), httpd_query(q, "expect"), httpd_query(q, "code"), httpd_query(q, "text"), httpd_query(q, "entry")) in
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
@@ -184,7 +184,7 @@ fn fa_archive(q, w) =
         else if r.err == "entry" then fa_err(422, "the archive has no file with the path given as entry")
         else if r.err == "command" or r.err == "expect" or r.err == "files" or r.err == "text" then fa_err(422, fa_case_why(r.err))
         else fa_down(r.err)
-fn fa_run_add(q, w) =
+fn fa_run_add(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = q_start_run(q.env, auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "delivery")), w.u) in
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("run", jv_int(r.run)), jv_field("jobs", jv_int(r.jobs))])))
@@ -197,18 +197,23 @@ fn fa_run_json(r) = jv_obj([jv_field("number", jv_int(r.number)), jv_field("proj
 
 ## --- the runner side: a runner, known by its key, takes a job, reads its files and gives the answer of the tool. It reaches a tenant
 ## only through the job it holds, and never the data ----------------------------------------------------------------------------------------
-fn fa_runner(q, f) = let r = auth_runner(q.env, q) in if r.ok then f(r) else fa_err(401, "the key of a runner, please")
+fn fa_runner(q: AuthAsked, f) =
+    let r = auth_runner(q.env, q) in
+    if r.ok then
+        f(r)
+    else
+        fa_err(401, "the key of a runner, please")
 fn fa_file_json(f) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
 ## a job of the queue is of a run, or, with a run below zero, the request -run to make the program of a case smaller
 fn fa_job_delivery(h, run: int) -> str = if run < 0 then (st_shrink(h, 0 - run)).delivery else (st_run(h, run)).delivery
-fn fa_job_json(q, j) =
+fn fa_job_json(q: AuthAsked, j) =
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
     jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("kind", jv_str(if j.run < 0 then "shrink" else "run")), jv_field("command", jv_str(c.command)),
             jv_field("code", jv_str(c.code)), jv_field("text", jv_str(c.text)), jv_field("delivery", jv_str(fa_job_delivery(h, j.run))), jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
 ## a job is the runner's for ten minutes; past them another runner may take it
 ## a runner that says its delivery gets only the jobs of runs of that delivery
-fn fa_take(q, r) =
+fn fa_take(q: AuthAsked, r) =
     let d = str_trim(httpd_form(q, "delivery")) in
     let j = if d != "" and not core_version_ok(d) then q_nothing("delivery") else q_take_for(q.env, r.name, os_unix_time(), 600, fn(tn, rn) => d == "" or fa_job_delivery(fdb_tenant(q.env, tn), rn) == d) in
     if j.err == "delivery" then
@@ -219,14 +224,14 @@ fn fa_take(q, r) =
         httpd_text(204, "")
     else
         fa_down(j.err)
-fn fa_job_file(q, r) =
+fn fa_job_file(q: AuthAsked, r) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_query(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let b = (if j.ok then corpus_file_of(h, st_case(h, j.item).tree, httpd_param(q, "hash")) else {ok: false, data: ""}) in
     if not j.ok then fa_err(409, "the job is not yours") else if not b.ok then fa_err(404, "no such file of this job") else httpd_answer(200, "application/octet-stream", b.data)
 ## the answer of the tool: ok (1 when its status was 0), output (what it wrote), ms. Whether the case passed is decided here, by
 ## core_case_met, from what the case expects
-fn fa_job_done(q, r) =
+fn fa_job_done(q: AuthAsked, r) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
@@ -245,7 +250,7 @@ fn fa_job_done(q, r) =
     else fa_down("the result of job " + str(j.number) + " was not written")
 
 ## the answer to a request for a smaller program: ok 1 with the program and its lines before and after, or ok 0 and why in note
-fn fa_job_shrunk(q, r) =
+fn fa_job_shrunk(q: AuthAsked, r) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
     let good = httpd_form(q, "ok") == "1" in
@@ -260,13 +265,13 @@ fn fa_job_shrunk(q, r) =
         else httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(if good then "shrunk" else "no"))])))
 ## a member asks for the program of a case to be made smaller on a delivery
 ## the asking itself, for the API and for the page: {err, number}. err: "" done, "case", "delivery", "question" (the case does not say how it fails: any failure at all would pass for the same), or a failure of ours. Of a case of several files the one the tool is run on is made smaller
-fn fa_shrink_ask(q, h, item: int, d: str) =
+fn fa_shrink_ask(q: AuthAsked, h, item: int, d: str) =
     let c = st_case(h, item) in
     if not c.ok then {err: "case", number: 0}
     else if not core_version_ok(d) then {err: "delivery", number: 0}
     else if c.expect != "fail" or (c.code == "" and c.text == "") then {err: "question", number: 0}
     else let n = st_shrink_add(h, c.number, d) in if n > 0 and q_put_run(q.env, h, 0 - n, [c.number]) == 1 then {err: "", number: n} else {err: "the request was not written", number: 0}
-fn fa_shrink_add(q, w) =
+fn fa_shrink_add(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = fa_shrink_ask(q, auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "delivery"))) in
         if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
@@ -274,7 +279,7 @@ fn fa_shrink_add(q, w) =
         else if r.err == "delivery" then fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
         else if r.err == "question" then fa_err(422, "the case must expect a failure and say its code or its text: without them any failure would pass for the same")
         else fa_down(r.err)
-fn fa_shrink(q, w) =
+fn fa_shrink(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let s = st_shrink(h, httpd_int(q, "id")) in
     if not s.ok then fa_err(404, "no such request")
@@ -286,51 +291,51 @@ fn fa_result_json(r) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attem
 ## --- hooks: the addresses a team wants told when a run of its ends. Who manages the team writes and reads them -------------------------
 fn fa_hook_json(k) = jv_obj([jv_field("number", jv_int(k.number)), jv_field("url", jv_str(k.url)), jv_field("state", jv_str(k.state))])
 fn fa_hook_line_json(l) = jv_obj([jv_field("number", jv_int(l.number)), jv_field("state", jv_str(l.state)), jv_field("tries", jv_int(l.tries)), jv_field("status", jv_int(l.status)), jv_field("note", jv_str(l.note))])
-fn fa_hook_add(q, w) =
+fn fa_hook_add(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this")
     else let r = hk_add(auth_handle(q.env, w), str_trim(httpd_form(q, "url"))) in
         if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number)), jv_field("secret", jv_str(r.key))])))
         else if r.err == "url" then fa_err(422, "an https address of at most 500 characters, please")
         else if r.err == "full" then fa_err(409, "five addresses are on already: turn one off first")
         else fa_down(r.err)
-fn fa_hooks(q, w) =
+fn fa_hooks(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then
         fa_err(403, "your role does not allow this")
     else
         httpd_json(200, json_write(jv_arr(fa_map(st_hooks(auth_handle(q.env, w)), fa_hook_json))))
-fn fa_hook_off(q, w) =
+fn fa_hook_off(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this")
     else if st_hook_off(auth_handle(q.env, w), httpd_int(q, "id")) then httpd_json(200, "{}")
     else fa_err(404, "no such address that is on")
-fn fa_hook_lines(q, w) =
+fn fa_hook_lines(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this") else httpd_json(200, json_write(jv_arr(fa_map(hk_lines(q.env, auth_handle(q.env, w), httpd_int(q, "id")), fa_hook_line_json))))
 
-fn fa_hooks_page(q, w, msg, status) =
+fn fa_hooks_page(q: AuthAsked, w: CoreWho, msg, status) =
     let h = auth_handle(q.env, w) in
     if not core_may_manage(w.role) then fa_no() else httpd_html(status, pg_hooks_page(w, st_hooks(h), fn(k) => hk_lines(q.env, h, k.number), msg))
-fn fa_hook_web(q, w) =
+fn fa_hook_web(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_no()
     else let r = hk_add(auth_handle(q.env, w), str_trim(httpd_form(q, "url"))) in
         if r.err == "" then fa_hooks_page(q, w, "Address " + str(r.number) + " is on. Its secret, shown this once: " + r.key, 200)
         else if r.err == "url" then fa_hooks_page(q, w, "An https address of at most 500 characters, please.", 422)
         else if r.err == "full" then fa_hooks_page(q, w, "Five addresses are on already: turn one off first.", 409)
         else fa_fail(r.err)
-fn fa_hook_off_web(q, w) =
+fn fa_hook_off_web(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_no()
     else if st_hook_off(auth_handle(q.env, w), httpd_int(q, "id")) then httpd_redirect(303, "/app/hooks")
     else fa_hooks_page(q, w, "No such address that is on.", 404)
 
 ## what the tool wrote in a job: a result names it by its hash, and a member reads it here; only what is kept for their own team
-fn fa_log(q, w) =
+fn fa_log(q: AuthAsked, w: CoreWho) =
     let b = fdb_blob_get(auth_handle(q.env, w), httpd_param(q, "hash")) in
     if not b.ok then fa_err(404, "no such log") else httpd_json(200, json_write(jv_obj([jv_field("log", jv_str(b.data))])))
-fn fa_log_page(q, w) =
+fn fa_log_page(q: AuthAsked, w: CoreWho) =
     let b = fdb_blob_get(auth_handle(q.env, w), httpd_param(q, "hash")) in
     if not b.ok then fa_none() else httpd_html(200, pg_log_page(w, b.data))
-fn fa_results(q, w) =
+fn fa_results(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run") else httpd_json(200, json_write(jv_arr(fa_map(st_results(h, httpd_int(q, "id")), fa_result_json))))
-fn fa_compare(q, w) =
+fn fa_compare(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
@@ -339,7 +344,7 @@ fn fa_compare(q, w) =
         else if r.err == "same" then fa_err(422, "a run is not compared with itself")
         else fa_down(r.err)
 fn fa_verdict_json(v) = jv_obj([jv_field("case", jv_int(v.item)), jv_field("verdict", jv_str(v.verdict))])
-fn fa_report(q, w) =
+fn fa_report(q: AuthAsked, w: CoreWho) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if not r.ok then fa_err(404, "no such comparison")
     else httpd_json(200, json_write(jv_obj([jv_field("number", jv_int(r.c.number)), jv_field("before", jv_int(r.c.before)), jv_field("after", jv_int(r.c.after)), jv_field("regressed", jv_int(r.c.regressed)),
@@ -347,41 +352,41 @@ fn fa_report(q, w) =
                                            jv_field("broken_before", jv_int(r.c.broken_before)), jv_field("not_judged", jv_int(r.c.not_judged)), jv_field("verdicts", jv_arr(fa_map(r.verdicts, fa_verdict_json)))])))
 
 ## --- gaps: what is asked of the Lume developers. Their state is written by `gaps` from results (fa_job_done); no route sets it ------------
-fn fa_gap_add(q, w) =
+fn fa_gap_add(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = gaps_add(auth_handle(q.env, w), str_trim(httpd_form(q, "title")), httpd_form(q, "text"), str_trim(httpd_form(q, "done_when")), str_trim(httpd_form(q, "issue"))) in
         if r.ok then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))])))
         else if r.err == "title" then fa_err(422, "a title of 1 to 200 characters, please")
         else if r.err == "done when" then fa_err(422, "a gap says when it is done")
         else fa_down(r.err)
-fn fa_gap_link(q, w) =
+fn fa_gap_link(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
         if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "case" then fa_err(404, "no such case") else fa_down(e)
-fn fa_gaps_import(q, w) =
+fn fa_gaps_import(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = gaps_import(auth_handle(q.env, w), httpd_form(q, "table")) in httpd_json(200, json_write(jv_obj([jv_field("added", jv_int(r.added)), jv_field("skipped", jv_int(r.skipped))])))
 ## a signature more of a gap, and from a message to its gaps
-fn fa_sig_add(q, w) =
+fn fa_sig_add(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let e = ans_add(auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "code")), str_trim(httpd_form(q, "text"))) in
         if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "empty" then fa_err(422, "the code of the error, a piece of its text, or both")
         else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else if slice(e, 0, 9) == "pattern: " then fa_err(422, "the text after re: is not a regular expression: " + slice(e, 9, count(e))) else fa_down(e)
-fn fa_answers(q, w) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
+fn fa_answers(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
 fn fa_int_json(i) = jv_int(i)
 fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
                             jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
-fn fa_gaps(q, w) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
-fn fa_gaps_export(q, w) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))
+fn fa_gaps(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
+fn fa_gaps_export(q: AuthAsked, w: CoreWho) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))
 
 ## --- the pages of a project, a run, a comparison and the gaps; what is of another team is not found -----------------------------------------
 fn fa_none() = httpd_text(404, "not found\n")
-fn fa_project_page_of(q, w, msg, status) =
+fn fa_project_page_of(q: AuthAsked, w: CoreWho, msg, status) =
     let h = auth_handle(q.env, w) in
     let p = st_project(h, httpd_int(q, "id")) in
     if not p.ok then fa_none() else httpd_html(status, pg_project_page(w, p, st_cases(h, p.number), st_runs(h), msg, core_may_write(w.role)))
-fn fa_run_web(q, w) =
+fn fa_run_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let r = q_start_run(q.env, auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "delivery")), w.u) in
         if r.ok then httpd_redirect(303, "/app/projects/" + str(httpd_int(q, "id")))
@@ -390,7 +395,7 @@ fn fa_run_web(q, w) =
         else if r.err == "empty" then fa_project_page_of(q, w, "The project has no case to run.", 409)
         else fa_fail(r.err)
 ## the same asked from the page of a project, and the page of a request
-fn fa_shrink_web(q, w) =
+fn fa_shrink_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let r = fa_shrink_ask(q, auth_handle(q.env, w), toint(httpd_form(q, "case")), str_trim(httpd_form(q, "delivery"))) in
         if r.err == "" then httpd_redirect(303, "/app/shrinks/" + str(r.number))
@@ -398,47 +403,47 @@ fn fa_shrink_web(q, w) =
         else if r.err == "delivery" then fa_project_page_of(q, w, "The delivery is a version of Lume, as 2026.52.1.", 422)
         else if r.err == "question" then fa_project_page_of(q, w, "The case must expect a failure and say its code or its text.", 422)
         else fa_fail(r.err)
-fn fa_shrink_page(q, w) =
+fn fa_shrink_page(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let s = st_shrink(h, httpd_int(q, "id")) in
     if not s.ok then fa_none() else httpd_html(200, pg_shrink_page(w, s, st_case(h, s.item).project, if s.source == "" then "" else fdb_blob_get(h, s.source).data))
-fn fa_compare_web(q, w) =
+fn fa_compare_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let r = cmp_runs(auth_handle(q.env, w), toint(httpd_form(q, "before")), toint(httpd_form(q, "after"))) in
         if r.ok then httpd_redirect(303, "/app/comparisons/" + str(r.number))
         else if r.err == "run" or r.err == "project" or r.err == "same" then fa_project_page_of(q, w, "Two different runs of this project, please.", 422)
         else fa_fail(r.err)
-fn fa_run_page(q, w) =
+fn fa_run_page(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let r = st_run(h, httpd_int(q, "id")) in
     if not r.ok then fa_none() else httpd_html(200, pg_run_page(w, r, st_results(h, r.number)))
-fn fa_comparison_page(q, w) =
+fn fa_comparison_page(q: AuthAsked, w: CoreWho) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if not r.ok then
         fa_none()
     else
         httpd_html(200, pg_comparison_page(w, r.c, r.verdicts))
-fn fa_gaps_page(q, w, msg, status) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
+fn fa_gaps_page(q: AuthAsked, w: CoreWho, msg, status) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
 ## paste the error, get the gap: the page of gaps with only those whose signature the message holds
-fn fa_answers_page(q, w) =
+fn fa_answers_page(q: AuthAsked, w: CoreWho) =
     let found = ans_find(auth_handle(q.env, w), httpd_form(q, "message")) in
     httpd_html(200, pg_gaps_page(w, found, if found == Nil then "No gap of the team has a signature that this message holds." else "The gaps whose signature this message holds:", false))
-fn fa_gap_web(q, w) =
+fn fa_gap_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let r = gaps_add(auth_handle(q.env, w), str_trim(httpd_form(q, "title")), httpd_form(q, "text"), str_trim(httpd_form(q, "done_when")), str_trim(httpd_form(q, "issue"))) in
         if r.ok then httpd_redirect(303, "/app/gaps") else if r.err == "title" or r.err == "done when" then fa_gaps_page(q, w, "A gap takes a title of 1 to 200 characters and says when it is done.", 422) else fa_fail(r.err)
-fn fa_gap_case_web(q, w) =
+fn fa_gap_case_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let e = gaps_link(auth_handle(q.env, w), httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
         if e == "" then httpd_redirect(303, "/app/gaps") else if e == "gap" or e == "case" then fa_gaps_page(q, w, "No such gap, or no such case.", 404) else fa_fail(e)
 
 ## --- evidence: the report of a comparison, signed; and the public key that checks it. sign: {sk, pk} in hex, empty on a server with no key
-fn fa_signed(q, w, sign) =
+fn fa_signed(q: AuthAsked, w: CoreWho, sign) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report(r.c, r.verdicts, sign.sk, sign.pk))
 
 ## --- MCP: an agent asks with the token (or the session) of a member. Nothing is changed through it, so it is not an audit event ------------
-fn fa_mcp(s, q) =
+fn fa_mcp(s, q: AuthAsked) =
     let w = auth_who(s, q) in
     let b = (if w.signed then w else auth_bearer(q.env, q)) in
     if not b.signed then fa_err(401, "sign in first, or send a token") else let r = fmcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
