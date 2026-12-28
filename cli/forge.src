@@ -8,6 +8,7 @@
 ##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
 ##   report N                                       the signed report of a comparison (lumeforge verify checks it)
 ##   gap TITLE DONE_WHEN [ISSUE]                    a gap more
+##   mcp                                            an MCP server on the standard input and output (one JSON-RPC request a line)
 ##   push PROJECT FILE COMMAND EXPECT               a project as a tar archive, kept as a case
 use std/http
 use std/text
@@ -44,9 +45,32 @@ fn cli_push(url: str, token: str, project: str, file: str, command: str, expect:
         {status: 1, out: "no such file: " + file}
     else
         cli_send(url, token, "PUT", "/api/projects/" + cli_n(project) + "/archive?command=" + cli_esc(command, 0, strb_new()) + "&expect=" + cli_esc(expect, 0, strb_new()), "application/octet-stream", fs_read_file(file))
+## --- forge mcp: an MCP server on the standard input and output, for an agent that starts a program. Each line is one JSON-RPC
+## request; it goes to POST /mcp of the service with the token, and the answer is one line back. A notification has no answer
+fn cli_line(acc) =
+    let b = io_read_byte() in
+    if b < 0 then
+        {end: true, text: strb_text(acc)}
+    else if b == 10 then
+        {end: false, text: strb_text(acc)}
+    else
+        cli_line(strb_add(acc, chr(b)))
+fn cli_mcp_one(url: str, token: str, line: str) -> int =
+    let r = ht_go("POST", url + "/mcp", [cli_kv("Content-Type", "application/json"), cli_kv("Authorization", "Bearer " + token)], line, http_policy(60000, 0, "any"), 5) in
+    if r.status == 202 or (r.status >= 200 and r.status < 300 and r.body == "") then 0
+    else if r.status >= 200 and r.status < 300 then os_fd_write(1, r.body + "\n")
+    else os_fd_write(1, "{{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{{\"code\":-32000,\"message\":\"the service answered " + str(r.status) + "\"}}}}\n")
+fn cli_mcp(url: str, token: str) =
+    let l = cli_line(strb_new()) in
+    let z = if str_trim(l.text) == "" then 0 else cli_mcp_one(url, token, str_trim(l.text)) in
+    if l.end then
+        {status: 0, out: ""}
+    else
+        cli_mcp(url, token)
 fn cli_run(url: str, token: str, args) =
     if url == "" or token == "" then cli_help()
     else match args
+        ["mcp"]                              => cli_mcp(url, token)
         ["me"]                               => cli_get(url, token, "/api/me")
         ["projects"]                         => cli_get(url, token, "/api/projects")
         ["runs"]                             => cli_get(url, token, "/api/runs")

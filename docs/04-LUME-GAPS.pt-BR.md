@@ -49,6 +49,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não usamos `--except=...` para chamar o certificado de inteiro, nem tiramos o gzip do produto. O certificado do servidor espera esta issue.
 - **Pronto quando:** `lume build --cert study/c1.src -o c1` termina com status 0.
 
+### 5. MCP: não há módulo da biblioteca para servir ferramentas, e o manual não leva a `io_read_byte` nem a `json_lines_in` — [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18)
+
+- **Programa:** `mcp/mcp.src` e `forge mcp` em `cli/forge.src` (o protocolo escrito à mão sobre `std/json`).
+- **Comando:** `lume manual ai for mcp`, `for stdin`, `for input`, `for agent`, `for tool`, `for lines`.
+- **Esperado:** uma linha que aponte para a entrada padrão (`io_read_byte`, `readall`, `std/sse`) e para MCP.
+- **Aconteceu:** as seis respondem `no line has '...'`; nenhuma das 70 linhas cita esses nomes. Existe o comando `lume mcp ARQUIVO` (MCP do compilador), mas nenhum módulo para um programa servir as suas ferramentas. Nós mesmos concluímos, errado, que não havia leitura da entrada padrão.
+- **Por que importa:** dois projetos da família escreveram JSON-RPC, `initialize`, `tools/list`, `tools/call` e os dois transportes à mão, cada um com a sua leitura do protocolo.
+- **O que não fazemos:** nada foi contornado; o LumeForge serve MCP com o que a biblioteca tem hoje. É pedido, e o produto não espera por ele.
+- **Pronto quando:** `lume manual ai for stdin` e `lume manual ai for mcp` respondem com uma linha, e um programa de dez linhas serve uma ferramenta pela entrada padrão.
+
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.

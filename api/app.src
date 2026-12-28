@@ -13,6 +13,7 @@ use ../queue/queue
 use ../compare/compare
 use ../gaps/gaps
 use ../evidence/evidence
+use ../mcp/mcp
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -314,6 +315,12 @@ fn fa_signed(q, w, sign) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if sign.sk == "" then fa_err(404, "this server signs no reports") else if not r.ok then fa_err(404, "no such comparison") else httpd_answer(200, "text/plain; charset=utf-8", ev_report(r.c, r.verdicts, sign.sk, sign.pk))
 
+## --- MCP: an agent asks with the token (or the session) of a member. Nothing is changed through it, so it is not an audit event ------------
+fn fa_mcp(s, q) =
+    let w = auth_who(s, q) in
+    let b = (if w.signed then w else auth_bearer(q.env, q)) in
+    if not b.signed then fa_err(401, "sign in first, or send a token") else let r = mcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
+
 fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
@@ -337,6 +344,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/api/comparisons/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_report(q, w))),
     httpd_route("GET", "/api/comparisons/<id:int>/report", fn(q) => fa_api(s, q, fn(w) => fa_signed(q, w, sign))),
     httpd_route("GET", "/api/key", fn(q) => if sign.pk == "" then fa_err(404, "this server signs no reports") else httpd_text(200, sign.pk + "\n")),
+    httpd_route("POST", "/mcp", fn(q) => fa_mcp(s, q)),
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),

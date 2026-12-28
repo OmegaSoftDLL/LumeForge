@@ -1,0 +1,89 @@
+## mcp.src -- LumeForge for an agent: the Model Context Protocol over HTTP (JSON-RPC 2.0, one request a POST). The agent speaks
+## with the token of a member and reads what that member's team has; nothing is changed through here.
+##
+##   mcp_answer(h, body) -> {status, body}      h: the handle of the tenant (auth). status 202 and no body for a notification
+##
+##   tools:  list_gaps                          every gap with its cases and its state on each delivery
+##           gap_state {number}                 one gap: is it open, closed or reopened, and on which delivery
+use std/json
+use ../forgedb/forgedb
+use ../store/store
+use ../gaps/gaps
+
+fn mcp_text(s: str) = jv_obj([jv_field("content", jv_arr([jv_obj([jv_field("type", jv_str("text")), jv_field("text", jv_str(s))])]))])
+fn mcp_tool(name: str, about: str, props) = jv_obj([jv_field("name", jv_str(name)), jv_field("description", jv_str(about)), jv_field("inputSchema", jv_obj([jv_field("type", jv_str("object")), jv_field("properties", props)]))])
+fn mcp_tools() = jv_obj([jv_field("tools", jv_arr([
+    mcp_tool("list_gaps", "Every gap asked of the Lume developers, with its cases and its state on each delivery of Lume.", jv_obj(Nil)),
+    mcp_tool("gap_state", "One gap by its number: open, closed or reopened, on each delivery where its cases ran.", jv_obj([jv_field("number", jv_obj([jv_field("type", jv_str("integer"))]))]))]))])
+fn mcp_states(xs) -> str = match xs
+    Nil        => "not judged yet: none of its cases has run"
+    Cons(s, t) => s.delivery + " " + s.state + " (run " + str(s.run) + ")" + (if t == Nil then "" else "; " + mcp_states(t))
+fn mcp_gap(g) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + "\n  done when: " + g.done_when + "\n  state: " + mcp_states(g.states) + "\n"
+fn mcp_gaps(gs) -> str = match gs
+    Nil        => ""
+    Cons(g, t) => mcp_gap(g) + mcp_gaps(t)
+fn mcp_find(gs, n: int) -> str = match gs
+    Nil        => "no gap has the number " + str(n)
+    Cons(g, t) => if g.number == n then mcp_gap(g) else mcp_find(t, n)
+fn mcp_number(args) -> int =
+    if json_is_null(args) or not json_has(args, "number") then
+        0
+    else
+        json_int(json_get(args, "number"))
+fn mcp_call(h, p) =
+    let name = (if json_is_null(p) or not json_has(p, "name") then "" else json_str(json_get(p, "name"))) in
+    let args = (if json_is_null(p) or not json_has(p, "arguments") then p else json_get(p, "arguments")) in
+    if name == "list_gaps" then {ok: true, value: mcp_text(let t = mcp_gaps(gaps_list(h)) in if t == "" then "the team has no gap yet" else t)}
+    else if name == "gap_state" then {ok: true, value: mcp_text(mcp_find(gaps_list(h), mcp_number(args)))}
+    else {ok: false, value: jv_obj(Nil)}
+fn mcp_result(id, value) = {status: 200, body: json_write(jv_obj([jv_field("jsonrpc", jv_str("2.0")), jv_field("id", id), jv_field("result", value)]))}
+fn mcp_error(id, code: int, msg: str) = {status: 200, body: json_write(jv_obj([jv_field("jsonrpc", jv_str("2.0")), jv_field("id", id), jv_field("error", jv_obj([jv_field("code", jv_int(code)), jv_field("message", jv_str(msg))]))]))}
+fn mcp_hello() = jv_obj([jv_field("protocolVersion", jv_str("2025-03-26")), jv_field("capabilities", jv_obj([jv_field("tools", jv_obj(Nil))])),
+                         jv_field("serverInfo", jv_obj([jv_field("name", jv_str("lumeforge")), jv_field("version", jv_str("0.1"))]))])
+fn mcp_do(h, v) =
+    let method = json_str(json_get(v, "method")) in
+    let id = json_get(v, "id") in
+    let p = if json_has(v, "params") then json_get(v, "params") else json_get(v, "id") in
+    if method == "initialize" then
+        mcp_result(id, mcp_hello())
+    else if method == "ping" then
+        mcp_result(id, jv_obj(Nil))
+    else if method == "tools/list" then
+        mcp_result(id, mcp_tools())
+    else if method == "tools/call" then
+        let r = mcp_call(h, p) in
+        if r.ok then
+            mcp_result(id, r.value)
+        else
+            mcp_error(id, 0 - 32602, "no such tool")
+    else
+        mcp_error(id, 0 - 32601, "no such method")
+fn mcp_answer(h, body: str) =
+    let r = json_parse(body) in
+    if r.ok != true or not json_has(r.value, "method") then mcp_error(jv_null(), 0 - 32700, "one JSON-RPC request, please")
+    else if not json_has(r.value, "id") then {status: 202, body: ""}
+    else mcp_do(h, r.value)
+
+fn mt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn mt_has(got: str, w: str) -> bool = if str_find(got, w, 0) >= 0 then true else mt_is(got, "... " + w + " ...")
+fn test_an_agent_asks_about_a_gap() =
+    let dir = "mcp_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let g = gaps_add(h, "lume inside the box", "", "lume check runs confined", "#1") in
+    let s = st_gap_state_set(h, 1, "2026.52.3", "open", 4) in
+    let hello = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}") in
+    let note = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") in
+    let tools = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/list\"}") in
+    let one = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"gap_state\",\"arguments\":{\"number\":1}}}") in
+    let none = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"gap_state\",\"arguments\":{\"number\":9}}}") in
+    let all = mcp_answer(fdb_tenant(db, 2), "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"list_gaps\"}}") in
+    let bad = mcp_answer(h, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"drop_everything\"}}") in
+    let odd = mcp_answer(h, "hello") in
+    let z = fdb_drop(dir) in
+    mt_is(str(g.ok) + str(s) + " " + str(hello.status) + str(note.status) + note.body + str(odd.status), "11 200202200") and mt_has(hello.body, "\"id\":1,\"result\":{\"protocolVersion\":\"2025-03-26\"") and mt_has(tools.body, "\"id\":\"a\"") and mt_has(tools.body, "\"name\":\"gap_state\"") and mt_has(one.body, "gap 1: lume inside the box [#1]") and mt_has(one.body, "state: 2026.52.3 open (run 4)") and mt_has(none.body, "no gap has the number 9") and mt_has(all.body, "the team has no gap yet") and mt_has(bad.body, "\"error\":{\"code\":-32602") and mt_has(odd.body, "-32700")

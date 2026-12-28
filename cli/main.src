@@ -4,5 +4,5 @@ use forge
 fn fc_args(i: int) = if i >= os_arg_count() then Nil else Cons(os_arg_at(i), fc_args(i + 1))
 
 let r = cli_run(os_getenv("FORGE_URL"), os_getenv("FORGE_TOKEN"), fc_args(1))
-print r.out
+let shown = (if r.out != "" then os_fd_write(1, r.out + "\n") else 0)
 let status = (if r.status != 0 then os_exit(1) else 0)

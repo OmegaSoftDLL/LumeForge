@@ -326,6 +326,24 @@ fn ok_cli(p) =
     ok_has(me.out, "ana@example.com") and ok_has(gaps.out, "lume inside the box") and ok_has(after.out, "typed at a terminal & more") and ok_has(after.out, "it = done") and ok_has(run.out, "\"jobs\":2") and
     ok_has(rep.out, "lumeforge-report-v1") and ok_has(odd.out, "\"case\":1") and ok_hasnt(odd.out, "\"who\"")
 
+## an agent asks over MCP with a token: it gets the gaps of that member's team, and nothing without a token
+fn ok_mcp_go(p, key, body) = ht_go("POST", "http://127.0.0.1:" + str(p) + "/mcp", Cons(ok_kv("Content-Type", "application/json"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), body, http_policy(10000, 0, "any"), 5)
+fn ok_mcp(p) =
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "agent")]).body, "\"token\":\"", "\"") in
+    let tb = str_between(ok_go(p, "POST", "/api/tokens", cb, [ok_kv("name", "agent")]).body, "\"token\":\"", "\"") in
+    let call = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"gap_state\",\"arguments\":{\"number\":1}}}" in
+    let hello = ok_mcp_go(p, ta, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}") in
+    let note = ok_mcp_go(p, ta, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") in
+    let mine = ok_mcp_go(p, ta, call) in
+    let theirs = ok_mcp_go(p, tb, call) in
+    let none = ok_mcp_go(p, "", call) in
+    let trail = ok_go(p, "GET", "/api/audit", ca, Nil) in
+    ok_is(str(hello.status) + " " + str(note.status) + " " + str(mine.status) + " " + str(theirs.status) + " " + str(none.status), "200 202 200 200 401") and ok_has(hello.body, "\"serverInfo\":{\"name\":\"lumeforge\"") and
+    ok_has(mine.body, "gap 1: lume inside the box [#1]") and ok_has(mine.body, "2026.53 closed (run 3)") and ok_hasnt(theirs.body, "lume inside the box") and ok_has(theirs.body, "no gap has the number 1") and
+    ok_hasnt(trail.body, "POST /mcp")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -347,6 +365,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

@@ -14,7 +14,7 @@ Each phase ends when its "done when" is true: a test ran and would have failed o
 | 5 | planned (it needs real runs: [issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1)) |
 | 6. Evidence | **in part** 2026-12-27: the verdicts of a comparison in a chain of hashes, the head signed with ML-DSA-65 (`evidence`); the server gives the report and its public key; `lumeforge verify REPORT KEY` checks it with no service at hand and ends with status 1 when it is refused. Done by hand with the built server: a report with one verdict changed is refused. Issue #12 was closed by delivery 2026.52.3: `lume build --cert api/main.src` now proves every contract and law of LumeForge. Not done: a whole `.lcert` of the server, refused for two laws of `std/deflate` ([issue #17](https://github.com/OmegaSoftDLL/LumeForge/issues/17)); a second machine was not used, the check ran with the server stopped |
 | 7 to 11 | planned |
-| 12. Other clients | **in part** 2026-12-27: API tokens, and the program `forge` (`cli`): a command line that speaks to the API with a token, held by the HTTP test. Not done: the MCP server, the desktop client, and making the client from an OpenAPI description |
+| 12. Other clients | **in part** 2026-12-27: API tokens, and the program `forge` (`cli`): a command line that speaks to the API with a token, held by the HTTP test. The MCP server is there in both transports: `POST /mcp` on the service and `forge mcp` on the standard input and output (tools `list_gaps`, `gap_state`), done by hand with the built programs. Not done: "what an error means" over MCP (it needs `answers`, phase 8), the desktop client, and making the client from an OpenAPI description |
 | 13 to 16 | planned |
 
 ## Phases
