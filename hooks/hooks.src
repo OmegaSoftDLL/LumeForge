@@ -17,6 +17,8 @@ use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
 
+## how many lines one pass of the sender sent, left for later and gave up
+type HkCount = {sent: int, later: int, failed: int}
 fn hk_char_ok(c: int) -> bool = c > 32 and c < 127
 fn hk_chars_ok(s: str, i: int) -> bool = i >= count(s) or hk_char_ok(ord_at(s, i)) and hk_chars_ok(s, i + 1)
 fn hk_url_ok(url: str) -> bool = count(url) > 8 and count(url) <= 500 and slice(url, 0, 8) == "https://" and hk_chars_ok(url, 0)
@@ -66,7 +68,7 @@ fn hk_lines(db: FdbData, h: FdbTeam, hook: int) -> [StHookLine] =
 
 ## --- sending -------------------------------------------------------------------------------------------------------------------------
 fn hk_kv(k: str, v: str) = {k: k, v: v}
-fn hk_post(url: str, headers, body: str) = http_request_policy("POST", url, headers, body, {http_policy(5000, 65536, "https+public") with redirects: 0})
+fn hk_post(url: str, headers: [{k: str, v: str}], body: str) = http_request_policy("POST", url, headers, body, {http_policy(5000, 65536, "https+public") with redirects: 0})
 ## the wait before the next try, in seconds: a minute, five, half an hour, two hours
 fn hk_wait(tries: int) -> int = if tries <= 1 then 60 else if tries == 2 then 300 else if tries == 3 then 1800 else 7200
 fn hk_find(hooks: [StHook], number: int) -> StHook = match hooks
@@ -81,7 +83,7 @@ fn hk_due(rows: FdbRows, now: int) = match rows
                 hk_due(t, now)
         _                                         => hk_due(t, now)
 ## one line: asked now, and written back as sent, as pending for later, or as failed (the fifth try, or an address turned off)
-fn hk_one(db: FdbData, t: FdbTable, row, now: int, post) -> str = match row
+fn hk_one(db: FdbData, t: FdbTable, row: [str], now: int, post: fn(str, [{k: str, v: str}], str)) -> str = match row
     [n, tn, hook, body, _, tries, _, _, _, at] =>
         let k = hk_find(st_hooks(fdb_tenant(db, toint(tn))), toint(hook)) in
         let r = if k.state == "on" then post(k.url, [hk_kv("Content-Type", "application/json"), hk_kv("X-LumeForge-Event", "run.ended"), hk_kv("X-LumeForge-Time", str(now)), hk_kv("X-LumeForge-Signature", "sha256=" + hk_sign(k.key, now, body))], body)
@@ -92,11 +94,11 @@ fn hk_one(db: FdbData, t: FdbTable, row, now: int, post) -> str = match row
         let note = if good then "" else if r.ok then "status " + str(r.status) else slice(r.err, 0, 300) in
         if persist_change(t, fn(d) => persist_put(d, [n, tn, hook, body, state, str(n_tries), str(now + hk_wait(n_tries)), str(if r.ok then r.status else 0), note, at])).ok == 1 then (if state == "pending" then "later" else state) else "later"
     _                                          => "failed"
-fn hk_all(db: FdbData, t: FdbTable, rows: FdbRows, now: int, post, acc) = match rows
+fn hk_all(db: FdbData, t: FdbTable, rows: FdbRows, now: int, post: fn(str, [{k: str, v: str}], str), acc: HkCount) -> HkCount = match rows
     Nil           => acc
     Cons(h, rest) => let s = hk_one(db, t, h, now, post) in
         hk_all(db, t, rest, now, post, {sent: acc.sent + (if s == "sent" then 1 else 0), later: acc.later + (if s == "later" then 1 else 0), failed: acc.failed + (if s == "failed" then 1 else 0)})
-fn hk_drain(db: FdbData, now: int, post) =
+fn hk_drain(db: FdbData, now: int, post: fn(str, [{k: str, v: str}], str)) -> HkCount =
     let t = fdb_shared(db, st_hook_out_def()) in
     if t.ok != 1 then
         {sent: 0, later: 0, failed: 0}

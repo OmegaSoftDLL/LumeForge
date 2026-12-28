@@ -27,6 +27,9 @@ type StHookLine = {number: int, state: str, tries: int, status: int, note: str, 
 type StProject = {ok: bool, number: int, name: str, source: str, commands: str}
 type StRunRow = {ok: bool, number: int, project: int, delivery: str}
 type StRunner = {ok: bool, name: str, system: str}
+type StCaseRow = {ok: bool, number: int, project: int, tree: str, command: str, expect: str, code: str, text: str}
+## a job a runner took (queue): ok false and err when there is none
+type StJob = {ok: bool, err: str, number: int, tenant: int, run: int, item: int, claim: str}
 type StToken = {ok: bool, slug: str, email: str}
 type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: str}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
@@ -316,11 +319,11 @@ fn st_run(h: FdbTeam, number: int) -> StRunRow =
         st_no_run()
     else
         st_run_row(t, number)
-fn st_no_case() = {ok: false, number: 0, project: 0, tree: "", command: "", expect: "", code: "", text: ""}
+fn st_no_case() -> StCaseRow = {ok: false, number: 0, project: 0, tree: "", command: "", expect: "", code: "", text: ""}
 fn st_case_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
     {ok: 1, row: [_, p, tree, command, expect, code, text, "active", _]} => {ok: true, number: number, project: toint(p), tree: tree, command: command, expect: expect, code: code, text: text}
     _                                                                   => st_no_case()
-fn st_case(h: FdbTeam, number: int) =
+fn st_case(h: FdbTeam, number: int) -> StCaseRow =
     let t = fdb_table(h, st_case_def()) in
     if t.ok != 1 then
         st_no_case()

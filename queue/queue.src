@@ -63,8 +63,8 @@ fn q_first_free(rows: FdbRows, now: int, fits: fn(int, int) -> bool) = match row
 fn q_take_in(d: FdbTable, claim: str, now: int, lease: int, fits: fn(int, int) -> bool) = match q_first_free(persist_rows(d), now, fits)
     [n, tn, rn, it, _, _, _] => persist_put(d, [n, tn, rn, it, "taken", claim, str(now + lease)])
     _                        => persist_refuse(d, "empty")
-fn q_nothing(err: str) = {ok: false, err: err, number: 0, tenant: 0, run: 0, item: 0, claim: ""}
-fn q_mine(rows: FdbRows, claim: str) = match rows
+fn q_nothing(err: str) -> StJob = {ok: false, err: err, number: 0, tenant: 0, run: 0, item: 0, claim: ""}
+fn q_mine(rows: FdbRows, claim: str) -> StJob = match rows
     Nil        => q_nothing("")
     Cons(h, t) => match h
         [n, tn, rn, it, "taken", who, _] => if who == claim then
@@ -74,21 +74,21 @@ fn q_mine(rows: FdbRows, claim: str) = match rows
         _                                => q_mine(t, claim)
 ## the claim is the taker and a moment no other take has: what proves, at q_done, that the job is still this taker's
 ## fits(tenant, run): whether this taker can do the jobs of that run (a runner does those of the delivery of Lume it has)
-fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits: fn(int, int) -> bool) =
+fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits: fn(int, int) -> bool) -> StJob =
     let t = q_table(db) in
     let claim = taker + "#" + str(os_getpid()) + "." + str(os_monotonic_ns()) in
     if t.ok != 1 then q_nothing(t.err)
     else let c = persist_change(t, fn(d) => q_take_in(d, claim, now, lease, fits)) in if c.ok == 1 then q_mine(persist_rows(c), claim) else q_nothing(if c.err == "empty" then "" else c.err)
-fn q_take(db: FdbData, taker: str, now: int, lease: int) = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
+fn q_take(db: FdbData, taker: str, now: int, lease: int) -> StJob = q_take_for(db, taker, now, lease, fn(tn, rn) => true)
 
 ## the job that this claim holds, for the runner that asks for its files or gives its answer
-fn q_job_of(t: FdbTable, number: int, claim: str) = match persist_get(t, [str(number)])
+fn q_job_of(t: FdbTable, number: int, claim: str) -> StJob = match persist_get(t, [str(number)])
     {ok: 1, row: [n, tn, rn, it, "taken", who, _]} => if who == claim then
             {ok: true, err: "", number: toint(n), tenant: toint(tn), run: toint(rn), item: toint(it), claim: claim}
         else
             q_nothing("")
     _                                              => q_nothing("")
-fn q_job(db: FdbData, number: int, claim: str) =
+fn q_job(db: FdbData, number: int, claim: str) -> StJob =
     let t = q_table(db) in
     if t.ok != 1 then
         q_nothing(t.err)

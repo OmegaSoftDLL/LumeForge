@@ -9,13 +9,15 @@
 use std/persist
 use ../forgedb/forgedb
 
+## one change of the layout: its number, what it is, and the two functions that apply it and take it back (1 when done)
+type SchemaChange = {n: int, name: str, up: fn(FdbData) -> int, down: fn(FdbData) -> int}
 fn schema_def() = fdb_def("schema", [{name: "n", type: "int"}, {name: "name", type: "str"}, {name: "applied", type: "int"}], 1)
-fn schema_done(db: FdbData) = 1
+fn schema_done(db: FdbData) -> int = 1
 ## 1: the tables of phase 1 (tenant; member and project of each tenant). std/persist makes a table when it is first opened,
 ## so there is nothing to make, and going back leaves the files where they are.
-fn schema_changes() = [{n: 1, name: "tenant, member, project", up: schema_done, down: schema_done}]
+fn schema_changes() -> [SchemaChange] = [{n: 1, name: "tenant, member, project", up: schema_done, down: schema_done}]
 
-fn schema_last(cs, n: int) -> int = match cs
+fn schema_last(cs: [SchemaChange], n: int) -> int = match cs
     Nil        => n
     Cons(h, t) => schema_last(t, if h.n > n then h.n else n)
 fn schema_known() -> int = schema_last(schema_changes(), 0)
@@ -31,7 +33,7 @@ fn schema_at(db: FdbData) -> int =
     else
         schema_top(persist_rows(t), 0)
 
-fn schema_up_from(db: FdbData, cs, at: int, done: int) = match cs
+fn schema_up_from(db: FdbData, cs: [SchemaChange], at: int, done: int) = match cs
     Nil        => {ok: 1, err: "", done: done}
     Cons(h, t) => if h.n <= at then schema_up_from(db, t, at, done)
                   else if h.up(db) != 1 then {ok: 0, err: "change " + str(h.n) + " (" + h.name + ") failed", done: done}
@@ -44,7 +46,7 @@ fn schema_up(db: FdbData) =
     else
         schema_up_from(db, schema_changes(), at, 0)
 
-fn schema_find(cs, n: int) = match cs
+fn schema_find(cs: [SchemaChange], n: int) = match cs
     Nil        => Nil
     Cons(h, t) => if h.n == n then [h] else schema_find(t, n)
 fn schema_down(db: FdbData, to: int) =

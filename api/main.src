@@ -35,7 +35,7 @@ fn fm_migrate(st: FmSettings) =
         "applied: " + str(r.done)
     else
         "the change of layout failed: " + r.err
-fn fm_hooks_said(r) -> str = "hooks: sent " + str(r.sent) + ", later " + str(r.later) + ", failed " + str(r.failed)
+fn fm_hooks_said(r: HkCount) -> str = "hooks: sent " + str(r.sent) + ", later " + str(r.later) + ", failed " + str(r.failed)
 fn fm_hooks_loop(st: FmSettings) =
     let r = hk_drain(fdb_open(st.data), os_unix_time(), hk_post) in
     let z = if r.sent + r.later + r.failed > 0 then os_fd_write(1, "lumeforge: " + fm_hooks_said(r) + "\n") else 0 in

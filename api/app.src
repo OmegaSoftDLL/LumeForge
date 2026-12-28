@@ -5,6 +5,7 @@ use std/json
 use std/password
 use std/text
 use ../core/rules
+use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
 use ../auth/auth
@@ -197,7 +198,7 @@ fn fa_run_json(r: StRun) = jv_obj([jv_field("number", jv_int(r.number)), jv_fiel
 
 ## --- the runner side: a runner, known by its key, takes a job, reads its files and gives the answer of the tool. It reaches a tenant
 ## only through the job it holds, and never the data ----------------------------------------------------------------------------------------
-fn fa_runner(q: AuthAsked, f) =
+fn fa_runner(q: AuthAsked, f: fn(StRunner)) =
     let r = auth_runner(q.env, q) in
     if r.ok then
         f(r)
@@ -210,7 +211,7 @@ fn fa_job_delivery(h: FdbTeam, run: int) -> str =
         (st_shrink(h, 0 - run)).delivery
     else
         (st_run(h, run)).delivery
-fn fa_job_json(q: AuthAsked, j) =
+fn fa_job_json(q: AuthAsked, j: StJob) =
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
     jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("kind", jv_str(if j.run < 0 then "shrink" else "run")), jv_field("command", jv_str(c.command)),

@@ -78,7 +78,7 @@ fn auth_runner(db: FdbData, q: AuthAsked) =
     else
         {ok: false, name: "", system: ""}
 ## the handle of the tenant of a job, for the runner that holds the job (queue: q_take, q_job): a runner reaches a tenant only so
-fn auth_job_handle(db: FdbData, job) = fdb_tenant(db, if job.ok then job.tenant else 0)
+fn auth_job_handle(db: FdbData, job: StJob) = fdb_tenant(db, if job.ok then job.tenant else 0)
 
 ## a token for a program: it speaks as the member who made it. Shown once; only its hash is kept. "" when it was not written
 fn auth_token_new(db: FdbData, w: CoreWho, name: str) -> str =
