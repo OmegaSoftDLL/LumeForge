@@ -11,6 +11,8 @@ use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
 
+## a gap as it is listed: what the store keeps of it, the cases that show it and its state at each delivery
+type GapsGap = {number: int, title: str, text: str, done_when: str, issue: str, cases: [int], states: [StGapState]}
 fn gaps_no(err: str) = {ok: false, err: err, number: 0}
 fn gaps_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) =
     if count(title) < 1 or count(title) > 200 then
@@ -47,7 +49,7 @@ fn gaps_judge_one(h: FdbTeam, gap: int, run: int, delivery: str, rs: [StResult])
         1
     else
         0 - 1
-fn gaps_judge_all(h: FdbTeam, gs, run: int, delivery: str, rs: [StResult], n: int) -> int = match gs
+fn gaps_judge_all(h: FdbTeam, gs: [StGap], run: int, delivery: str, rs: [StResult], n: int) -> int = match gs
     Nil        => n
     Cons(g, t) => let r = gaps_judge_one(h, g.number, run, delivery, rs) in
         if r < 0 then
@@ -61,17 +63,17 @@ fn gaps_judge(h: FdbTeam, run: int) -> int =
     else
         gaps_judge_all(h, st_gaps(h), run, r.delivery, st_results(h, run), 0)
 
-fn gaps_full(h: FdbTeam, gs) = match gs
+fn gaps_full(h: FdbTeam, gs: [StGap]) -> [GapsGap] = match gs
     Nil        => Nil
     Cons(g, t) => Cons({number: g.number, title: g.title, text: g.text, done_when: g.done_when, issue: g.issue, cases: st_gap_items(h, g.number), states: st_gap_states(h, g.number)}, gaps_full(h, t))
 ## the order: the gap that holds back the most cases first; among equals, the older first
-fn gaps_into(g, sorted) = match sorted
+fn gaps_into(g: GapsGap, sorted: [GapsGap]) -> [GapsGap] = match sorted
     Nil        => [g]
     Cons(x, t) => if list_len(g.cases) > list_len(x.cases) then Cons(g, sorted) else Cons(x, gaps_into(g, t))
-fn gaps_sort(gs, sorted) = match gs
+fn gaps_sort(gs: [GapsGap], sorted: [GapsGap]) -> [GapsGap] = match gs
     Nil        => sorted
     Cons(g, t) => gaps_sort(t, gaps_into(g, sorted))
-fn gaps_list(h: FdbTeam) = gaps_sort(gaps_full(h, st_gaps(h)), Nil)
+fn gaps_list(h: FdbTeam) -> [GapsGap] = gaps_sort(gaps_full(h, st_gaps(h)), Nil)
 
 fn gaps_pt(state: str) -> str =
     if state == "open" then
@@ -88,8 +90,8 @@ fn gaps_cases_pt(items: [int]) -> str = match items
 fn gaps_states_pt(states: [StGapState]) -> str = match states
     Nil        => "ainda não julgada"
     Cons(s, t) => s.delivery + " " + gaps_pt(s.state) + " (execução " + str(s.run) + ")" + (if t == Nil then "" else "; " + gaps_states_pt(t))
-fn gaps_one_pt(g) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue == "" then "" else " — issue " + g.issue) + "\n\n" + (if g.text == "" then "" else g.text + "\n\n") + "- **Pronto quando:** " + g.done_when + "\n- **Casos:** " + gaps_cases_pt(g.cases) + "\n- **Estado por entrega:** " + gaps_states_pt(g.states) + "\n\n"
-fn gaps_all_pt(gs) -> str = match gs
+fn gaps_one_pt(g: GapsGap) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue == "" then "" else " — issue " + g.issue) + "\n\n" + (if g.text == "" then "" else g.text + "\n\n") + "- **Pronto quando:** " + g.done_when + "\n- **Casos:** " + gaps_cases_pt(g.cases) + "\n- **Estado por entrega:** " + gaps_states_pt(g.states) + "\n\n"
+fn gaps_all_pt(gs: [GapsGap]) -> str = match gs
     Nil        => ""
     Cons(g, t) => gaps_one_pt(g) + gaps_all_pt(t)
 fn gaps_export(h: FdbTeam) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
@@ -114,7 +116,7 @@ fn gt_is(got: str, want: str) -> bool =
         false
 fn gt_case(h: FdbTeam) = (st_case_add(h, "free", 1, "tree", "check", "pass", "", "")).number
 fn gt_states(h: FdbTeam, gap: int) = gaps_states_pt(st_gap_states(h, gap))
-fn gt_order(gs) = match gs
+fn gt_order(gs: [GapsGap]) = match gs
     Nil        => ""
     Cons(g, t) => str(g.number) + gt_order(t)
 fn test_the_state_of_a_gap_comes_from_results() =

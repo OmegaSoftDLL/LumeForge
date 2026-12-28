@@ -17,7 +17,9 @@ use std/text
 use ../core/rules
 use ../reduce/reduce
 
-fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
+## what a runner is started with: the service and its key, the lume it runs, the delivery it says, the time one run may take
+type RunCfg = {url: str, key: str, lume: str, home: str, delivery: str, ms: int, cache: str}
+fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) -> RunCfg = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
 ## the time one run of the tool may take, from the setting: nothing set is 120 s; a job is the runner's for 600 s (the lease of
 ## the service), so more than 540 s is refused, and so is less than a second. 0: refused
 fn run_ms(set: str) -> int =
@@ -30,7 +32,7 @@ fn run_ms(set: str) -> int =
         else
             0
 fn test_the_time_limit_comes_from_the_setting() = run_ms("") == 120000 and run_ms("300000") == 300000 and run_ms("540001") == 0 and run_ms("999") == 0 and run_ms("soon") == 0 and run_ms("-5") == 0
-fn run_limits(cfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
+fn run_limits(cfg: RunCfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
 
 ## "delivery 2026.52.4 (6a89dc4c)" in what `lume --version` writes
 fn run_delivery(lume: str, home: str) -> str =
@@ -55,7 +57,7 @@ fn run_form(kvs, acc: str) -> str = match kvs
     Nil        => acc
     Cons(h, t) => run_form(t, acc + (if acc == "" then "" else "&") + h.k + "=" + run_esc(h.v, 0, strb_new()))
 ## plain http only to this computer; an answer of 8 MiB at most
-fn run_ask(cfg, method: str, path: str, kvs) =
+fn run_ask(cfg: RunCfg, method: str, path: str, kvs) =
     http_request_policy(method, cfg.url + path, [run_kv("Authorization", "Bearer " + cfg.key), run_kv("Content-Type", "application/x-www-form-urlencoded")], run_form(kvs, ""),
                         http_policy(30000, 8388608, "https+loopback"))
 
@@ -74,7 +76,7 @@ fn run_hash_ok(h: str, i: int) -> bool =
         let c = ord_at(h, i) in
         (c >= 48 and c <= 57 or c >= 97 and c <= 102) and run_hash_ok(h, i + 1)
 ## one file by its hash: from the cache when what is kept there has that hash, else from the service (and then kept)
-fn run_file(cfg, job: int, claim: str, hash: str) =
+fn run_file(cfg: RunCfg, job: int, claim: str, hash: str) =
     let kept = cfg.cache + "/" + hash in
     let have = if cfg.cache != "" and run_hash_ok(hash, 0) and fs_path_exists(kept) == 1 then fs_read_file(kept) else "" in
     if cfg.cache != "" and run_hash_ok(hash, 0) and fs_path_exists(kept) == 1 and sha256(have) == hash then
@@ -84,7 +86,7 @@ fn run_file(cfg, job: int, claim: str, hash: str) =
         let z = if cfg.cache != "" and a.ok and a.status == 200 and run_hash_ok(hash, 0) and sha256(a.body) == hash then fs_write_sync(kept, a.body) else 0 in
         a
 ## every file of the job, read from the service and written under the box; "" or what failed
-fn run_files(cfg, box, job: int, claim: str, files, i: int) -> str =
+fn run_files(cfg: RunCfg, box, job: int, claim: str, files, i: int) -> str =
     if i >= json_len(files) then "" else
         let path = json_str(json_get(json_at(files, i), "path")) in
         let hash = json_str(json_get(json_at(files, i), "hash")) in
@@ -101,7 +103,7 @@ fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
 ## shortcut: a shrink that takes longer than the lease of its job (600 s) is taken again by another runner and its answer refused; renew the lease while shrinking when programs of thousands of lines are asked
 ## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
 ## (reduce) with the others as they are, and the answer goes to /shrunk
-fn run_shrink_job(cfg, j, job: int, claim: str) =
+fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) =
     let files = json_get(j, "files") in
     let box = confine_box() in
     let e = if box.ok != 1 then "no box: " + box.err else run_files(cfg, box, job, claim, files, 0) in
@@ -111,7 +113,7 @@ fn run_shrink_job(cfg, j, job: int, claim: str) =
     let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
     if p.ok and p.status == 200 then {did: true, err: "", job: job, outcome: if r.ok then "shrunk to " + str(r.after) + " lines of " + str(r.before) else "no: " + r.err}
     else run_no("the answer was not taken: " + (if p.ok then "status " + str(p.status) else p.err), job)
-fn run_job(cfg, j) =
+fn run_job(cfg: RunCfg, j) =
     let job = json_int(json_get(j, "job")) in
     let claim = json_str(json_get(j, "claim")) in
     let command = json_str(json_get(j, "command")) in
@@ -132,7 +134,7 @@ fn run_job(cfg, j) =
                                 [run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)]) in
                 if a.ok and a.status == 200 then {did: true, err: "", job: job, outcome: json_str(json_get(json_parse(a.body).value, "outcome"))}
                 else run_no("the answer was not taken: " + (if a.ok then "status " + str(a.status) else a.err), job)
-fn run_once(cfg) =
+fn run_once(cfg: RunCfg) =
     let a = run_ask(cfg, "POST", "/runner/take", [run_kv("delivery", cfg.delivery)]) in
     if not a.ok then {did: false, err: a.err, job: 0, outcome: ""}
     else if a.status == 204 then {did: false, err: "", job: 0, outcome: ""}

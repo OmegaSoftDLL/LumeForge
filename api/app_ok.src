@@ -449,7 +449,7 @@ fn ok_lume_home() =
         os_getenv("HOME") + "/.lume"
 fn ok_rcase(p: int, cookie: str, project: str, source: str, command: str, expect: str, code: str, text: str) =
     ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", "main.src"), ok_kv("source", source), ok_kv("command", command), ok_kv("expect", expect), ok_kv("code", code), ok_kv("text", text)])
-fn ok_all_jobs(cfg, n: int, acc: str) -> str =
+fn ok_all_jobs(cfg: RunCfg, n: int, acc: str) -> str =
     if n <= 0 then
         acc + "more"
     else

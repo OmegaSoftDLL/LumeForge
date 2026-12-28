@@ -19,7 +19,7 @@ fn fr_say(r) -> int =
         os_fd_write(1, "job " + str(r.job) + ": " + r.outcome + "\n")
     else
         0
-fn fr_loop(cfg) =
+fn fr_loop(cfg: RunCfg) =
     let r = run_once(cfg) in
     let z = fr_say(r) in
     let w = if r.did and r.err == "" then 0 else os_sleep_ms(5000) in

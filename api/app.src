@@ -375,7 +375,7 @@ fn fa_sig_add(q: AuthAsked, w: CoreWho) =
 fn fa_answers(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
 fn fa_int_json(i: int) = jv_int(i)
 fn fa_state_json(s: StGapState) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
-fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
+fn fa_gap_json(g: GapsGap) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
                             jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
 fn fa_gaps(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
 fn fa_gaps_export(q: AuthAsked, w: CoreWho) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))

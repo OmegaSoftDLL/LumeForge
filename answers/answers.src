@@ -40,7 +40,7 @@ fn ans_holds(message: str, s) -> bool = (s.code == "" or str_find(message, s.cod
 fn ans_hit(sigs: [StSig], gap: int, message: str) -> bool = match sigs
     Nil        => false
     Cons(s, t) => s.gap == gap and ans_holds(message, s) or ans_hit(t, gap, message)
-fn ans_pick(gs, sigs: [StSig], message: str) = match gs
+fn ans_pick(gs: [GapsGap], sigs: [StSig], message: str) = match gs
     Nil        => Nil
     Cons(g, t) => if ans_hit(sigs, g.number, message) then
             Cons(g, ans_pick(t, sigs, message))
@@ -54,7 +54,7 @@ fn at_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn at_numbers(gs) -> str = match gs
+fn at_numbers(gs: [GapsGap]) -> str = match gs
     Nil        => ""
     Cons(g, t) => str(g.number) + at_numbers(t)
 fn test_a_signature_may_be_a_pattern() =
