@@ -59,6 +59,57 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** nada foi contornado; o LumeForge serve MCP com o que a biblioteca tem hoje. É pedido, e o produto não espera por ele.
 - **Pronto quando:** `lume manual ai for stdin` e `lume manual ai for mcp` respondem com uma linha, e um programa de dez linhas serve uma ferramenta pela entrada padrão.
 
+### 6. `std/regex`: uma busca não tem limite de trabalho (77 s para 24 letras), e não há função que teste um padrão — [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19)
+
+- **Programa:** `study/r1.src`
+- **Comando:** `lume run study/r1.src bad` e `lume run study/r1.src slow 24`
+- **Esperado:** um padrão digitado por uma pessoa pode ser testado e buscado sem risco para o programa.
+- **Aconteceu:** `re_search("(", ..)` encerra o programa com status 3 (dá para capturar com `__lume_p_tbody`, nome que a referência só cita de passagem). `(a+)+$` contra 18, 22 e 24 letras leva 1,3 s, 20 s e 77 s; nada limita passos nem tempo.
+- **Por que importa:** no LumeForge a equipe escreve a assinatura de uma mensagem de erro; com expressão regular, uma assinatura de vinte caracteres para um worker do serviço por mais de um minuto, para todas as equipes.
+- **O que não fazemos:** nenhum casador próprio, nenhuma "limpeza" de padrão à mão, nenhum processo por busca. As assinaturas do LumeForge são código e trecho de texto por enquanto; a expressão regular espera esta issue.
+- **Pronto quando:** `lume run study/r1.src slow 24` responde em milissegundos ou diz que o limite foi atingido, e um padrão pode ser testado por uma função da `std/regex`.
+
+### 7. A forma segura de capturar uma falha (`__lume_p_tbody`) não se acha: nenhuma linha no manual, nome com dois sublinhados — [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20)
+
+- **Programa:** qualquer um que chame `match __lume_p_tbody(fn(u) => trabalho(u))` (rodamos com `std/regex` e um padrão malformado: o programa segue).
+- **Comando:** `lume manual ai for try`, `for catch`, `for fail`, `for failure`, `for error`, `for recover`; `lume explain try`.
+- **Esperado:** uma linha que leve à captura de falha.
+- **Aconteceu:** todas respondem `no line has '...'`. `lume explain ctfail` fala em "try"; `__lume_p_tbody` aparece uma vez, numa frase sobre nomes que começam com `__`.
+- **Por que importa:** um serviço não pode encerrar porque um pedido trouxe um texto que a biblioteca recusa. Concluímos, errado, que a Lume não capturava falha.
+- **O que não fazemos:** não usamos `__lume_p_tbody` no LumeForge: um nome desse formato pode mudar sem aviso.
+- **Pronto quando:** `lume manual ai for failure` responde com uma linha, e o nome que ela dá é um que um programa pode usar.
+
+### 8. `lume prove` não diz por que não decidiu uma lei — [#21](https://github.com/OmegaSoftDLL/LumeForge/issues/21)
+
+- **Programa:** `study/l2.src` (e `study/l1.src`)
+- **Comando:** `lume prove study/l2.src`
+- **Esperado:** o motivo de a lei ficar sem prova.
+- **Aconteceu:** `"status":"runtime_checked"` com `"counterexample":""` e nada mais. Para achar que a causa da #16 é o argumento `bool` escrevemos cinco variações do programa à mão.
+- **Por que importa:** lei não decidida reprova no `lume verify`. Quem a escreveu precisa saber se muda a lei, muda a função ou relata um limite do provador; hoje os três casos têm a mesma cara.
+- **O que não fazemos:** não reescrevemos a lei até alguma forma passar.
+- **Pronto quando:** `lume prove study/l2.src` diz onde a prova parou, sem um segundo programa.
+
+### 9. Chaves num texto: o que `}}` escreve depende do resto do literal, e mover um `+` muda a saída — [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22)
+
+- **Programa:** `study/b1.src`
+- **Comando:** `lume run study/b1.src`
+- **Esperado:** as linhas 2 e 4, que são o mesmo texto cortado em lugares diferentes por um `+`, escrevem o mesmo.
+- **Aconteceu:** a linha 2 escreve `{"a":{"b":1}}`; a linha 4 escreve `{"a":{"b":1}` (falta uma chave), com o aviso W0006.
+- **Por que importa:** JSON escrito à mão é cortado por `+` onde entra um valor. No LumeForge uma resposta de erro da CLI e um pedido de teste saíram com uma chave a menos; o programa compilou e rodou.
+- **O que não fazemos:** não evitamos chaves em texto; onde importa, o JSON é feito com `std/json`.
+- **Pronto quando:** as linhas 2 e 4 de `study/b1.src` escrevem o mesmo texto, ou a linha 4 não compila.
+
+### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
+
+| Custo | Issues |
+|---|---|
+| Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
+| Provador irregular, e sem dizer o motivo | [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15), [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16), [#21](https://github.com/OmegaSoftDLL/LumeForge/issues/21) |
+| `std/regex` sem limite de trabalho para entrada de terceiros | [#19](https://github.com/OmegaSoftDLL/LumeForge/issues/19) |
+| Chaves em texto | [#22](https://github.com/OmegaSoftDLL/LumeForge/issues/22) |
+| O compilador não roda confinado: nenhum programa de terceiro roda ainda | [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) |
+| Certificado do binário barrado por duas leis da `std/deflate` | [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17) |
+
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.

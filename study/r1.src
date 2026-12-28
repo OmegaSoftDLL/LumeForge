@@ -1,0 +1,18 @@
+## r1.src -- std/regex with a pattern that a person typed: a pattern that is not one stops the program, and a slow one has no limit
+##   r1 bad     a pattern with an open group
+##   r1 slow N  (a+)+$ against N letters a and one b
+use std/regex
+
+fn many(n: int, acc: str) -> str = if n <= 0 then acc else many(n - 1, acc + "a")
+
+fn bad()
+    print "before"
+    let r = re_search("(", "any text")
+    print "after: {r.start}"
+
+fn slow(n: int)
+    let t0 = os_monotonic_ns()
+    let r = re_search("(a+)+$", many(n, "") + "b")
+    print "{n} letters: {(os_monotonic_ns() - t0) / 1000000} ms, start {r.start}"
+
+if os_arg_at(1) == "bad" then bad() else slow(toint(os_arg_at(2)))

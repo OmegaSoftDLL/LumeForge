@@ -4,16 +4,19 @@
 ##   mcp_answer(h, body) -> {status, body}      h: the handle of the tenant (auth). status 202 and no body for a notification
 ##
 ##   tools:  list_gaps                          every gap with its cases and its state on each delivery
+##           explain_error {message}            the gaps whose signature that error message holds
 ##           gap_state {number}                 one gap: is it open, closed or reopened, and on which delivery
 use std/json
 use ../forgedb/forgedb
 use ../store/store
 use ../gaps/gaps
+use ../answers/answers
 
 fn mcp_text(s: str) = jv_obj([jv_field("content", jv_arr([jv_obj([jv_field("type", jv_str("text")), jv_field("text", jv_str(s))])]))])
 fn mcp_tool(name: str, about: str, props) = jv_obj([jv_field("name", jv_str(name)), jv_field("description", jv_str(about)), jv_field("inputSchema", jv_obj([jv_field("type", jv_str("object")), jv_field("properties", props)]))])
 fn mcp_tools() = jv_obj([jv_field("tools", jv_arr([
     mcp_tool("list_gaps", "Every gap asked of the Lume developers, with its cases and its state on each delivery of Lume.", jv_obj(Nil)),
+    mcp_tool("explain_error", "What an error message of Lume means here: the gaps whose signature the message holds, with their state.", jv_obj([jv_field("message", jv_obj([jv_field("type", jv_str("string"))]))])),
     mcp_tool("gap_state", "One gap by its number: open, closed or reopened, on each delivery where its cases ran.", jv_obj([jv_field("number", jv_obj([jv_field("type", jv_str("integer"))]))]))]))])
 fn mcp_states(xs) -> str = match xs
     Nil        => "not judged yet: none of its cases has run"
@@ -34,6 +37,7 @@ fn mcp_call(h, p) =
     let name = (if json_is_null(p) or not json_has(p, "name") then "" else json_str(json_get(p, "name"))) in
     let args = (if json_is_null(p) or not json_has(p, "arguments") then p else json_get(p, "arguments")) in
     if name == "list_gaps" then {ok: true, value: mcp_text(let t = mcp_gaps(gaps_list(h)) in if t == "" then "the team has no gap yet" else t)}
+    else if name == "explain_error" then {ok: true, value: mcp_text(let t = mcp_gaps(ans_find(h, if json_is_null(args) or not json_has(args, "message") then "" else json_str(json_get(args, "message")))) in if t == "" then "no gap of the team has a signature that this message holds" else t)}
     else if name == "gap_state" then {ok: true, value: mcp_text(mcp_find(gaps_list(h), mcp_number(args)))}
     else {ok: false, value: jv_obj(Nil)}
 fn mcp_result(id, value) = {status: 200, body: json_write(jv_obj([jv_field("jsonrpc", jv_str("2.0")), jv_field("id", id), jv_field("result", value)]))}

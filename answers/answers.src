@@ -1,0 +1,55 @@
+## answers.src -- from an error message to its gap: "paste the error, get the gap". A gap has signatures; a signature is the code
+## of the error and a piece of its text, and a message that holds both is of that gap.
+##
+## shortcut: a signature is a code and a piece of text, not a regular expression: std/regex has no limit of work for one search
+## (issue 19, study/r1.src). When it has, a signature may be a pattern.
+##
+##   ans_add(h, gap, code, text) -> err         a signature more of a gap. "" done, "gap", "empty" (a code or a text, please),
+##                                              "long" (200 characters each at most), or a failure of ours
+##   ans_find(h, message) -> [gap]              the gaps (as gaps_list gives them) with a signature the message holds, each once
+use ../forgedb/forgedb
+use ../store/store
+use ../gaps/gaps
+
+fn ans_add(h, gap: int, code: str, text: str) -> str =
+    if gap < 1 or gap > list_len(st_gaps(h)) then
+        "gap"
+    else if code == "" and text == "" then
+        "empty"
+    else if count(code) > 200 or count(text) > 200 then
+        "long"
+    else if st_sig_add(h, gap, code, text) then
+        ""
+    else
+        "the signature was not written"
+fn ans_holds(message: str, s) -> bool = (s.code == "" or str_find(message, s.code, 0) >= 0) and (s.text == "" or str_find(message, s.text, 0) >= 0)
+fn ans_hit(sigs, gap: int, message: str) -> bool = match sigs
+    Nil        => false
+    Cons(s, t) => s.gap == gap and ans_holds(message, s) or ans_hit(t, gap, message)
+fn ans_pick(gs, sigs, message: str) = match gs
+    Nil        => Nil
+    Cons(g, t) => if ans_hit(sigs, g.number, message) then
+            Cons(g, ans_pick(t, sigs, message))
+        else
+            ans_pick(t, sigs, message)
+fn ans_find(h, message: str) = if message == "" then Nil else ans_pick(gaps_list(h), st_sigs(h), message)
+
+fn at_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn at_numbers(gs) -> str = match gs
+    Nil        => ""
+    Cons(g, t) => str(g.number) + at_numbers(t)
+fn test_a_message_finds_its_gap() =
+    let dir = "answers_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let g = str((gaps_add(h, "lume inside the box", "", "lume check runs confined", "#1")).number) + str((gaps_add(h, "two codes for one error", "", "one code", "#3")).number) + str((gaps_add(h, "no signature", "", "x", "")).number) in
+    let a = ans_add(h, 1, "", "native bundling cannot copy source") + ans_add(h, 2, "T0001", "expects int") + ans_add(h, 2, "T2001", "expects int") + ans_add(h, 2, "T2001", "expects int") in
+    let bad = ans_add(h, 9, "T1", "") + " " + ans_add(h, 1, "", "") + " " + ans_add(fdb_tenant(db, 2), 1, "T1", "") in
+    let r = at_is(g + " [" + a + "] " + bad + " | " + at_numbers(ans_find(h, "err=[native bundling cannot copy source\n]")) + " " + at_numbers(ans_find(h, "x.src:2:7: T2001: type error: argument 1 of 'half' has type str but parameter 'x' expects int")) + " " + at_numbers(ans_find(h, "T2001: something else")) + "." + at_numbers(ans_find(h, "")) + "." + at_numbers(ans_find(fdb_tenant(db, 2), "native bundling cannot copy source")) + ".", "123 [] gap empty gap | 1 2 ...") in
+    let z = fdb_drop(dir) in
+    r

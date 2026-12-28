@@ -14,6 +14,7 @@ use ../compare/compare
 use ../gaps/gaps
 use ../evidence/evidence
 use ../mcp/mcp
+use ../answers/answers
 use ../pages/pages
 
 fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
@@ -58,7 +59,7 @@ fn fa_login(s, q) =
 ## the pages of a team; who is not signed in goes to the first page
 ## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team
 fn fa_noted(q, w, a) =
-    if q.method == "GET" or a.status >= 400 then
+    if q.method == "GET" or a.status >= 400 or q.path == "/api/answers" then
         a
     else if st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path) then
         a
@@ -263,6 +264,13 @@ fn fa_gap_link(q, w) =
 fn fa_gaps_import(q, w) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
     else let r = gaps_import(auth_handle(q.env, w), httpd_form(q, "table")) in httpd_json(200, json_write(jv_obj([jv_field("added", jv_int(r.added)), jv_field("skipped", jv_int(r.skipped))])))
+## a signature more of a gap, and from a message to its gaps
+fn fa_sig_add(q, w) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let e = ans_add(auth_handle(q.env, w), httpd_int(q, "id"), str_trim(httpd_form(q, "code")), str_trim(httpd_form(q, "text"))) in
+        if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "empty" then fa_err(422, "the code of the error, a piece of its text, or both")
+        else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else fa_down(e)
+fn fa_answers(q, w) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
 fn fa_int_json(i) = jv_int(i)
 fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
@@ -353,6 +361,8 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
     httpd_route("POST", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gap_add(q, w))),
     httpd_route("POST", "/api/gaps/import", fn(q) => fa_api(s, q, fn(w) => fa_gaps_import(q, w))),
+    httpd_route("POST", "/api/gaps/<id:int>/signatures", fn(q) => fa_api(s, q, fn(w) => fa_sig_add(q, w))),
+    httpd_route("POST", "/api/answers", fn(q) => fa_api(s, q, fn(w) => fa_answers(q, w))),
     httpd_route("GET", "/api/gaps/export", fn(q) => fa_api(s, q, fn(w) => fa_gaps_export(q, w))),
     httpd_route("POST", "/api/gaps/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_gap_link(q, w))),
     httpd_route("GET", "/app/projects/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_project_page_of(q, w, "", 200))),

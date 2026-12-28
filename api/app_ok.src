@@ -344,6 +344,27 @@ fn ok_mcp(p) =
     ok_has(mine.body, "gap 1: lume inside the box [#1]") and ok_has(mine.body, "2026.53 closed (run 3)") and ok_hasnt(theirs.body, "lume inside the box") and ok_has(theirs.body, "no gap has the number 1") and
     ok_hasnt(trail.body, "POST /mcp")
 
+## paste the error, get the gap: by the API, by the command line and by MCP; a viewer adds no signature; another team finds nothing
+fn ok_answers(p) =
+    let u = "http://127.0.0.1:" + str(p) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "a")]).body, "\"token\":\"", "\"") in
+    let tv = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "acme", "vera@example.com", "vera pass 123")), [ok_kv("name", "v")]).body, "\"token\":\"", "\"") in
+    let msg = "lume check inside the box: err=[native bundling cannot copy source]" in
+    let sig = cli_run(u, ta, ["signature", "1", "", "native bundling cannot copy source"]) in
+    let vsig = cli_run(u, tv, ["signature", "1", "X1", ""]) in
+    let empty = cli_run(u, ta, ["signature", "1", "", ""]) in
+    let nogap = cli_run(u, ta, ["signature", "999", "X1", ""]) in
+    let found = cli_run(u, tv, ["explain", msg]) in
+    let other = cli_run(u, ta, ["explain", "an error nobody wrote down"]) in
+    let theirs = ok_go(p, "POST", "/api/answers", cb, [ok_kv("message", msg)]) in
+    let agent = ok_mcp_go(p, tv, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"explain_error\",\"arguments\":{\"message\":\"" + msg + "\"}}}}}}") in
+    let trail = ok_go(p, "GET", "/api/audit", ca, Nil) in
+    ok_is(str(sig.status) + str(vsig.status) + str(empty.status) + str(nogap.status) + str(found.status) + str(other.status) + " " + slice(vsig.out, 0, 13) + " " + slice(empty.out, 0, 13) + " " + slice(nogap.out, 0, 13) + " " + other.out +
+          " " + theirs.body, "011100 refused (403) refused (422) refused (404) [] []") and ok_has(found.out, "\"number\":1,\"title\":\"lume inside the box\"") and ok_has(agent.body, "gap 1: lume inside the box [#1]") and
+    ok_has(trail.body, "POST /api/gaps/1/signatures") and ok_hasnt(trail.body, "/api/answers")
+
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
@@ -365,6 +386,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

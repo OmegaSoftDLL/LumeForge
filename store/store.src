@@ -17,7 +17,7 @@ fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name"
 ## for forgedb's backup
 fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -403,6 +403,18 @@ fn st_audit_of(rows) = match rows
         [n, at, who, from, what] => Cons({number: toint(n), at: toint(at), who: who, from: from, what: what}, st_audit_of(t))
         _                        => st_audit_of(t)
 fn st_audit(h) = let t = fdb_table(h, st_audit_def()) in if t.ok != 1 then Nil else st_audit_of(persist_rows(t))
+
+## --- the signatures of the error messages of a gap: the code of the error and a piece of its text --------------------------------------
+fn st_sig_def() = fdb_def("error_signature", [st_col("number", "int"), st_col("gap", "int"), st_col("code", "str"), st_col("text", "str")], 1)
+fn st_sig_add(h, gap: int, code: str, text: str) -> bool =
+    let t = fdb_table(h, st_sig_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(gap), code, text])).ok == 1
+fn st_sigs_of(rows) = match rows
+    Nil        => Nil
+    Cons(h, t) => match h
+        [_, gap, code, text] => Cons({gap: toint(gap), code: code, text: text}, st_sigs_of(t))
+        _                    => st_sigs_of(t)
+fn st_sigs(h) = let t = fdb_table(h, st_sig_def()) in if t.ok != 1 then Nil else st_sigs_of(persist_rows(t))
 
 fn so_vs(vs) = match vs
     Nil        => ""
