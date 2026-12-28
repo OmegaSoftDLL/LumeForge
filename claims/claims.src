@@ -1,0 +1,97 @@
+## claims.src -- a document of Lume (its manual, what `lume explain` says) kept as cases of a project, and which of its sentences a run
+## found true and which false.
+##
+##   clm_add(h, plan, project, text) -> {err, made, left}     every claim of the text (read.src) as a case. err: "project", "nothing" (no
+##        claim in the text), "many" (more than 1000), "full" (the plan took the first `made` and no more). left: claims whose tool a
+##        runner does not run
+##   clm_score(h, run) -> {yes, no, not_judged, claims}       claims: [{item, line, kind, code, verdict, log}], the false ones first
+use std/text
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+use ../corpus/corpus
+use read
+
+type ClmMade = {err: str, made: int, left: int}
+type ClmLine = {item: int, line: int, kind: str, code: str, verdict: str, log: str}
+type ClmScore = {yes: int, no: int, not_judged: int, claims: [ClmLine]}
+fn clm_no(err: str) -> ClmMade = {err: err, made: 0, left: 0}
+fn clm_len(cs: [StClaim]) -> int = match cs
+    Nil        => 0
+    Cons(_, t) => 1 + clm_len(t)
+fn clm_left(cs: [ClaimOne]) -> int = match cs
+    Nil        => 0
+    Cons(c, t) => (if c.command == "" then 1 else 0) + clm_left(t)
+## a warning (W0006) is said by a tool that takes the program; any other code, by one that refuses it
+fn clm_expect(c: ClaimOne) -> str = if c.kind == "wrong" and slice(c.code, 0, 1) != "W" then "fail" else "pass"
+fn clm_cases(h: FdbTeam, plan: str, project: int, cs: [ClaimOne]) -> [StClaim] = match cs
+    Nil        => Nil
+    Cons(c, t) =>
+        if c.command == "" then clm_cases(h, plan, project, t)
+        else let r = corpus_add_case(h, plan, project, [corpus_file("main.src", c.source)], c.command, clm_expect(c), if clm_expect(c) == "fail" then c.code else "", "") in
+            if r.ok then Cons({item: r.number, project: project, line: c.line, kind: c.kind, code: c.code, said: if c.said == "" then "" else fdb_blob_put(h, c.said)}, clm_cases(h, plan, project, t)) else Nil
+fn clm_add(h: FdbTeam, plan: str, project: int, text: str) -> ClmMade =
+    let cs = claim_read(text) in
+    let left = clm_left(cs) in
+    if not st_project(h, project).ok then clm_no("project")
+    else if claim_len(cs) == left then clm_no("nothing")
+    else if claim_len(cs) > 1000 then clm_no("many")
+    else let made = clm_cases(h, plan, project, cs) in
+        if not st_claims_add(h, made) then clm_no("the claims were not written")
+        else {err: if clm_len(made) < claim_len(cs) - left then "full" else "", made: clm_len(made), left: left}
+
+fn clm_result(rs: [StResult], item: int) -> [StResult] = match rs
+    Nil        => Nil
+    Cons(r, t) => if r.item == item then [r] else clm_result(t, item)
+fn clm_has(text: str, w: str) -> bool = str_find(text, w, 0) >= 0
+## did the tool do what the document says: a wrong program is told with its code; an example prints its lines, whole; the rest is taken,
+## and with no word of the code it corrects
+fn clm_good(h: FdbTeam, c: StClaim, r: StResult, log: str) -> bool =
+    if c.kind == "wrong" then clm_has(log, c.code)
+    else if c.said != "" then clm_has("\n" + str_replace(log, "\r", ""), "\n" + fdb_blob_get(h, c.said).data)
+    else r.tool_ok and (c.code == "" or not clm_has(log, c.code))
+fn clm_line(h: FdbTeam, c: StClaim, rs: [StResult]) -> ClmLine = match clm_result(rs, c.item)
+    Cons(r, _) => let log = if r.log == "" then "" else (fdb_blob_get(h, r.log)).data in
+        {item: c.item, line: c.line, kind: c.kind, code: c.code, verdict: core_claim_name(core_claim(true, clm_good(h, c, r, log), r.tool_ok, core_has_code(log, 0))), log: r.log}
+    Nil        => {item: c.item, line: c.line, kind: c.kind, code: c.code, verdict: core_claim_name(core_claim(false, false, false, false)), log: ""}
+fn clm_lines(h: FdbTeam, cs: [StClaim], rs: [StResult]) -> [ClmLine] = match cs
+    Nil        => Nil
+    Cons(c, t) => Cons(clm_line(h, c, rs), clm_lines(h, t, rs))
+fn clm_of(ls: [ClmLine], verdict: str, rest: [ClmLine]) -> [ClmLine] = match ls
+    Nil        => rest
+    Cons(l, t) => if l.verdict == verdict then Cons(l, clm_of(t, verdict, rest)) else clm_of(t, verdict, rest)
+fn clm_count(ls: [ClmLine], verdict: str) -> int = match ls
+    Nil        => 0
+    Cons(l, t) => (if l.verdict == verdict then 1 else 0) + clm_count(t, verdict)
+fn clm_score(h: FdbTeam, run: int) -> ClmScore =
+    let ls = clm_lines(h, st_claims(h, (st_run(h, run)).project), st_results(h, run)) in
+    {yes: clm_count(ls, "true"), no: clm_count(ls, "false"), not_judged: clm_count(ls, "not-judged"), claims: clm_of(ls, "false", clm_of(ls, "not-judged", clm_of(ls, "true", Nil)))}
+
+fn cmt_show(ls: [ClmLine]) -> str = match ls
+    Nil        => ""
+    Cons(l, t) => str(l.item) + l.kind + str(l.line) + "=" + l.verdict + " " + cmt_show(t)
+fn cmt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn cmt_add(h: FdbTeam, run: int, item: int, good: bool, said: str) -> bool = st_result_add(h, run, item, good, if good then "pass" else "fail", 5, corpus_log(h, said))
+fn cmt_doc() -> str = "```lume\nprint 7 * 7\n```\n```output\n49\n```\n```lume\nprint 6 * 7\n```\n```output\n43\n```\nT2001: a type\nwrong:\n    ## command: lume check\n    x\nright:\n    ## command: lume check\n    y\nW0006: a brace\nwrong:\n    ## command: lume check\n    z\nK0001: k\nwrong:\n    ## command: lume agent check\n    k\n"
+## true: 49 is printed, T2001 is said, a warning is said by a tool that takes the program. False: 43 is not what is printed (142 and 43
+## in the middle of a line would not do either); the corrected program still says T2001. Not judged: a time limit
+fn test_the_false_lines_of_a_document() =
+    let dir = "claims_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "manual", "", "") in
+    let a = clm_add(h, "free", 1, cmt_doc()) in
+    let no = (clm_add(h, "free", 9, cmt_doc())).err + " " + (clm_add(h, "free", 1, "only words\n")).err in
+    let r1 = st_run_add(h, 1, "2026.52.8", 1) in
+    let w1 = cmt_add(h, r1, 1, true, "49\r\n") and cmt_add(h, r1, 2, true, "143\n42\n") and cmt_add(h, r1, 3, false, "a.src:1:1: T2001: type error") and cmt_add(h, r1, 4, false, "T2001") and cmt_add(h, r1, 5, true, "warning [W0006]\nOK") in
+    let s1 = clm_score(h, r1) in
+    let r2 = st_run_add(h, 1, "2026.52.9", 1) in
+    let w2 = cmt_add(h, r2, 1, false, "(the time limit was reached)") and cmt_add(h, r2, 3, false, "T0604") and cmt_add(h, r2, 4, true, "OK") and cmt_add(h, r2, 5, true, "OK") in
+    let s2 = clm_score(h, r2) in
+    let z = fdb_drop(dir) in
+    cmt_is(p + a.err + str(a.made) + "+" + str(a.left) + " " + no + " " + str(w1) + str(w2), "5+1 project nothing 11") and cmt_is(str(s1.yes) + "/" + str(s1.no) + "/" + str(s1.not_judged) + " " + cmt_show(s1.claims), "3/2/0 2example7=false 4right17=false 1example1=true 3wrong14=true 5wrong21=true ") and cmt_is(str(s2.yes) + "/" + str(s2.no) + "/" + str(s2.not_judged) + " " + cmt_show(s2.claims), "1/2/2 3wrong14=false 5wrong21=false 1example1=not-judged 2example7=not-judged 4right17=true ")

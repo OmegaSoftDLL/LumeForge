@@ -103,6 +103,24 @@ type LfapiSoundness = {
 }
 
 @derive(Serde)
+type LfapiClaim = {
+    case: int,
+    line: int,
+    kind: str,
+    code: str,
+    verdict: str,
+    log: str
+}
+
+@derive(Serde)
+type LfapiClaims = {
+    yes: int,
+    no: int,
+    not_judged: int,
+    claims: [LfapiClaim]
+}
+
+@derive(Serde)
 type LfapiShrink = {
     number: int,
     case: int,
@@ -261,6 +279,11 @@ fn lfapi_mutants_make(c, id: int, payload: any) -> LfapiMutantsMade ! ApiError
 fn lfapi_soundness(c, id: int) -> LfapiSoundness ! ApiError
     let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/soundness", Nil, Nil, "", "")?
     api_read(a_, fn(p_) => LfapiSoundness.from_value(p_.j))?
+
+# GET /api/runs/{id}/claims
+fn lfapi_claims(c, id: int) -> LfapiClaims ! ApiError
+    let a_ = api_send(c, "GET", "/api/runs/" + api_seg(str(id)) + "/claims", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiClaims.from_value(p_.j))?
 
 # GET /api/shrinks/{id}
 fn lfapi_shrink(c, id: int) -> LfapiShrink ! ApiError

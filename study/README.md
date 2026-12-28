@@ -33,6 +33,11 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `x1.src` | Issue 39: a parameter called `secret` makes `lume check` refuse a function (C0009); the same value in a record or a `let` passes |
 | `x2.src` | Issue 37: a text returned by `str_trim` is taken by a parameter written `int`; the program runs |
 | `x3.src` | Issue 38: `count`, `ord_at` and `slice` accept an `int`; the program stops when it runs |
+| `y1.src` | Issue 40: the wrong program of `lume explain T0001` gives T0604 |
+| `y2.src` | Issue 41: `std/gc_proof`, listed as tested, cannot be used |
+| `y3.src` | Issue 42: the first `lume check` of a program that uses `std/embed_c` takes minutes |
+| `f1.src` | Issue 43: `lume fuzz` finds a condition written as nested `if`s and not the same one as a chain of `and` |
+| `l3.src` | Issue 44: a law about `a or b` is proven and its term is not checked |
 | `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |

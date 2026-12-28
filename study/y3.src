@@ -1,0 +1,3 @@
+## y3.src -- the first `lume check` of a program that uses std/embed_c takes minutes (the same with std/lkfront); the second, seconds
+use std/embed_c
+print 1

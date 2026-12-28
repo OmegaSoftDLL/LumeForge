@@ -34,6 +34,8 @@ type StToken = {ok: bool, slug: str, email: str}
 type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: str}
 ## a case made from another by putting one error in its program; base: the case of that program without the error, in the same project
 type StMutant = {item: int, project: int, base: int, origin: int, kind: str, line: int, now: str}
+## a sentence of a document of Lume that a program can test: the case of it, its line, the code or the text (by its hash) it promises
+type StClaim = {item: int, project: int, line: int, kind: str, code: str, said: str}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
 fn st_col(name: str, type: str) -> FdbCol = {name: name, type: type}
@@ -43,7 +45,7 @@ fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_
 ## for forgedb's backup
 fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -513,6 +515,29 @@ fn st_mutants(h: FdbTeam, project: int) -> [StMutant] =
         Nil
     else
         st_mutants_of(persist_rows(t), str(project))
+
+## --- what a document of Lume says, as cases (claims)
+fn st_claim_def() -> FdbDef = fdb_def("claim", [st_col("item", "int"), st_col("project", "int"), st_col("line", "int"), st_col("kind", "str"), st_col("code", "str"), st_col("said", "str")], 1)
+fn st_claims_put(d: FdbTable, cs: [StClaim]) = match cs
+    Nil        => d
+    Cons(c, t) => st_claims_put(persist_put(d, [str(c.item), str(c.project), str(c.line), c.kind, c.code, c.said]), t)
+fn st_claims_add(h: FdbTeam, cs: [StClaim]) -> bool =
+    let t = fdb_table(h, st_claim_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_claims_put(d, cs)).ok == 1
+fn st_claims_of(rows: FdbRows, project: str) -> [StClaim] = match rows
+    Nil        => Nil
+    Cons(r, t) => match r
+        [item, p, line, kind, code, said] => if p == project then
+                Cons({item: toint(item), project: toint(p), line: toint(line), kind: kind, code: code, said: said}, st_claims_of(t, project))
+            else
+                st_claims_of(t, project)
+        _                                 => st_claims_of(t, project)
+fn st_claims(h: FdbTeam, project: int) -> [StClaim] =
+    let t = fdb_table(h, st_claim_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_claims_of(persist_rows(t), str(project))
 
 ## --- the addresses a team wants told when a run of its ends (hooks). The key signs what is sent, so it is kept as it is (the name `secret` would ask Lume for constant time, which a table cannot give). A hook
 ## is never removed, only turned off. What is to be sent waits in a table of all the teams (st_hook_out_def, used by `hooks`)

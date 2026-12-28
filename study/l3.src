@@ -1,0 +1,6 @@
+## l3.src -- a law that `lume prove` proves and `lume certify` does not check: the function asks `a or b` of two bool parameters (`and`
+## is the same). With one bool, or with `if` after `if`, the term is checked
+fn l3_any(a: bool, b: bool) -> int = if a or b then 2 else 0
+
+law l3_none_is_zero(n: int) =
+  l3_any(false, false) == 0

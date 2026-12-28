@@ -25,6 +25,9 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 10 | `httpd_openapi` não descreve um serviço real | A descrição do serviço continua escrita à mão | 20 | [#33](https://github.com/OmegaSoftDLL/LumeForge/issues/33) |
 | 11 | Pasta de `write:` continua gravável na caixa, no Windows | Uma execução confinada herda permissão da anterior | 18 | [#31](https://github.com/OmegaSoftDLL/LumeForge/issues/31) |
 | 12 | O nome `secret` num parâmetro faz a função ser recusada; o mesmo valor num registro ou num `let` passa | A proteção contra vazamento por tempo se perde num passo, e nada avisa | 27 | [#39](https://github.com/OmegaSoftDLL/LumeForge/issues/39) |
+| 13 | O manual diz três coisas que não valem: o exemplo do `T0001`, um módulo que não se pode usar e dois que levam minutos na primeira conferência | Quem confia no manual, ou uma máquina de testes recém-instalada, para ali | 28 a 30 | [#40](https://github.com/OmegaSoftDLL/LumeForge/issues/40), [#41](https://github.com/OmegaSoftDLL/LumeForge/issues/41), [#42](https://github.com/OmegaSoftDLL/LumeForge/issues/42) |
+| 14 | O `lume fuzz` não é guiado por uma corrente de `and` | Um leitor de formato protegido por `a and b and c` recebe `ok` sem nunca ter sido testado por dentro | 31 | [#43](https://github.com/OmegaSoftDLL/LumeForge/issues/43) |
+| 15 | Uma lei provada sobre `a or b` não passa no `lume certify` | O arquivo inteiro reprova no `lume verify`, e a lei tem de sair | 32 | [#44](https://github.com/OmegaSoftDLL/LumeForge/issues/44) |
 
 ## Itens abertos
 
@@ -362,6 +365,52 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Por que importa:** a regra para quem só pergunta se o valor veio e deixa passar um desvio real sobre o mesmo segredo um `let` adiante. A regra do nome está escrita, e é escolha da Lume: `lume explain reserved` diz que parâmetros `secret` e `secret_*` são segredo em qualquer função. O que pedimos é o resto: o segredo deixa de ser segredo ao passar por um registro ou um `let`, e o `lume explain C0009`, aonde o erro leva, não cita esse texto.
 - **No LumeForge:** a chave que assina um webhook está na coluna `key`, e não `secret`, por causa disto. É só um nome, mas foi a linguagem que o escolheu; voltamos a ele quando houver resposta.
 - **Pronto quando:** o desvio sobre um membro ou um `let` chamado `secret` é recusado como o do parâmetro, ou o `lume explain reserved` diz que não é; o `lume explain C0009` cita esse texto; e o erro sai na linha do desvio.
+
+### 28. O programa errado do `lume explain T0001` não dá `T0001` — [#40](https://github.com/OmegaSoftDLL/LumeForge/issues/40)
+
+- **Programa:** `study/y1.src`, copiado do `lume explain T0001`
+- **Comando:** `lume build study/y1.src -o y1`, o que a própria explicação manda (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** `[T0001]`.
+- **Aconteceu:** `[T0604]`. A troca de código é a issue 30; esta é a página que ficou para trás.
+- **Como chegamos:** o LumeForge passou a ler o que o manual diz como afirmações, cada uma um programa. Dos programas errados dessas páginas rodamos 123, e este é o único que não dá o seu código. Os 24 exemplos da referência imprimem o que ela promete.
+- **Por que importa:** a referência diz que um teste confere esses exemplos a cada entrega, e este passou.
+- **Pronto quando:** o programa dá `T0001` com o comando que a página nomeia, e o teste da Lume falha quando um exemplo não dá o seu código.
+
+### 29. `std/gc_proof` está na lista do manual como `[tested]` e nenhum programa consegue usá-lo — [#41](https://github.com/OmegaSoftDLL/LumeForge/issues/41)
+
+- **Programa:** `study/y2.src` (`use std/gc_proof`)
+- **Comando:** `lume check study/y2.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** OK, como em todos os outros módulos que o `lume manual ai` lista.
+- **Aconteceu:** status 3, `lmod: module 'rt/rt_gcr' not found`: o módulo importa um arquivo que não vem na instalação.
+- **Pronto quando:** o `lume check` diz OK, ou o módulo sai da lista de uma instalação que não consegue usá-lo.
+
+### 30. A primeira conferência de um programa que usa `std/embed_c` ou `std/lkfront` passa de dois minutos — [#42](https://github.com/OmegaSoftDLL/LumeForge/issues/42)
+
+- **Programa:** `study/y3.src` (duas linhas)
+- **Comando:** `lume check study/y3.src` numa instalação que ainda não o conferiu (entrega 2026.52.8)
+- **Esperado:** alguns segundos, como nos outros módulos, ou uma linha dizendo o que está sendo feito.
+- **Aconteceu:** no Linux, 159 s na primeira vez (`std/lkfront`: 125 s; os dois ao mesmo tempo). No Windows ainda rodava aos 100 s, quando paramos, com oito conferências juntas. Com o resultado guardado, 4 s.
+- **Por que importa:** numa máquina recém-instalada, o LumeForge ou qualquer CI chega ao limite de 120 s com um programa certo de duas linhas.
+- **Pronto quando:** a primeira conferência termina em menos de 30 s, ou a entrega já vem com esse resultado guardado.
+
+### 31. O `lume fuzz` não é guiado por uma corrente de `and` — [#43](https://github.com/OmegaSoftDLL/LumeForge/issues/43)
+
+- **Programa:** `study/f1.src` (a mesma condição de três bytes, em `and` e em `if`s aninhados)
+- **Comando:** `lume fuzz study/f1.src --time=15 --seed=1` (e 2 e 3; entrega 2026.52.8, Windows)
+- **Esperado:** as duas falham: é a mesma condição.
+- **Aconteceu:** `fuzz_nested` falha em 0,6 s ou menos (1.089 a 103.105 execuções). `fuzz_chain` recebe `ok` depois de 4,3 milhões de execuções com cada semente, 13 milhões ao todo: as partes de um `and` não contam como lugares alcançados.
+- **Por que importa:** quase todo leitor de formato confere os primeiros bytes com uma corrente de `and`; o que vem depois dela é dado como `ok` sem ter rodado.
+- **O que não fazemos:** não reescrevemos condições como `if`s aninhados para agradar a ferramenta.
+- **Pronto quando:** `fuzz_chain` falha como `fuzz_nested`, ou a resposta diz que um lugar não foi alcançado por causa de uma condição com várias partes.
+
+### 32. `lume certify` não confere uma lei provada quando a função pergunta `a or b` de dois `bool` — [#44](https://github.com/OmegaSoftDLL/LumeForge/issues/44)
+
+- **Programa:** `study/l3.src` (três linhas)
+- **Comando:** `lume prove study/l3.src` e `lume certify study/l3.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** o que o `prove` prova, o `certify` confere.
+- **Aconteceu:** `prove`: 1 provada. `certify`: status 3, `the kernel of the certificate did not check the term`. Com `and` é igual; com um só `bool`, ou com um `if` depois do outro, confere. É da família da issue 26, respondida na 2026.52.6; esta forma ficou de fora.
+- **O que não fazemos:** não escrevemos a condição de outro jeito para o núcleo aceitar. A lei saiu do `core/rules.src` e espera aqui; o contrato e o teste da função ficam.
+- **Pronto quando:** `lume certify study/l3.src` termina com status 0, e o mesmo arquivo com `and` também.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

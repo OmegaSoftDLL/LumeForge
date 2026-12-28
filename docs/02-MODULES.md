@@ -21,7 +21,7 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `bisect` | Finding the delivery, then the commit, where a verdict changed | `core`, `queue`, `store` | `sh`; command `channel` | 5 |
 | `evidence` | The chain of hashes over verdicts, the signed head, the offline check | `core`, `store` | `hash`, the ML-DSA signatures of the library | 6 |
 | `mutate` | Making mutants of correct programs; the soundness score | `core`, `queue`, `corpus` | `regex`; commands `expand`, `query` | 7 |
-| `claims` | Turning the manual, the maturity labels and `what-may-break` into cases | `corpus` | `json`; commands `manual --json`, `help --json`, `explain` | 7 |
+| `claims` | Turning what a document of Lume says (examples, `lume explain CODE`, the list of modules) into cases, and telling which are false | `corpus` | `json`; commands `manual --json`, `help --json`, `explain` | 7 |
 | `hooks` | Telling a team, at an https address of its own, that a run ended or two runs were compared: signed, sent by another program, tried again later | `core`, `store` | `http` (policy `"https+public"`), `hash` (`hmac_sha256`), `session`, `json` | 11 |
 | `answers` | From an error message to its gap | `core`, `store`, `gaps` | `regex`, `table` | 8 |
 | `targets` | One program on several targets, answers compared | `core`, `queue`, `runner` | `wasmrun`; `build --target` | 9 |

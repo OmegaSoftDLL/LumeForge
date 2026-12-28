@@ -1,0 +1,4 @@
+## y1.src -- the program that `lume explain T0001` gives under "wrong:": the manual says that `lume build` tells T0001 of it, and
+## 2026.52.8 tells T0604
+fn twice(n: int) -> int = n * 2
+print twice("4")

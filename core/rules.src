@@ -213,6 +213,15 @@ fn core_mutant(base_ok: bool, ran: bool, tool_ok: bool, has_code: bool) -> int
 law core_a_broken_program_judges_nothing(n: int) =
   core_mutant(false, true, true, true) + core_mutant(false, true, false, true) + core_mutant(true, false, false, true) == 0
 
+## a claim of a document: 1 true, 2 false, 0 not judged. good: the tool did what the document says. A tool that failed and named no error
+## (a time limit, a tool that does not start) says nothing of the document
+fn core_claim(ran: bool, good: bool, tool_ok: bool, has_code: bool) -> int
+  ensures result >= 0 and result <= 2
+= if not ran then 0 else if good then 1 else if tool_ok or has_code then 2 else 0
+
+## the law "a claim that did not run is not judged" waits for issue 44 (study/l3.src): it is proven and its term is not checked
+fn core_claim_name(v: int) -> str = if v == 1 then "true" else if v == 2 then "false" else "not-judged"
+fn test_a_claim() = core_claim(true, true, false, true) == 1 and core_claim(true, false, true, false) == 2 and core_claim(true, false, false, true) == 2 and core_claim(true, false, false, false) == 0 and core_claim(false, true, true, false) == 0
 fn core_mutant_name(v: int) -> str = if v == 1 then "refused" else if v == 2 then "accepted" else "not-judged"
 fn core_digits(s: str, i: int, n: int) -> bool = n <= 0 or i < count(s) and ord_at(s, i) >= 48 and ord_at(s, i) <= 57 and core_digits(s, i + 1, n - 1)
 fn core_letter(c: int) -> bool = c >= 65 and c <= 90 or c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 95

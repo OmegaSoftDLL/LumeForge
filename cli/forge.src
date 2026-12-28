@@ -11,6 +11,8 @@
 ##   shrink CASE DELIVERY                           asks for the program of a case to be made smaller on a delivery (of several files, the one the tool is run on)
 ##   mutants CASE PROJECT MAX                       makes at most MAX programs with one error put in from a case that passes, as cases of PROJECT
 ##   soundness RUN                                  which of those the compiler refused in a run, and which it accepted in silence
+##   claim PROJECT FILE                             the sentences of a document of Lume (`lume manual ref`, `lume explain CODE`) that a program can test, as cases
+##   claims RUN                                     which of them a run found true, and which false
 ##   shrunk N                                       that request: asked, done (with the smaller program) or no (and why)
 ##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
 ##   report N                                       the signed report of a comparison (lumeforge verify checks it)
@@ -49,7 +51,7 @@ fn cli_get(url: str, token: str, path: str) = cli_send(url, token, "GET", path, 
 fn cli_post(url: str, token: str, path: str, kv: [{k: str, v: str}]) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
 ## a number typed by a person goes into an address only as a number
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -98,6 +100,11 @@ fn cli_run(url: str, token: str, args: [str]) =
         ["log", hash]                        => cli_get(url, token, "/api/logs/" + cli_esc(hash, 0, strb_new()))
         ["mutants", item, project, max]      => cli_post(url, token, "/api/cases/" + cli_n(item) + "/mutants", [cli_kv("project", project), cli_kv("max", max)])
         ["soundness", run]                   => cli_get(url, token, "/api/runs/" + cli_n(run) + "/soundness")
+        ["claim", project, file]             => if fs_path_exists(file) != 1 then
+                {status: 1, out: "no such file: " + file}
+            else
+                cli_send(url, token, "PUT", "/api/projects/" + cli_n(project) + "/claims", "text/plain", fs_read_file(file))
+        ["claims", run]                      => cli_get(url, token, "/api/runs/" + cli_n(run) + "/claims")
         ["shrunk", n]                        => cli_get(url, token, "/api/shrinks/" + cli_n(n))
         ["compare", before, after]           => cli_post(url, token, "/api/comparisons", [cli_kv("before", before), cli_kv("after", after)])
         ["comparison", n]                    => cli_get(url, token, "/api/comparisons/" + cli_n(n))

@@ -18,6 +18,7 @@ use ../mcp/mcp
 use ../answers/answers
 use ../hooks/hooks
 use ../mutate/score
+use ../claims/claims
 use ../openapi/openapi
 use ../pages/pages
 
@@ -314,6 +315,26 @@ fn fa_soundness_page(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let r = st_run(h, httpd_int(q, "id")) in
     if not r.ok then fa_none() else httpd_html(200, pg_sound_page(w, r, sound_score(h, r.number)))
+## a document of Lume in the body: each of its sentences that a program can test becomes a case of the project (claims/claims.src)
+fn fa_claims_add(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = clm_add(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), fs_read_file(q.file)) in
+        if r.err == "" or (r.err == "full" and r.made > 0) then httpd_json(201, json_write(jv_obj([jv_field("made", jv_int(r.made)), jv_field("left", jv_int(r.left)), jv_field("full", jv_bool(r.err == "full"))])))
+        else if r.err == "project" then fa_err(404, "no such project")
+        else if r.err == "nothing" then fa_err(422, "the document has no program a runner can run")
+        else if r.err == "many" then fa_err(422, "the document has more than 1000 programs: send it in parts")
+        else if r.err == "full" then fa_err(409, "the plan of the team holds no more cases")
+        else fa_down(r.err)
+fn fa_claim_json(c: ClmLine) = jv_obj([jv_field("case", jv_int(c.item)), jv_field("line", jv_int(c.line)), jv_field("kind", jv_str(c.kind)), jv_field("code", jv_str(c.code)), jv_field("verdict", jv_str(c.verdict)), jv_field("log", jv_str(c.log))])
+fn fa_claims(q: AuthAsked, w: CoreWho) =
+    let h = auth_handle(q.env, w) in
+    if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run")
+    else let s = clm_score(h, httpd_int(q, "id")) in
+        httpd_json(200, json_write(jv_obj([jv_field("yes", jv_int(s.yes)), jv_field("no", jv_int(s.no)), jv_field("not_judged", jv_int(s.not_judged)), jv_field("claims", jv_arr(fa_map(s.claims, fa_claim_json)))])))
+fn fa_claims_page(q: AuthAsked, w: CoreWho) =
+    let h = auth_handle(q.env, w) in
+    let r = st_run(h, httpd_int(q, "id")) in
+    if not r.ok then fa_none() else httpd_html(200, pg_claims_page(w, r, clm_score(h, r.number)))
 fn fa_shrink(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let s = st_shrink(h, httpd_int(q, "id")) in
@@ -505,6 +526,9 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("GET", "/api/projects", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_projects(auth_handle(q.env, w)), fa_project_json)))),
     httpd_route("GET", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_cases(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_case_add(q, w))),
+    httpd_upload("PUT", "/api/projects/<id:int>/claims", 1048576, fn(q) => fa_api(s, q, fn(w) => fa_claims_add(q, w))),
+    httpd_route("GET", "/api/runs/<id:int>/claims", fn(q) => fa_api(s, q, fn(w) => fa_claims(q, w))),
+    httpd_route("GET", "/app/runs/<id:int>/claims", fn(q) => fa_in(s, q, fn(w) => fa_claims_page(q, w))),
     httpd_upload("PUT", "/api/projects/<id:int>/archive", 8388608, fn(q) => fa_api(s, q, fn(w) => fa_archive(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/runs", fn(q) => fa_api(s, q, fn(w) => fa_run_add(q, w))),
     httpd_route("GET", "/api/runs", fn(q) => fa_api(s, q, fn(w) => httpd_json(200, json_write(jv_arr(fa_map(st_runs(auth_handle(q.env, w)), fa_run_json)))))),

@@ -1,0 +1,4 @@
+## y2.src -- std/gc_proof is listed by `lume manual ai` as [tested]; a program cannot use it: its own import, rt/rt_gcr, is not in the
+## installation
+use std/gc_proof
+print 1

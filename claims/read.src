@@ -1,0 +1,112 @@
+## read.src -- what a document of Lume says, as programs that can be run: each one is a claim, true or false on a delivery.
+##
+##   example   a block ```lume; with a block ```output under it the program must print that, alone it must pass `lume check`
+##   wrong     the program under `wrong:` in what `lume explain CODE` says: the tool must refuse it with that code
+##   right     the program under `right:` there: the tool must take it
+##   module    a row | `use std/NAME` | or a line `NAME (N) [stable] -- ` of `lume manual ai`: a program that uses the module must
+##             pass `lume check`
+## Under ```output, `exit 3` and `stderr: ` are words of the manual: what the tool must write is the rest.
+##
+##   claim_read(text) -> [ClaimOne]     in the order of the document; a claim whose tool a runner does not run (`lume agent ..`) has no
+##        command, so that who asks can count what is left out
+##
+## shortcut: a sentence with no program beside it is not read: nothing here can tell if it is true.
+use std/text
+use ../core/rules
+
+type ClaimOne = {line: int, kind: str, command: str, code: str, said: str, source: str}
+type ClaimBlock = {body: str, rest: [str], n: int}
+fn claim_len(xs: [ClaimOne]) -> int = match xs
+    Nil        => 0
+    Cons(_, t) => 1 + claim_len(t)
+fn claim_starts(l: str, w: str) -> bool = count(l) >= count(w) and slice(l, 0, count(w)) == w
+fn claim_rev(xs: [str], acc: [str]) -> [str] = match xs
+    Nil        => acc
+    Cons(h, t) => claim_rev(t, Cons(h, acc))
+fn claim_body(acc: [str]) -> str = str_join(claim_rev(acc, Nil), "\n") + "\n"
+## the lines up to the one that closes the block; n: the number of the line that comes after
+fn claim_fence(ls: [str], n: int, acc: [str]) -> ClaimBlock = match ls
+    Nil        => {body: claim_body(acc), rest: Nil, n: n}
+    Cons(l, t) => if claim_starts(l, "```") then
+            {body: claim_body(acc), rest: t, n: n + 1}
+        else
+            claim_fence(t, n + 1, Cons(l, acc))
+## the lines that begin with four spaces, without them, and the empty ones between
+fn claim_indent(ls: [str], n: int, acc: [str]) -> ClaimBlock = match ls
+    Nil        => {body: claim_body(acc), rest: Nil, n: n}
+    Cons(l, t) => if claim_starts(l, "    ") then
+            claim_indent(t, n + 1, Cons(slice(l, 4, count(l)), acc))
+        else if l == "" then
+            claim_indent(t, n + 1, Cons("", acc))
+        else
+            {body: claim_body(acc), rest: ls, n: n}
+## the code a line of `lume explain CODE` begins with, "" when it does not
+fn claim_code(l: str) -> str =
+    if count(l) > 6 and slice(l, 5, 7) == ": " and core_has_code(slice(l, 0, 5), 0) then
+        slice(l, 0, 5)
+    else
+        ""
+fn claim_word(s: str, i: int) -> int = if i < count(s) and ord_at(s, i) > 32 then claim_word(s, i + 1) else i
+## the tool a program of `lume explain` names in its own comment
+fn claim_command(body: str) -> str =
+    let k = str_find(body, "## command: lume ", 0) in
+    let c = if k < 0 then "" else slice(body, k + 17, claim_word(body, k + 17)) in
+    if core_command_ok(c) then
+        c
+    else
+        ""
+fn claim_name(l: str, i: int) -> int = if i < count(l) and core_letter(ord_at(l, i)) then claim_name(l, i + 1) else i
+## "csv" of `| ``use std/csv`` |` and of `csv (12) [stable] -- `
+fn claim_module(l: str) -> str =
+    let row = claim_starts(l, "| `use std/") in
+    let a = if row then 11 else 0 in
+    let e = claim_name(l, a) in
+    let b = str_find(l, ") [", e) in
+    if e == a then
+        ""
+    else if row then
+        (if e < count(l) and ord_at(l, e) == 96 then slice(l, a, e) else "")
+    else if claim_starts(slice(l, e, count(l)), " (") and b > e + 2 and b < e + 8 and str_find(l, "] -- ", b) > 0 then
+        slice(l, 0, e)
+    else
+        ""
+fn claim_said(ls: [str]) -> [str] = match ls
+    Nil        => Nil
+    Cons(l, t) => if claim_starts(l, "exit ") then
+            claim_said(t)
+        else
+            Cons(if claim_starts(l, "stderr: ") then slice(l, 8, count(l)) else l, claim_said(t))
+fn claim_blank(ls: [str], n: int) -> ClaimBlock = match ls
+    Cons("", t) => claim_blank(t, n + 1)
+    _           => {body: "", rest: ls, n: n}
+fn claim_lines(ls: [str], n: int, code: str) -> [ClaimOne] = match ls
+    Nil        => Nil
+    Cons(l, t) => if claim_starts(l, "```lume") then
+            claim_example(claim_fence(t, n + 1, Nil), n, code)
+        else if claim_starts(l, "```") then
+            let b = claim_fence(t, n + 1, Nil) in
+            claim_lines(b.rest, b.n, code)
+        else if (l == "wrong:" or l == "right:") and code != "" then
+            let b = claim_indent(t, n + 1, Nil) in
+            Cons({line: n, kind: slice(l, 0, 5), command: claim_command(b.body), code: code, said: "", source: b.body}, claim_lines(b.rest, b.n, code))
+        else if claim_module(l) != "" then
+            Cons({line: n, kind: "module", command: "check", code: "", said: "", source: "use std/" + claim_module(l) + "\nprint 1\n"}, claim_lines(t, n + 1, code))
+        else
+            claim_lines(t, n + 1, if claim_code(l) == "" then code else claim_code(l))
+fn claim_example(b: ClaimBlock, n: int, code: str) -> [ClaimOne] = let next = claim_blank(b.rest, b.n) in match next.rest
+    Cons("```output", t) => let o = claim_fence(t, next.n + 1, Nil) in
+        Cons({line: n, kind: "example", command: "run", code: "", said: str_join(claim_said(str_lines(o.body)), "\n") + "\n", source: b.body}, claim_lines(o.rest, o.n, code))
+    _                    => Cons({line: n, kind: "example", command: "check", code: "", said: "", source: b.body}, claim_lines(b.rest, b.n, code))
+fn claim_read(text: str) -> [ClaimOne] = claim_lines(str_lines(text), 1, "")
+
+fn clt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn clt_show(xs: [ClaimOne]) -> str = match xs
+    Nil        => ""
+    Cons(c, t) => str(c.line) + " " + c.kind + " " + c.command + " " + c.code + " [" + str_replace(c.said, "\n", "|") + "] " + str_replace(c.source, "\n", "|") + "\n" + clt_show(t)
+fn test_a_document_is_read() = clt_is(clt_show(claim_read("# 1\n```lume\nprint 7 * 7\n```\n\n```output\n49\nexit 3\nstderr: lume: no\n```\ntext\n```\nnot lume\nwrong:\n```\n```lume\nfn f(x) = x\n```\n| `use std/csv` | rows | stable |\n| `use std/../x` | no |\nkv (32) [stable] -- a store\nnot (32) a [module] -- no\n")), "2 example run  [49|lume: no|] print 7 * 7|\n16 example check  [] fn f(x) = x|\n19 module check  [] use std/csv|print 1|\n21 module check  [] use std/kv|print 1|\n")
+fn test_what_explain_says_is_read() = clt_is(clt_show(claim_read("wrong:\n    print 0\nT2001: a type\n\nwrong:\n    ## command: lume check   (x)\n    print f(1)\n\n    print 2\nright:\n    ## command: lume build gives no T2001\n    print 1\nK0001: b\nwrong:\n    ## command: lume agent check\n    x\n")), "5 wrong check T2001 [] ## command: lume check   (x)|print f(1)||print 2|\n10 right build T2001 [] ## command: lume build gives no T2001|print 1|\n14 wrong  K0001 [] ## command: lume agent check|x|\n") and claim_len(claim_read("")) == 0
