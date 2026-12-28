@@ -7,6 +7,8 @@
 use std/text
 use std/deflate
 
+## one file of an archive or of a case: its path and what is in it
+type CorpusFile = {path: str, data: str}
 fn tar_bad(err: str) = {ok: false, err: err, files: Nil}
 fn tar_end(s: str, i: int, stop: int) -> int = if i >= stop or ord_at(s, i) == 0 then i else tar_end(s, i + 1, stop)
 ## the text of a field: up to its first NUL
@@ -38,11 +40,11 @@ fn tar_name(s: str, off: int) -> str =
         slice(full, 2, count(full))
     else
         full
-fn tar_rev(xs, acc) = match xs
+fn tar_rev(xs: [CorpusFile], acc: [CorpusFile]) -> [CorpusFile] = match xs
     Nil        => acc
     Cons(h, t) => tar_rev(t, Cons(h, acc))
 
-fn tar_go(s: str, off: int, n: int, acc, max_files: int, max_file: int) =
+fn tar_go(s: str, off: int, n: int, acc: [CorpusFile], max_files: int, max_file: int) =
     if off + 512 > count(s) or tar_sum(s, off, 0, 0) == 256 then
         {ok: true, err: "", files: tar_rev(acc, Nil)}
     else
@@ -106,7 +108,7 @@ fn tt_entry(name: str, data: str, kind: str) -> str =
     let sum = tt_bytes(tt_head(name, count(data), kind, 0 - 1), 0, 0) in
     tt_head(name, count(data), kind, sum) + tt_pad(data, (count(data) + 511) / 512 * 512)
 fn tt_close(s: str) -> str = s + tt_nul(1024, strb_new())
-fn tt_show(fs) = match fs
+fn tt_show(fs: [CorpusFile]) = match fs
     Nil        => ""
     Cons(f, t) => f.path + "=" + f.data + ";" + tt_show(t)
 fn tt_good() = tt_close(tt_entry("src/", "", "5") + tt_entry("./src/main.src", "print 42\n", "0") + tt_entry("pax", "30 mtime=1.0\n", "x") + tt_entry("lib/util.src", "fn two() = 2", chr(0)))

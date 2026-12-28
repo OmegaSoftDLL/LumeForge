@@ -204,7 +204,7 @@ fn fa_runner(q: AuthAsked, f: fn(StRunner)) =
         f(r)
     else
         fa_err(401, "the key of a runner, please")
-fn fa_file_json(f) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
+fn fa_file_json(f: CorpusLine) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
 ## a job of the queue is of a run, or, with a run below zero, the request -run to make the program of a case smaller
 fn fa_job_delivery(h: FdbTeam, run: int) -> str =
     if run < 0 then

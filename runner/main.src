@@ -12,7 +12,7 @@ use runner
 use ../core/rules
 use ../reduce/reduce
 
-fn fr_say(r) -> int =
+fn fr_say(r: RunDone) -> int =
     if r.err != "" then
         os_fd_write(2, "forgerunner: " + (if r.job > 0 then "job " + str(r.job) + ": " else "") + r.err + "\n")
     else if r.did then

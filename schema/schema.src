@@ -11,7 +11,7 @@ use ../forgedb/forgedb
 
 ## one change of the layout: its number, what it is, and the two functions that apply it and take it back (1 when done)
 type SchemaChange = {n: int, name: str, up: fn(FdbData) -> int, down: fn(FdbData) -> int}
-fn schema_def() = fdb_def("schema", [{name: "n", type: "int"}, {name: "name", type: "str"}, {name: "applied", type: "int"}], 1)
+fn schema_def() -> FdbDef = fdb_def("schema", [{name: "n", type: "int"}, {name: "name", type: "str"}, {name: "applied", type: "int"}], 1)
 fn schema_done(db: FdbData) -> int = 1
 ## 1: the tables of phase 1 (tenant; member and project of each tenant). std/persist makes a table when it is first opened,
 ## so there is nothing to make, and going back leaves the files where they are.

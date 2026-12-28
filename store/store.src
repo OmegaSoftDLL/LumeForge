@@ -34,14 +34,14 @@ type StToken = {ok: bool, slug: str, email: str}
 type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: str}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
-fn st_col(name: str, type: str) = {name: name, type: type}
-fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", "int"), st_col("name", "str"), st_col("plan", "str"), st_col("state", "str"), st_col("created", "int")], 1)
-fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
-fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_col(name: str, type: str) -> FdbCol = {name: name, type: type}
+fn st_tenant_def() -> FdbDef = fdb_def("tenant", [st_col("slug", "str"), st_col("number", "int"), st_col("name", "str"), st_col("plan", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_member_def() -> FdbDef = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
+fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
-fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def()]
+fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
+fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -222,10 +222,10 @@ fn test_members_and_projects_within_the_plan() =
 
 ## --- cases and runs (phase 2). A case: the tree of its files (the hash of its list, a file by hash of forgedb), the tool that judges
 ## it and what is expected of it. A row is never changed, except its state. The jobs are shared: st_job_def, used by `queue` -------------
-fn st_case_def() = fdb_def("corpus_case", [st_col("number", "int"), st_col("project", "int"), st_col("tree", "str"), st_col("command", "str"), st_col("expect", "str"),
+fn st_case_def() -> FdbDef = fdb_def("corpus_case", [st_col("number", "int"), st_col("project", "int"), st_col("tree", "str"), st_col("command", "str"), st_col("expect", "str"),
                                             st_col("code", "str"), st_col("text", "str"), st_col("state", "str"), st_col("created", "int")], 1)
-fn st_run_def() = fdb_def("run", [st_col("number", "int"), st_col("project", "int"), st_col("delivery", "str"), st_col("asked_by", "int"), st_col("created", "int")], 1)
-fn st_job_def() = fdb_def("job", [st_col("number", "int"), st_col("tenant", "int"), st_col("run", "int"), st_col("item", "int"), st_col("state", "str"), st_col("taker", "str"), st_col("until", "int")], 1)
+fn st_run_def() -> FdbDef = fdb_def("run", [st_col("number", "int"), st_col("project", "int"), st_col("delivery", "str"), st_col("asked_by", "int"), st_col("created", "int")], 1)
+fn st_job_def() -> FdbDef = fdb_def("job", [st_col("number", "int"), st_col("tenant", "int"), st_col("run", "int"), st_col("item", "int"), st_col("state", "str"), st_col("taker", "str"), st_col("until", "int")], 1)
 
 fn st_no_project() -> StProject = {ok: false, number: 0, name: "", source: "", commands: ""}
 fn st_project_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
@@ -303,11 +303,11 @@ fn test_cases_and_runs_of_a_project() =
 
 ## --- results, verdicts, comparisons, runners (phase 3). A result is never changed: a case run again is one attempt more. The results and
 ## the verdicts of a run are in the folder of that run (fdb_run) ----------------------------------------------------------------------------
-fn st_result_def() = fdb_def("case_result", [st_col("item", "int"), st_col("attempt", "int"), st_col("tool_ok", "int"), st_col("outcome", "str"), st_col("ms", "int"), st_col("log", "str"), st_col("created", "int")], 2)
-fn st_verdict_def() = fdb_def("verdict", [st_col("comparison", "int"), st_col("item", "int"), st_col("verdict", "str")], 2)
-fn st_comparison_def() = fdb_def("comparison", [st_col("number", "int"), st_col("before", "int"), st_col("after", "int"), st_col("regressed", "int"), st_col("fixed", "int"), st_col("same_pass", "int"),
+fn st_result_def() -> FdbDef = fdb_def("case_result", [st_col("item", "int"), st_col("attempt", "int"), st_col("tool_ok", "int"), st_col("outcome", "str"), st_col("ms", "int"), st_col("log", "str"), st_col("created", "int")], 2)
+fn st_verdict_def() -> FdbDef = fdb_def("verdict", [st_col("comparison", "int"), st_col("item", "int"), st_col("verdict", "str")], 2)
+fn st_comparison_def() -> FdbDef = fdb_def("comparison", [st_col("number", "int"), st_col("before", "int"), st_col("after", "int"), st_col("regressed", "int"), st_col("fixed", "int"), st_col("same_pass", "int"),
                                                 st_col("same_fail", "int"), st_col("flaky", "int"), st_col("broken_before", "int"), st_col("not_judged", "int"), st_col("created", "int")], 1)
-fn st_runner_def() = fdb_def("runner_node", [st_col("key_hash", "str"), st_col("name", "str"), st_col("system", "str"), st_col("created", "int")], 1)
+fn st_runner_def() -> FdbDef = fdb_def("runner_node", [st_col("key_hash", "str"), st_col("name", "str"), st_col("system", "str"), st_col("created", "int")], 1)
 
 fn st_no_run() -> StRunRow = {ok: false, number: 0, project: 0, delivery: ""}
 fn st_run_row(t: FdbTable, number: int) = match persist_get(t, [str(number)])
@@ -417,7 +417,7 @@ fn st_runner(db: FdbData, key_hash: str) -> StRunner =
         st_runner_row(t, key_hash)
 
 ## --- API tokens: a program speaks as a member of a team. Known by the SHA-256 of the token; the token itself is never kept ---------------
-fn st_token_def() = fdb_def("api_token", [st_col("key_hash", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("name", "str"), st_col("created", "int")], 1)
+fn st_token_def() -> FdbDef = fdb_def("api_token", [st_col("key_hash", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("name", "str"), st_col("created", "int")], 1)
 fn st_token_add(db: FdbData, key_hash: str, slug: str, email: str, name: str) -> bool =
     let t = fdb_shared(db, st_token_def()) in
     t.ok == 1 and persist_set(t, [key_hash, slug, email, name, str(os_unix_time())]).ok == 1
@@ -432,7 +432,7 @@ fn st_token(db: FdbData, key_hash: str) -> StToken =
         st_token_row(t, key_hash)
 
 ## --- the audit trail of a team: who changed what, when, from where. Only ever added to ---------------------------------------------------
-fn st_audit_def() = fdb_def("audit_event", [st_col("number", "int"), st_col("at", "int"), st_col("who", "str"), st_col("from", "str"), st_col("what", "str")], 1)
+fn st_audit_def() -> FdbDef = fdb_def("audit_event", [st_col("number", "int"), st_col("at", "int"), st_col("who", "str"), st_col("from", "str"), st_col("what", "str")], 1)
 fn st_audit_add(h: FdbTeam, who: str, from: str, what: str) -> bool =
     let t = fdb_table(h, st_audit_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(os_unix_time()), who, from, what])).ok == 1
@@ -449,7 +449,7 @@ fn st_audit(h: FdbTeam) -> [StEvent] =
         st_audit_of(persist_rows(t))
 
 ## --- the signatures of the error messages of a gap: the code of the error and a piece of its text --------------------------------------
-fn st_sig_def() = fdb_def("error_signature", [st_col("number", "int"), st_col("gap", "int"), st_col("code", "str"), st_col("text", "str")], 1)
+fn st_sig_def() -> FdbDef = fdb_def("error_signature", [st_col("number", "int"), st_col("gap", "int"), st_col("code", "str"), st_col("text", "str")], 1)
 fn st_sig_add(h: FdbTeam, gap: int, code: str, text: str) -> bool =
     let t = fdb_table(h, st_sig_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(gap), code, text])).ok == 1
@@ -466,7 +466,7 @@ fn st_sigs(h: FdbTeam) -> [StSig] =
         st_sigs_of(persist_rows(t))
 
 ## --- a request to make the program of a case smaller (reduce): asked, then done (the smaller program kept by its hash) or no (and why)
-fn st_shrink_def() = fdb_def("shrink", [st_col("number", "int"), st_col("item", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("before", "int"), st_col("after", "int"), st_col("source", "str"), st_col("note", "str")], 1)
+fn st_shrink_def() -> FdbDef = fdb_def("shrink", [st_col("number", "int"), st_col("item", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("before", "int"), st_col("after", "int"), st_col("source", "str"), st_col("note", "str")], 1)
 fn st_shrink_add(h: FdbTeam, item: int, delivery: str) -> int =
     let t = fdb_table(h, st_shrink_def()) in
     if t.ok != 1 then 0
@@ -491,8 +491,8 @@ fn st_shrink_set(h: FdbTeam, number: int, state: str, before: int, after: int, s
 
 ## --- the addresses a team wants told when a run of its ends (hooks). The key signs what is sent, so it is kept as it is (the name `secret` would ask Lume for constant time, which a table cannot give). A hook
 ## is never removed, only turned off. What is to be sent waits in a table of all the teams (st_hook_out_def, used by `hooks`)
-fn st_hook_def() = fdb_def("hook", [st_col("number", "int"), st_col("url", "str"), st_col("key", "str"), st_col("state", "str"), st_col("created", "int")], 1)
-fn st_hook_out_def() = fdb_def("hook_out", [st_col("number", "int"), st_col("tenant", "int"), st_col("hook", "int"), st_col("body", "str"), st_col("state", "str"), st_col("tries", "int"), st_col("next", "int"),
+fn st_hook_def() -> FdbDef = fdb_def("hook", [st_col("number", "int"), st_col("url", "str"), st_col("key", "str"), st_col("state", "str"), st_col("created", "int")], 1)
+fn st_hook_out_def() -> FdbDef = fdb_def("hook_out", [st_col("number", "int"), st_col("tenant", "int"), st_col("hook", "int"), st_col("body", "str"), st_col("state", "str"), st_col("tries", "int"), st_col("next", "int"),
                                             st_col("status", "int"), st_col("note", "str"), st_col("created", "int")], 1)
 fn st_hook_add(h: FdbTeam, url: str, key: str) -> int =
     let t = fdb_table(h, st_hook_def()) in
@@ -517,7 +517,7 @@ fn st_hook_off(h: FdbTeam, number: int) -> bool =
     t.ok == 1 and persist_change(t, fn(d) => st_hook_off_in(d, number)).ok == 1
 
 ## --- the wrong passwords of a member: how many in a row, and when the last one was. A right one clears them ----------------------------
-fn st_signin_def() = fdb_def("signin_fail", [st_col("email", "str"), st_col("fails", "int"), st_col("last", "int")], 1)
+fn st_signin_def() -> FdbDef = fdb_def("signin_fail", [st_col("email", "str"), st_col("fails", "int"), st_col("last", "int")], 1)
 fn st_signin(h: FdbTeam, email: str) =
     let t = fdb_table(h, st_signin_def()) in
     if t.ok != 1 then {fails: 0, last: 0}
@@ -558,9 +558,9 @@ fn test_results_attempts_and_a_comparison() =
     r
 
 ## --- gaps (phase 4): what is asked of the Lume developers, the cases that show it, and its state on each delivery -------------------------
-fn st_gap_def() = fdb_def("gap", [st_col("number", "int"), st_col("title", "str"), st_col("text", "str"), st_col("done_when", "str"), st_col("issue", "str"), st_col("created", "int")], 1)
-fn st_gap_case_def() = fdb_def("gap_case", [st_col("gap", "int"), st_col("item", "int")], 2)
-fn st_gap_state_def() = fdb_def("gap_state", [st_col("gap", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("run", "int")], 2)
+fn st_gap_def() -> FdbDef = fdb_def("gap", [st_col("number", "int"), st_col("title", "str"), st_col("text", "str"), st_col("done_when", "str"), st_col("issue", "str"), st_col("created", "int")], 1)
+fn st_gap_case_def() -> FdbDef = fdb_def("gap_case", [st_col("gap", "int"), st_col("item", "int")], 2)
+fn st_gap_state_def() -> FdbDef = fdb_def("gap_state", [st_col("gap", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("run", "int")], 2)
 
 ## the number of the gap, 0 when it could not be written
 fn st_gap_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) -> int =

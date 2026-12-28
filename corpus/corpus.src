@@ -17,7 +17,6 @@ use ../store/store
 use tar
 
 ## a file of a case as it comes (its path and what it holds) and as the tree of the case names it (its hash and its path)
-type CorpusFile = {path: str, data: str}
 type CorpusLine = {hash: str, path: str}
 fn corpus_file(path: str, data: str) -> CorpusFile = {path: path, data: data}
 fn corpus_twice(files: [CorpusFile], path: str) -> bool = match files
@@ -61,7 +60,7 @@ fn corpus_lines(lines: [str]) -> [CorpusLine] = match lines
             corpus_lines(t)
         else
             Cons({hash: slice(l, 0, 64), path: slice(l, 65, count(l))}, corpus_lines(t))
-fn corpus_tree(h: FdbTeam, tree: str) =
+fn corpus_tree(h: FdbTeam, tree: str) -> [CorpusLine] =
     let b = fdb_blob_get(h, tree) in
     if b.ok then
         corpus_lines(str_lines(b.data))

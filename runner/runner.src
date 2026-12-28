@@ -21,6 +21,8 @@ use ../reduce/reduce
 
 ## what a runner is started with: the service and its key, the lume it runs, the delivery it says, the time one run may take
 type RunCfg = {url: str, key: str, lume: str, home: str, delivery: str, ms: int, cache: str}
+## what one turn of the runner did: did is false when there was no job; err is "" or what stopped it
+type RunDone = {did: bool, err: str, job: int, outcome: str}
 fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) -> RunCfg = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
 ## the time one run of the tool may take, from the setting: nothing set is 120 s; a job is the runner's for 600 s (the lease of
 ## the service), so more than 540 s is refused, and so is less than a second. 0: refused
@@ -101,11 +103,11 @@ fn run_files(cfg: RunCfg, box, job: int, claim: str, files, i: int) -> str =
 
 fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
-fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
+fn run_no(err: str, job: int) -> RunDone = {did: true, err: err, job: job, outcome: ""}
 ## shortcut: a shrink that takes longer than the lease of its job (600 s) is taken again by another runner and its answer refused; renew the lease while shrinking when programs of thousands of lines are asked
 ## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
 ## (reduce) with the others as they are, and the answer goes to /shrunk
-fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) =
+fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) -> RunDone =
     let files = json_get(j, "files") in
     let box = confine_box() in
     let e = if box.ok != 1 then "no box: " + box.err else run_files(cfg, box, job, claim, files, 0) in
@@ -115,7 +117,7 @@ fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) =
     let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
     if p.ok and p.status == 200 then {did: true, err: "", job: job, outcome: if r.ok then "shrunk to " + str(r.after) + " lines of " + str(r.before) else "no: " + r.err}
     else run_no("the answer was not taken: " + (if p.ok then "status " + str(p.status) else p.err), job)
-fn run_job(cfg: RunCfg, j) =
+fn run_job(cfg: RunCfg, j) -> RunDone =
     let job = json_int(json_get(j, "job")) in
     let claim = json_str(json_get(j, "claim")) in
     let command = json_str(json_get(j, "command")) in
@@ -136,7 +138,7 @@ fn run_job(cfg: RunCfg, j) =
                                 [run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)]) in
                 if a.ok and a.status == 200 then {did: true, err: "", job: job, outcome: json_str(json_get(json_parse(a.body).value, "outcome"))}
                 else run_no("the answer was not taken: " + (if a.ok then "status " + str(a.status) else a.err), job)
-fn run_once(cfg: RunCfg) =
+fn run_once(cfg: RunCfg) -> RunDone =
     let a = run_ask(cfg, "POST", "/runner/take", [run_kv("delivery", cfg.delivery)]) in
     if not a.ok then {did: false, err: a.err, job: 0, outcome: ""}
     else if a.status == 204 then {did: false, err: "", job: 0, outcome: ""}
