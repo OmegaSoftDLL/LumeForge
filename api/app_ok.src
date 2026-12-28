@@ -152,9 +152,10 @@ fn ok_archive(p) =
     let text = ok_put(p, ca, to, "this is not an archive, it is a text of more than 512 bytes" + tt_pad("", 512)) in
     let link = ok_put(p, ca, to, tt_close(tt_entry("evil", "", "2"))) in
     let nocmd = ok_put(p, ca, "/api/projects/2/archive?expect=pass", gzip_str(tt_good())) in
+    let noentry = ok_put(p, ca, to + "&entry=lib/none.src", gzip_str(tt_good())) in
     let list = ok_go(p, "GET", "/api/projects/2/cases", ca, Nil) in
     let run = ok_run(p, ca, "2", "2026.52") in
-    ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
+    ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_is(str(noentry.status), "422") and ok_has(noentry.body, "no file with the path given as entry") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
 
 ## a runner (played here by the test) takes the three jobs, reads a file and gives its answers; then the two runs are compared
 fn ok_rgo(p, method, path, key, kv) =
@@ -429,7 +430,8 @@ fn ok_desk(p) =
 
 ## the real runner: three cases of a new project are run by the installed Lume inside the box, and each is judged by what it expects.
 ## A good program passes; a program with a type error is expected to fail with its code, and does; a program that tries the network and
-## a file outside its folder runs, and gets neither. A runner of another delivery gets no job.
+## a file outside its folder runs, and gets neither. A runner of another delivery gets no job. The cache of the runner starts with a file
+## that is not what its name says: it is not used, and is replaced by the one of the service.
 fn ok_lume() =
     if os_getenv("FORGE_LUME") != "" then
         os_getenv("FORGE_LUME")
@@ -467,17 +469,24 @@ fn ok_real_runner(p) =
     let np = ok_project(p, cb, "run for real") in
     let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
     let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
-    let c1 = ok_rcase(p, cb, project, "fn double(x: int) -> int = x * 2\nfn test_double() = double(21) == 42\nprint double(21)\n", "test", "pass", "", "") in
-    let c2 = ok_rcase(p, cb, project, "fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n", "check", "fail", "T2001", "expects int") in
-    let c3 = ok_rcase(p, cb, project, "print \"net \" + str(net_tcp_connect(445)) + \" file \" + str(fs_write_sync(\"../lumeforge_escape.txt\", \"out\"))\n", "run", "pass", "", "net -1 file 0") in
-    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let src1 = "fn double(x: int) -> int = x * 2\nfn test_double() = double(21) == 42\nprint double(21)\n" in
+    let c1 = ok_rcase(p, cb, project, src1, "test", "pass", "", "") in
+    let src2 = "fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n" in
+    let c2 = ok_rcase(p, cb, project, src2, "check", "fail", "T2001", "expects int") in
+    let src3 = "print \"net \" + str(net_tcp_connect(445)) + \" file \" + str(fs_write_sync(\"../lumeforge_escape.txt\", \"out\"))\n" in
+    let c3 = ok_rcase(p, cb, project, src3, "run", "pass", "", "net -1 file 0") in
+    let cache = "runner_cache_" + str(os_getpid()) in
+    let poison = fs_mkdir(cache) + fs_write_sync(cache + "/" + sha256(src3), "print \"net -1 file 0 (not the program of the case)\"\nlet z = os_exit(3)\n") in
+    let cfg = {run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) with cache: cache} in
     let run = ok_run(p, cb, project, cfg.delivery) in
     let other = run_once({cfg with delivery: "1.0"}) in
     let did = ok_all_jobs(cfg, 20, "") in
     let res = ok_go(p, "GET", "/api/runs/" + str_between(run.body, "\"run\":", ",") + "/results", cb, Nil) in
     let none = run_once(cfg) in
+    let kept = str(fs_read_file(cache + "/" + sha256(src3)) == src3) + str(fs_read_file(cache + "/" + sha256(src1)) == src1) in
+    let z = fs_remove(cache + "/" + sha256(src1)) + fs_remove(cache + "/" + sha256(src2)) + fs_remove(cache + "/" + sha256(src3)) + fs_rmdir(cache) in
     ok_is(str(c1.status) + str(c2.status) + str(c3.status) + " " + str(run.status) + " " + str(core_version_ok(cfg.delivery)) + " " + str(other.did) + other.err + " " + str(none.did) + none.err, "201201201 201 1 0 0") and ok_hasnt(did, "stopped") and
-    ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ")
+    ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ") and ok_is(str(poison) + " " + kept + " " + str(z), "2 11 4")
 
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters

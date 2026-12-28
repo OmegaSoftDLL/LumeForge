@@ -8,6 +8,7 @@
 ##        right or given twice, a file over 1 MiB), "text" (over 500 bytes), "full" (the plan), or a failure of ours
 ##   corpus_add_archive(h, plan, project, data, command, expect, code, text) -> {ok, err, number}
 ##        a whole project as one case: data is a tar archive, plain or in gzip (tar.src). err as above, or "archive: " and why
+##   corpus_add_archive_at(.., text, entry)   the same, the tool being run on the file `entry` of the archive; err "entry" when it has none such
 ##   corpus_tree(h, tree) -> [{path, hash}]     the files of a case, for who will run it; Nil when the tree is not of this tenant
 use std/text
 use ../core/rules
@@ -59,9 +60,21 @@ fn corpus_lines(lines) = match lines
             Cons({hash: slice(l, 0, 64), path: slice(l, 65, count(l))}, corpus_lines(t))
 fn corpus_tree(h, tree: str) = let b = fdb_blob_get(h, tree) in if b.ok then corpus_lines(str_lines(b.data)) else Nil
 
-fn corpus_add_archive(h, plan: str, project: int, data: str, command: str, expect: str, code: str, text: str) =
+## the file the tool is run on is the first of the case: the entry, when one is named, goes first and the others keep their order
+fn corpus_without(files, path: str) = match files
+    Nil        => Nil
+    Cons(f, t) => if f.path == path then t else Cons(f, corpus_without(t, path))
+fn corpus_one(files, path: str) = match files
+    Nil        => Nil
+    Cons(f, t) => if f.path == path then [f] else corpus_one(t, path)
+fn corpus_add_archive_at(h, plan: str, project: int, data: str, command: str, expect: str, code: str, text: str, entry: str) =
     let a = tar_unpack(data, 2000, 1048576) in
-    if not a.ok then corpus_no("archive: " + a.err) else corpus_add_case(h, plan, project, a.files, command, expect, code, text)
+    if not a.ok then corpus_no("archive: " + a.err)
+    else if entry == "" then corpus_add_case(h, plan, project, a.files, command, expect, code, text)
+    else match corpus_one(a.files, entry)
+        Nil        => corpus_no("entry")
+        Cons(f, _) => corpus_add_case(h, plan, project, Cons(f, corpus_without(a.files, entry)), command, expect, code, text)
+fn corpus_add_archive(h, plan: str, project: int, data: str, command: str, expect: str, code: str, text: str) = corpus_add_archive_at(h, plan, project, data, command, expect, code, text, "")
 
 fn corpus_has(fs, hash: str) -> bool = match fs
     Nil        => false
@@ -116,6 +129,8 @@ fn test_a_project_comes_as_an_archive() =
     let link = corpus_add_archive(h, "free", 1, tt_close(tt_entry("evil", "", "2")), "test", "pass", "", "") in
     let out = corpus_add_archive(h, "free", 1, tt_close(tt_entry("../out.src", "x", "0")), "test", "pass", "", "") in
     let none = corpus_add_archive(h, "free", 1, tt_close(""), "test", "pass", "", "") in
-    let r = cp_is(p + str(a.number) + a.err + " " + cp_paths(h, corpus_tree(h, cp_tree(st_cases(h, 1), 1))) + " | " + link.err + " | " + out.err + " | " + none.err, "1 src/main.src=print 42\n;lib/util.src=fn two() = 2; | archive: the archive has a link or a special file: evil | files | files") in
+    let at = corpus_add_archive_at(h, "free", 1, tt_good(), "test", "pass", "", "", "lib/util.src") in
+    let noat = corpus_add_archive_at(h, "free", 1, tt_good(), "test", "pass", "", "", "lib/none.src") in
+    let r = cp_is(p + str(a.number) + a.err + " " + cp_paths(h, corpus_tree(h, cp_tree(st_cases(h, 1), 1))) + " | " + link.err + " | " + out.err + " | " + none.err + " | " + str(at.number) + " " + cp_paths(h, corpus_tree(h, cp_tree(st_cases(h, 1), 2))) + " " + noat.err, "1 src/main.src=print 42\n;lib/util.src=fn two() = 2; | archive: the archive has a link or a special file: evil | files | files | 2 lib/util.src=fn two() = 2;src/main.src=print 42\n; entry") in
     let z = fdb_drop(dir) in
     r

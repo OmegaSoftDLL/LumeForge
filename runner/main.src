@@ -2,7 +2,8 @@
 ##   forgerunner          takes jobs one after another; when there is none it waits five seconds
 ##   forgerunner --once   one job, or none, and ends (status 1 when something stopped it)
 ## Settings: FORGE_URL (the service), FORGE_RUNNER_KEY (what `lumeforge --runner-add` wrote), FORGE_LUME (the program `lume`, its whole
-## path) and FORGE_LUME_HOME (the folder of that installation: the box may read it and nothing else of the machine).
+## path) and FORGE_LUME_HOME (the folder of that installation: the box may read it and nothing else of the machine). FORGE_RUNNER_CACHE,
+## when set, is a folder that exists where the files of the cases are kept by their hash between jobs.
 use runner
 
 fn fr_say(r) -> int =
@@ -21,7 +22,7 @@ fn fr_loop(cfg) =
 let lume = os_getenv("FORGE_LUME")
 let home = os_getenv("FORGE_LUME_HOME")
 let delivery = (if lume == "" or home == "" then "" else run_delivery(lume, home))
-let cfg = run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, home, delivery)
+let cfg = {run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, home, delivery) with cache: os_getenv("FORGE_RUNNER_CACHE")}
 let bad = (if cfg.url == "" or cfg.key == "" or lume == "" or home == "" then "FORGE_URL, FORGE_RUNNER_KEY, FORGE_LUME and FORGE_LUME_HOME, please"
            else if confine_supported() != "" then "this system cannot confine a program: " + confine_supported()
            else if delivery == "" then "that installation of Lume does not say its delivery" else "")
