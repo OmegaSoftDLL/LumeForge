@@ -36,6 +36,8 @@ type StTenant = {ok: bool, err: str, number: int, slug: str, name: str, plan: st
 type StMutant = {item: int, project: int, base: int, origin: int, kind: str, line: int, now: str}
 ## a sentence of a document of Lume that a program can test: the case of it, its line, the code or the text (by its hash) it promises
 type StClaim = {item: int, project: int, line: int, kind: str, code: str, said: str}
+## a failure a fuzz campaign found: the function, why (its signature), the input (by its hash) and the case that runs it again
+type StCrash = {number: int, project: int, name: str, why: str, input: str, item: int, state: str, found: str, last: str, times: int}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
 fn st_col(name: str, type: str) -> FdbCol = {name: name, type: type}
@@ -45,7 +47,7 @@ fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_
 ## for forgedb's backup
 fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -538,6 +540,48 @@ fn st_claims(h: FdbTeam, project: int) -> [StClaim] =
         Nil
     else
         st_claims_of(persist_rows(t), str(project))
+
+## the plan of a team by its number, "free" when there is none (what a runner answers is written under the plan of the team it ran for)
+fn st_plan_in(rows: FdbRows, number: str) -> str = match rows
+    Nil        => "free"
+    Cons(r, t) => match r
+        [_, n, _, plan, "active", _] => if n == number then plan else st_plan_in(t, number)
+        _                            => st_plan_in(t, number)
+fn st_plan_of(db: FdbData, number: int) -> str =
+    let t = fdb_shared(db, st_tenant_def()) in
+    if t.ok != 1 then
+        "free"
+    else
+        st_plan_in(persist_rows(t), str(number))
+
+## --- what fuzz campaigns found (fuzzing). found: the delivery it was first seen on; last: the latest one that judged it
+fn st_crash_def() -> FdbDef = fdb_def("crash", [st_col("number", "int"), st_col("project", "int"), st_col("name", "str"), st_col("why", "str"), st_col("input", "str"), st_col("item", "int"), st_col("state", "str"), st_col("found", "str"), st_col("last", "str"), st_col("times", "int")], 1)
+fn st_crash_of(r: [str]) -> [StCrash] = match r
+    [n, p, name, why, input, item, state, found, last, times] => [{number: toint(n), project: toint(p), name: name, why: why, input: input, item: toint(item), state: state, found: found, last: last, times: toint(times)}]
+    _                                                         => Nil
+fn st_crash_row(c: StCrash) -> [str] = [str(c.number), str(c.project), c.name, c.why, c.input, str(c.item), c.state, c.found, c.last, str(c.times)]
+fn st_crashes_of(rows: FdbRows) -> [StCrash] = match rows
+    Nil        => Nil
+    Cons(r, t) => match st_crash_of(r)
+        Cons(c, _) => Cons(c, st_crashes_of(t))
+        Nil        => st_crashes_of(t)
+fn st_crashes(h: FdbTeam) -> [StCrash] =
+    let t = fdb_table(h, st_crash_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_crashes_of(persist_rows(t))
+## number 0: a new one, which gets the next number
+fn st_crash_put(h: FdbTeam, c: StCrash) -> bool =
+    let t = fdb_table(h, st_crash_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, st_crash_row(if c.number == 0 then {c with number: list_len(persist_rows(d)) + 1} else c))).ok == 1
+## a case that is not run any more; what it answered stays
+fn st_case_off_in(d: FdbTable, number: int) = match persist_get(d, [str(number)])
+    {ok: 1, row: [n, p, tree, command, expect, code, text, "active", created]} => persist_put(d, [n, p, tree, command, expect, code, text, "old", created])
+    _                                                                          => persist_refuse(d, "none")
+fn st_case_off(h: FdbTeam, number: int) -> bool =
+    let t = fdb_table(h, st_case_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_case_off_in(d, number)).ok == 1
 
 ## --- the addresses a team wants told when a run of its ends (hooks). The key signs what is sent, so it is kept as it is (the name `secret` would ask Lume for constant time, which a table cannot give). A hook
 ## is never removed, only turned off. What is to be sent waits in a table of all the teams (st_hook_out_def, used by `hooks`)

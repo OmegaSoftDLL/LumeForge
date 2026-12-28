@@ -1,0 +1,92 @@
+## vectors.src -- a file of test vectors of Wycheproof (github.com/C2SP/wycheproof, folder testvectors_v1) against the cryptography of
+## the library of Lume. As a case of LumeForge it is an archive with this file and the vectors as vectors.json, run with `run`:
+##   cp FILE_test.json vectors.json; tar cf v.tar vectors.src vectors.json; forge push PROJECT v.tar run pass vectors.src
+## By hand: lume build vectors.src -o vectors; ./vectors FILE_test.json
+##
+## It prints how many answers are the ones the file asks for, and each that is not, with its number (tcId); it ends with status 1 when
+## there is one. Not tried: a valid test of a size the library does not take (a nonce of AES-GCM that is not of 12 bytes).
+## shortcut: the algorithms below, not all of Wycheproof; one more is one more line in vec_try.
+use std/json
+use std/hash
+use std/encoding
+use std/failure
+use std/lcrypto_tls
+use std/tlspki
+use std/pq
+use std/text
+
+fn vec_b(v, name: str) -> str = (hex_decode(json_str(json_get(v, name)))).bytes
+## the answer of the library: "yes" it takes what the test gives, "no", or "size" when the library does not take that size
+fn vec_yes(is: bool) -> str = if is then "yes" else "no"
+fn vec_aead(r, t) -> str = if r.ok == 1 and r.plain == vec_b(t, "msg") then "yes" else "no"
+fn vec_nonce(t) -> bool = count(vec_b(t, "iv")) == 12
+fn vec_kem(bits: int, t) -> str =
+    let k = mlkem_keygen_from(bits, vec_b(t, "seed")) in
+    let r = mlkem_decaps(bits, k.dk, vec_b(t, "c")) in
+    vec_yes((not json_has(t, "ek") or k.ek == vec_b(t, "ek")) and r.ok and r.key == vec_b(t, "K"))
+fn vec_hkdf(t) -> str =
+    let n = json_int(json_get(t, "size")) in
+    if n > 255 * 32 then
+        "no"
+    else
+        vec_yes(lcs_l2s(lct_hkdf(lcs_s2l(vec_b(t, "salt")), lcs_s2l(vec_b(t, "ikm")), lcs_s2l(vec_b(t, "info")), n)) == vec_b(t, "okm"))
+fn vec_mac(name: str, g, t) -> str = vec_yes(slice(hmac_raw(name, vec_b(t, "key"), vec_b(t, "msg")), 0, json_int(json_get(g, "tagSize")) / 8) == vec_b(t, "tag"))
+fn vec_sha(g) -> str = str_replace(json_str(json_get(g, "sha")).lower(), "-", "")
+fn vec_try(alg: str, g, t) -> str =
+    let pk = json_get(g, "publicKey") in
+    let kind = json_str(json_get(g, "type")) in
+    if alg == "AES-GCM" then (if not vec_nonce(t) or count(vec_b(t, "key")) == 24 then "size" else vec_aead(lcs_aes_gcm_open(vec_b(t, "key"), vec_b(t, "iv"), vec_b(t, "aad"), vec_b(t, "ct") + vec_b(t, "tag")), t))
+    else if alg == "CHACHA20-POLY1305" then (if not vec_nonce(t) then "size" else vec_aead(lcs_aead_open(vec_b(t, "key"), vec_b(t, "iv"), vec_b(t, "aad"), vec_b(t, "ct") + vec_b(t, "tag")), t))
+    else if alg == "XDH" and json_str(json_get(g, "curve")) == "curve25519" then vec_yes(lcs_x25519(vec_b(t, "private"), vec_b(t, "public")) == vec_b(t, "shared"))
+    else if alg == "ECDSA" and json_str(json_get(pk, "curve")) == "secp256r1" and kind == "EcdsaVerify" then vec_yes(lcs_p256_verify(vec_b(pk, "uncompressed"), vec_b(t, "msg"), vec_b(t, "sig")) == 1)
+    else if alg == "ECDSA" and json_str(json_get(pk, "curve")) == "secp256r1" then vec_yes(lcs_p256_verify_raw(vec_b(pk, "uncompressed"), vec_b(t, "msg"), vec_b(t, "sig")) == 1)
+    else if alg == "EDDSA" and json_str(json_get(pk, "curve")) == "edwards25519" then vec_yes(lcs_ed25519_verify(vec_b(pk, "pk"), vec_b(t, "msg"), vec_b(t, "sig")) == 1)
+    else if alg == "RSASSA-PKCS1-v1_5" then vec_yes(rsa_verify_pkcs1(vec_b(pk, "modulus"), vec_b(pk, "publicExponent"), vec_sha(g), vec_b(t, "msg"), vec_b(t, "sig")))
+    else if alg == "RSASSA-PSS" then vec_yes(rsa_verify_pss(vec_b(pk, "modulus"), vec_b(pk, "publicExponent"), vec_sha(g), vec_b(t, "msg"), vec_b(t, "sig")))
+    else if alg == "HMACSHA256" then vec_mac("sha256", g, t)
+    else if alg == "HMACSHA512" then vec_mac("sha512", g, t)
+    else if alg == "HKDF-SHA-256" then vec_hkdf(t)
+    else if alg == "PBKDF2-HMACSHA256" then vec_yes(pbkdf2_hex("sha256", vec_b(t, "password"), vec_b(t, "salt"), json_int(json_get(t, "iterationCount")), json_int(json_get(t, "dkLen"))) == json_str(json_get(t, "dk")))
+    else if alg == "ML-DSA-65" and kind == "MlDsaVerify" then vec_yes(mldsa_verify(65, vec_b(g, "publicKey"), vec_b(t, "msg"), vec_b(t, "ctx"), vec_b(t, "sig")))
+    else if alg == "ML-KEM" then vec_kem(toint(str_after(json_str(json_get(g, "parameterSet")), "ML-KEM-")), t)
+    else "none"
+
+type VecSum = {good: int, bad: int, left: int, said: str}
+## a test the library stops at is a "no" that says why
+fn vec_one(alg: str, g, t, s: VecSum) -> VecSum =
+    let r = failure_take(fn() => vec_try(alg, g, t)) in
+    let got = if r.ok then r.value else "no" in
+    let want = json_str(json_get(t, "result")) in
+    if got == "size" then {s with left: s.left + 1}
+    else if got != "none" and (want == "acceptable" or (want == "valid") == (got == "yes")) then {s with good: s.good + 1}
+    else {s with bad: s.bad + 1, said: s.said + "test " + str(json_int(json_get(t, "tcId"))) + " is " + want + (if got == "none" then ", of an algorithm this program does not know" else " and the library says " + got) + (if r.ok then "" else " (" + r.err + ")") + ": " + json_str(json_get(t, "comment")) + "\n"}
+fn vec_tests(alg: str, g, i: int, s: VecSum) -> VecSum =
+    if i >= json_len(json_get(g, "tests")) then
+        s
+    else
+        vec_tests(alg, g, i + 1, vec_one(alg, g, json_at(json_get(g, "tests"), i), s))
+fn vec_groups(alg: str, gs, i: int, s: VecSum) -> VecSum =
+    if i >= json_len(gs) then
+        s
+    else
+        vec_groups(alg, gs, i + 1, vec_tests(alg, json_at(gs, i), 0, s))
+fn vec_run(text: str) -> VecSum =
+    let j = json_parse(text) in
+    if not j.ok then {good: 0, bad: 1, left: 0, said: "the vectors are not JSON: " + j.err + "\n"}
+    else vec_groups(json_str(json_get(j.value, "algorithm")), json_get(j.value, "testGroups"), 0, {good: 0, bad: 0, left: 0, said: ""})
+fn vec_say(s: VecSum) -> str = s.said + str(s.good) + " as the file says, " + str(s.bad) + " not, " + str(s.left) + " of a size the library does not take"
+
+## RFC 4231, test 1 (true, and the same with one byte of the tag changed), and an algorithm this file does not know
+fn vet_test(n: int, tag: str, comment: str) =
+    jv_obj([jv_field("tcId", jv_int(n)), jv_field("key", jv_str("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b")), jv_field("msg", jv_str("4869205468657265")), jv_field("tag", jv_str(tag)), jv_field("result", jv_str("valid")), jv_field("comment", jv_str(comment))])
+fn vet_doc(alg: str) -> str =
+    let rest = "344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7" in
+    json_write(jv_obj([jv_field("algorithm", jv_str(alg)), jv_field("testGroups", jv_arr([jv_obj([jv_field("tagSize", jv_int(256)), jv_field("tests", jv_arr([vet_test(1, "b0" + rest, ""), vet_test(2, "b1" + rest, "changed")]))])]))]))
+fn test_a_vector_that_is_not_so_is_told() =
+    let a = vec_say(vec_run(vet_doc("HMACSHA256"))) in
+    a == "test 2 is valid and the library says no: changed\n1 as the file says, 1 not, 0 of a size the library does not take" and (vec_run(vet_doc("ROT13"))).bad == 2 and (vec_run("no")).bad == 1
+
+let file = (if os_arg_count() > 1 then os_arg_at(1) else "vectors.json")
+let sum = (if fs_path_exists(file) == 1 then vec_run(fs_read_file(file)) else {good: 0, bad: 0, left: 0, said: "no file " + file + "\n"})
+print vec_say(sum)
+let last = (if sum.bad > 0 then os_exit(1) else 0)

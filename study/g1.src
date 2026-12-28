@@ -1,0 +1,8 @@
+## g1.src -- the help says of gunzip_str_max "the result is ok 0, err ..": it answers a text, and data that is not gzip, or that passes
+## the limit, stops the program. gunzip_max, over a buffer, answers {ok, buf, n, err} as written
+use std/deflate
+let bad = buf_from_str("not gzip data, longer than 18 bytes")
+let a = gunzip_max(bad, buf_len(bad), 100)
+print str(a.ok) + " " + a.err
+print gunzip_str_max(gzip_str("twelve bytes"), 5)
+print "never printed"

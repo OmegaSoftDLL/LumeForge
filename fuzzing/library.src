@@ -1,0 +1,40 @@
+## library.src -- a campaign on the readers of the library of Lume: a case with the command `fuzz`, nothing else. Each function takes any
+## bytes and answers true when the reader kept its word: it does not stop the program, and what it writes it reads back the same.
+##   forge push PROJECT library.tar fuzz pass library.src      (a tar with this file), or a case of one file by the API
+use std/json
+use std/csv
+use std/yaml
+use std/xml
+use std/encoding
+use std/deflate
+use std/datetime
+use std/http
+use std/utf8
+use std/regex
+
+fn fuzz_json(d: str) =
+    let a = json_parse(d) in
+    if not a.ok then
+        a.err != ""
+    else
+        let w = json_write(a.value) in
+        let b = json_parse(w) in
+        b.ok and json_write(b.value) == w
+fn fuzz_csv(d: str) = let a = csv_parse_checked(d) in a.ok or a.err != ""
+fn fuzz_yaml(d: str) = let a = yaml_parse(d) in a.ok or a.err != ""
+fn fuzz_xml(d: str) = let a = xml_parse(d) in a.ok or a.err != ""
+fn fuzz_base64(d: str) =
+    let a = base64_decode(d) in
+    (not a.ok or base64_encode(a.bytes) == d) and base64_decode(base64_encode(d)).bytes == d
+fn fuzz_hex(d: str) =
+    let a = hex_decode(d) in
+    hex_decode(hex_encode(d)).bytes == d and (not a.ok or 2 * count(a.bytes) == count(d))
+fn fuzz_base32(d: str) =
+    let a = base32_decode(d) in
+    base32_decode(base32_encode(d)).bytes == d and (not a.ok or count(a.bytes) <= count(d))
+fn fuzz_gunzip(d: str) = let b = buf_from_str(d) in let a = gunzip_max(b, buf_len(b), 65536) in a.ok == 1 or a.err != ""
+fn fuzz_gzip(d: str) = gunzip_str(gzip_str(d)) == d
+fn fuzz_date(d: str) = let a = dt_parse(d) in a.ok or not a.ok
+fn fuzz_url(d: str) = let a = http_parse_url(d) in not a.ok or a.host != ""
+fn fuzz_utf8(d: str) = not utf8_valid(d) or utf8_encode(utf8_decode(d)) == d
+fn fuzz_pattern(d: str) = let e = re_check(d) in count(e) >= 0

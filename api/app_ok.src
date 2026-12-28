@@ -608,6 +608,34 @@ fn ok_claims(p: int) =
     ok_is(str(wrote) + str(z) + str(sent.status) + str(got.status) + " " + str(none.status) + " " + str(did) + " " + sent.out, "1100 422 4 {\"made\":4,\"left\":0,\"full\":false}") and
     ok_has(got.out, "{\"yes\":3,\"no\":1,\"not_judged\":0,\"claims\":[{\"case\":") and ok_has(got.out, "\"line\":7,\"kind\":\"example\",\"code\":\"\",\"verdict\":\"false\"") and ok_has(page.body, "1 false, 3 true, 0 not judged.")
 
+## a failure planted in a parser: the real runner finds it, the second campaign finds the same one and adds none, the case made of it fails;
+## with the program corrected the same input passes and the failure is closed. The parser stops on a text that begins with "["
+fn ok_parser(at: str) -> str = "fn one(s: str) -> int = if count(s) > 0 and ord_at(s, 0) == 91 then 10 / " + at + " else 1\nfn fuzz_one(d: str) = one(d) < 99\n"
+fn ok_fuzz(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let new = ok_project(p, cb, "a parser") in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let u = "http://127.0.0.1:" + str(p) in
+    let tb = str_between(ok_go(p, "POST", "/api/tokens", cb, [ok_kv("name", "fuzz")]).body, "\"token\":\"", "\"") in
+    let cfg = {run_cfg(u, "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) with fuzz: 2} in
+    let c1 = str(json_int(ok_sj(ok_rcase(p, cb, project, ok_parser("(count(s) - count(s))"), "fuzz", "pass", "", ""), "number"))) in
+    let r1 = ok_run(p, cb, project, cfg.delivery) in
+    let d1 = ok_runs(cfg, 1) in
+    let found = cli_run(u, tb, ["crashes"]) in
+    let r2 = ok_run(p, cb, project, cfg.delivery) in
+    let d2 = ok_runs(cfg, 2) in
+    let again = cli_run(u, tb, ["crashes"]) in
+    let c2 = str(json_int(ok_sj(ok_rcase(p, cb, project, ok_parser("5"), "fuzz", "pass", "", ""), "number"))) in
+    let off = cli_run(u, tb, ["case-off", c1]) in
+    let put = cli_run(u, tb, ["crash-program", "1", c2]) in
+    let r3 = ok_run(p, cb, project, cfg.delivery) in
+    let d3 = ok_runs(cfg, 2) in
+    let closed = cli_run(u, tb, ["crashes"]) in
+    let page = ok_go(p, "GET", "/app/crashes", cb, Nil) in
+    ok_has(found.out, "\"name\":\"fuzz_one\"") and ok_has(found.out, "\"state\":\"open\"") and ok_has(found.out, "\"times\":1}]") and ok_has(again.out, "\"state\":\"open\"") and ok_has(again.out, "\"times\":2}]") and
+    ok_is(str(d1) + str(d2) + str(d3) + " " + str(off.status) + str(put.status) + " " + str(json_int(ok_sj(r2, "jobs"))) + str(json_int(ok_sj(r3, "jobs"))), "122 00 22") and ok_has(closed.out, "\"state\":\"closed\"") and ok_has(closed.out, "\"times\":2}]") and ok_has(page.body, "fuzz_one")
+
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
 fn ok_wrong(p: int, slug: str, email: str, n: int) =
@@ -701,6 +729,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

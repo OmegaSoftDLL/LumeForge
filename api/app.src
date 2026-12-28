@@ -19,6 +19,7 @@ use ../answers/answers
 use ../hooks/hooks
 use ../mutate/score
 use ../claims/claims
+use ../fuzzing/fuzzing
 use ../openapi/openapi
 use ../pages/pages
 
@@ -158,7 +159,7 @@ fn fa_cases(q: AuthAsked, w: CoreWho) =
     if not st_project(h, httpd_int(q, "id")).ok then fa_err(404, "no such project") else httpd_json(200, json_write(jv_arr(fa_map(st_cases(h, httpd_int(q, "id")), fa_case_json))))
 fn fa_case_why(err: str) =
     if err == "command" then
-        "the command is one of: check, test, prove, build, run"
+        "the command is one of: check, test, prove, build, run, fuzz, replay"
     else if err == "expect" then
         "what is expected is pass or fail"
     else if err == "files" then
@@ -244,6 +245,12 @@ fn fa_job_renew(q: AuthAsked, r: StRunner) =
         fa_err(409, "the job is not yours")
 ## the answer of the tool: ok (1 when its status was 0), output (what it wrote), ms. Whether the case passed is decided here, by
 ## core_case_met, from what the case expects
+## what a fuzz campaign found is kept, and a replay says if a failure is still there (fuzzing/fuzzing.src)
+fn fa_fuzzed(q: AuthAsked, h: FdbTeam, c: StCaseRow, j: StJob, tool_ok: bool, out: str) -> bool =
+    let d = st_run(h, j.run).delivery in
+    if c.command == "fuzz" and not tool_ok then fz_record(h, st_plan_of(q.env, j.tenant), c.number, d, out, fn(f) => httpd_form(q, "input_" + f)) >= 0
+    else if c.command == "replay" then fz_judge(h, c.number, d, tool_ok, out)
+    else true
 fn fa_job_done(q: AuthAsked, r: StRunner) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
@@ -255,7 +262,7 @@ fn fa_job_done(q: AuthAsked, r: StRunner) =
     if not j.ok then fa_err(409, "the job is not yours")
     else if j.run < 0 then fa_err(409, "the job asks for a smaller program: its answer goes to /runner/jobs/N/shrunk")
     else if httpd_form(q, "delivery") != "" and httpd_form(q, "delivery") != st_run(h, j.run).delivery then fa_err(409, "the job is of another delivery of Lume")
-    else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
+    else if fa_fuzzed(q, h, c, j, tool_ok, out) and st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
         ## the last job of a run: a line for each address the team wants told (hooks). Nothing is sent from here
         let told = (if q_left(q.env, j.tenant, j.run) == 0 then hk_run_ended(q.env, h, j.run) else 0) in
         let z = (if told < 0 then os_fd_write(2, "lumeforge: the end of run " + str(j.run) + " was not written for the hooks of its team\n") else 0) in
@@ -292,6 +299,22 @@ fn fa_shrink_add(q: AuthAsked, w: CoreWho) =
         else if r.err == "delivery" then fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
         else if r.err == "question" then fa_err(422, "the case must expect a failure and say its code or its text: without them any failure would pass for the same")
         else fa_down(r.err)
+## a case that no run takes any more; what it answered stays
+fn fa_case_off(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else if not st_case(auth_handle(q.env, w), httpd_int(q, "id")).ok then fa_err(404, "no such case")
+    else if st_case_off(auth_handle(q.env, w), httpd_int(q, "id")) then httpd_json(200, "{{}}")
+    else fa_down("the case was not put away")
+fn fa_crash_json(c: StCrash) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("project", jv_int(c.project)), jv_field("name", jv_str(c.name)), jv_field("why", jv_str(c.why)), jv_field("case", jv_int(c.item)), jv_field("state", jv_str(c.state)),
+    jv_field("found", jv_str(c.found)), jv_field("last", jv_str(c.last)), jv_field("times", jv_int(c.times))])
+fn fa_crash_program(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let e = fz_program(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), toint(httpd_form(q, "case"))) in
+        if e == "" then httpd_json(201, "{{}}")
+        else if e == "crash" then fa_err(404, "no such failure")
+        else if e == "case" then fa_err(422, "case is a case of the same project, with the program to try")
+        else if e == "full" then fa_err(409, "the plan of the team holds no more cases")
+        else fa_down(e)
 ## programs with one error put in, made from a case that passes and kept in another project (mutate/score.src)
 fn fa_mutants(q: AuthAsked, w: CoreWho) =
     let max = toint(httpd_form(q, "max")) in
@@ -527,6 +550,10 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("GET", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_cases(q, w))),
     httpd_route("POST", "/api/projects/<id:int>/cases", fn(q) => fa_api(s, q, fn(w) => fa_case_add(q, w))),
     httpd_upload("PUT", "/api/projects/<id:int>/claims", 1048576, fn(q) => fa_api(s, q, fn(w) => fa_claims_add(q, w))),
+    httpd_route("POST", "/api/cases/<id:int>/off", fn(q) => fa_api(s, q, fn(w) => fa_case_off(q, w))),
+    httpd_route("GET", "/api/crashes", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_crashes(auth_handle(q.env, w)), fa_crash_json)))),
+    httpd_route("POST", "/api/crashes/<id:int>/program", fn(q) => fa_api(s, q, fn(w) => fa_crash_program(q, w))),
+    httpd_route("GET", "/app/crashes", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_crashes_page(w, st_crashes(auth_handle(q.env, w)))))),
     httpd_route("GET", "/api/runs/<id:int>/claims", fn(q) => fa_api(s, q, fn(w) => fa_claims(q, w))),
     httpd_route("GET", "/app/runs/<id:int>/claims", fn(q) => fa_in(s, q, fn(w) => fa_claims_page(q, w))),
     httpd_upload("PUT", "/api/projects/<id:int>/archive", 8388608, fn(q) => fa_api(s, q, fn(w) => fa_archive(q, w))),

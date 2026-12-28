@@ -1,0 +1,5 @@
+## w2.src -- built for WebAssembly, std/hash gives SHA-256 and MD5, and is refused for SHA-384, SHA-512 and SHA-3 ([T0902])
+##   lume build --target wasm32-wasi study/w2.src -o w2.wasm
+use std/hash
+print sha256("abc")
+print sha512("abc")

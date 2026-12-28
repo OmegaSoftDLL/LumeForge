@@ -28,6 +28,8 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 13 | O manual diz três coisas que não valem: o exemplo do `T0001`, um módulo que não se pode usar e dois que levam minutos na primeira conferência | Quem confia no manual, ou uma máquina de testes recém-instalada, para ali | 28 a 30 | [#40](https://github.com/OmegaSoftDLL/LumeForge/issues/40), [#41](https://github.com/OmegaSoftDLL/LumeForge/issues/41), [#42](https://github.com/OmegaSoftDLL/LumeForge/issues/42) |
 | 14 | O `lume fuzz` não é guiado por uma corrente de `and` | Um leitor de formato protegido por `a and b and c` recebe `ok` sem nunca ter sido testado por dentro | 31 | [#43](https://github.com/OmegaSoftDLL/LumeForge/issues/43) |
 | 15 | Uma lei provada sobre `a or b` não passa no `lume certify` | O arquivo inteiro reprova no `lume verify`, e a lei tem de sair | 32 | [#44](https://github.com/OmegaSoftDLL/LumeForge/issues/44) |
+| 16 | `gunzip_str_max` para o programa, e a ajuda diz que responde `ok 0` | É a função que um serviço escolhe para dados de estranhos: um pedido ruim derruba o processo | 33 | [#45](https://github.com/OmegaSoftDLL/LumeForge/issues/45) |
+| 17 | SHA-384, SHA-512 e SHA-3 não compilam para WebAssembly; SHA-256 compila | Uma página ou plugin que confere um desses resumos não pode ser escrito | 34 | [#46](https://github.com/OmegaSoftDLL/LumeForge/issues/46) |
 
 ## Itens abertos
 
@@ -411,6 +413,25 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Aconteceu:** `prove`: 1 provada. `certify`: status 3, `the kernel of the certificate did not check the term`. Com `and` é igual; com um só `bool`, ou com um `if` depois do outro, confere. É da família da issue 26, respondida na 2026.52.6; esta forma ficou de fora.
 - **O que não fazemos:** não escrevemos a condição de outro jeito para o núcleo aceitar. A lei saiu do `core/rules.src` e espera aqui; o contrato e o teste da função ficam.
 - **Pronto quando:** `lume certify study/l3.src` termina com status 0, e o mesmo arquivo com `and` também.
+
+### 33. `std/deflate`: `gunzip_str_max` para o programa com dados ruins ou grandes demais, e a ajuda diz que não — [#45](https://github.com/OmegaSoftDLL/LumeForge/issues/45)
+
+- **Programa:** `study/g1.src`
+- **Comando:** `lume run study/g1.src`; `lume explain gunzip_str_max` (entrega 2026.52.8, Windows)
+- **Esperado:** o que a ajuda diz: `the result is ok 0, err "output larger than the limit"`.
+- **Aconteceu:** ela devolve um texto, não um registro, e para o programa: `gunzip: output larger than the limit`. A irmã `gunzip_max`, sobre um buffer, responde como escrito.
+- **Como chegamos:** uma campanha de fuzz nos leitores da biblioteca. Os outros (json, csv, yaml, xml, base64, base32, hex, datas, endereços, UTF-8, padrões) cumpriram o que prometem em todas as execuções.
+- **No LumeForge:** usamos `gunzip_max` desde o começo.
+- **Pronto quando:** a função responde como a ajuda diz, ou a ajuda diz que ela para o programa e aponta `gunzip_max`.
+
+### 34. `std/hash`: SHA-384, SHA-512 e SHA-3 são recusados nos alvos WebAssembly, e SHA-256 não — [#46](https://github.com/OmegaSoftDLL/LumeForge/issues/46)
+
+- **Programa:** `study/w2.src`
+- **Comando:** `lume build --target wasm32-wasi study/w2.src -o w2.wasm` (igual com `wasm32-web-dom`; entrega 2026.52.8, Windows)
+- **Esperado:** o módulo compila, como com `sha256`: um resumo é conta sobre bytes e não precisa do sistema.
+- **Aconteceu:** `[T0902]: 'crypto_sha2' is not available in a WebAssembly module`; no SHA-3, `'crypto_shake'`.
+- **O que compila nos dois alvos:** `sha256`, `md5`, `crc32`, AES-256-GCM, ChaCha20-Poly1305, X25519 e Ed25519 (que usa SHA-512 por dentro).
+- **Pronto quando:** as duas rotinas têm forma para WebAssembly, ou a ajuda de `hash` diz quais resumos faltam nesses alvos.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

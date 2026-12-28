@@ -20,10 +20,10 @@ use ../core/rules
 use ../reduce/reduce
 
 ## what a runner is started with: the service and its key, the lume it runs, the delivery it says, the time one run may take
-type RunCfg = {url: str, key: str, lume: str, home: str, delivery: str, ms: int, cache: str}
+type RunCfg = {url: str, key: str, lume: str, home: str, delivery: str, ms: int, cache: str, fuzz: int}
 ## what one turn of the runner did: did is false when there was no job; err is "" or what stopped it
 type RunDone = {did: bool, err: str, job: int, outcome: str}
-fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) -> RunCfg = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
+fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) -> RunCfg = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: "", fuzz: 60}
 ## the time one run of the tool may take, from the setting: nothing set is 120 s; a job is the runner's for 600 s (the lease of
 ## the service), so more than 540 s is refused, and so is less than a second. 0: refused
 fn run_ms(set: str) -> int =
@@ -101,7 +101,38 @@ fn run_files(cfg: RunCfg, box: RedBox, job: int, claim: str, files, i: int) -> s
             else if not run_dirs(box.dir, str_split(path, "/"), "") or fs_write_sync(box.dir + "/" + path, a.body) != 1 then "file " + path + " was not written in the box"
             else run_files(cfg, box, job, claim, files, i + 1)
 
-fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
+## the seconds each fuzz_ function of the entry gets, of all there are for a campaign (cfg.fuzz)
+fn run_fuzz_time(source: str, all: int) -> int =
+    let n = str_count_of("\n" + source, "\nfn fuzz_") in
+    if n < 1 then
+        all
+    else if n > all then
+        1
+    else
+        all / n
+## the modules of the library an entry uses, for the fuzzer to be led by their places too: "json,csv"
+fn run_modules(ls: [str], acc: str) -> str = match ls
+    Nil        => acc
+    Cons(l, t) => let m = (if slice(l, 0, 8) == "use std/" then str_trim(slice(l, 8, count(l))) else "") in
+        run_modules(t, if m == "" or not core_path_ok(m) or str_find(m, "/", 0) >= 0 then acc else acc + (if acc == "" then "" else ",") + m)
+fn run_args(command: str, entry: str, each: int, seed: int, modules: str) =
+    if command == "build" then ["build", entry, "-o", "out"]
+    else if command == "fuzz" and modules == "" then ["fuzz", entry, "--time=" + str(each), "--seed=" + str(seed), "--max=4096"]
+    else if command == "fuzz" then ["fuzz", entry, "--time=" + str(each), "--seed=" + str(seed), "--max=4096", "--coverage=" + modules]
+    else if command == "replay" then ["fuzz", entry, "--replay=crash.input"]
+    else [command, entry]
+## the inputs `lume fuzz` kept in the box, each under the name it gave it; only a plain name, and at most 64 KiB
+fn run_kept(dir: str, out: str, i: int) -> [{k: str, v: str}] =
+    let k = str_find(out, "\n         kept in fuzz_", i) in
+    if k < 0 then Nil
+    else
+        let e = str_find(out, "\n", k + 1) in
+        let name = str_trim(slice(out, k + 18, if e < 0 then count(out) else e)) in
+        let rest = if e < 0 then Nil else run_kept(dir, out, e) in
+        if core_path_ok(name) and str_find(name, "/", 0) < 0 and fs_path_exists(dir + "/" + name) == 1 and count(fs_read_file(dir + "/" + name)) <= 65536 then Cons(run_kv("input_" + name, fs_read_file(dir + "/" + name)), rest) else rest
+fn run_both(a: [{k: str, v: str}], b: [{k: str, v: str}]) -> [{k: str, v: str}] = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, run_both(t, b))
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
 fn run_no(err: str, job: int) -> RunDone = {did: true, err: err, job: job, outcome: ""}
 ## a job is its runner's for 600 s; making a program smaller can take longer, so every two minutes of it the runner asks for 600 s more.
@@ -133,13 +164,15 @@ fn run_job(cfg: RunCfg, j) -> RunDone =
     else let box = confine_box() in
         if box.ok != 1 then run_no("no box: " + box.err, job) else
             let e = run_files(cfg, box, job, claim, files, 0) in
+            let source = if e == "" and command == "fuzz" then fs_read_file(box.dir + "/" + entry) else "" in
             let t0 = os_monotonic_ns() in
-            let r = if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
+            let r = if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry, run_fuzz_time(source, cfg.fuzz), job, run_modules(str_lines(source), "")), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
             let ms = (os_monotonic_ns() - t0) / 1000000 in
+            let kept = if command == "fuzz" and e == "" then run_kept(box.dir, str_replace(r.out, "\r", ""), 0) else Nil in
             let z = confine_box_close(box) in
             if e != "" then run_no(e, job) else
                 let a = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/done",
-                                [run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)]) in
+                                run_both([run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)], kept)) in
                 if a.ok and a.status == 200 then {did: true, err: "", job: job, outcome: json_str(json_get(json_parse(a.body).value, "outcome"))}
                 else run_no("the answer was not taken: " + (if a.ok then "status " + str(a.status) else a.err), job)
 fn run_once(cfg: RunCfg) -> RunDone =
@@ -155,6 +188,9 @@ fn test_more_time_is_asked_every_two_minutes() =
     let cfg = run_cfg("http://127.0.0.1:9", "k", "", "", "") in
     run_renew(cfg, 1, "c", last, 1119) == 0 and last.get() == 1000 and run_renew(cfg, 1, "c", last, 1120) == 0 and last.get() == 1120 and run_renew(cfg, 1, "c", last, 1121) == 0
 
+fn test_the_arguments_of_a_fuzz() =
+    let a = run_args("fuzz", "a.src", run_fuzz_time("fn fuzz_a(d) = true\nfn fuzz_b(d) = true\n", 60), 7, run_modules(["use std/json", "use std/a/b", "use lib", "use std/csv"], "")) in
+    a == ["fuzz", "a.src", "--time=30", "--seed=7", "--max=4096", "--coverage=json,csv"] and run_args("replay", "a.src", 0, 7, "") == ["fuzz", "a.src", "--replay=crash.input"] and run_kept(".", "\n         kept in fuzz_a/../../x\n         kept in fuzz_none.input\n", 0) == Nil
 fn test_a_form_and_the_arguments_of_a_tool() =
-    run_form([run_kv("claim", "r1#12.5"), run_kv("output", "a b\n{{x}}&=")], "") == "claim=r1%2312.5&output=a%20b%0A%7Bx%7D%26%3D" and str_join(run_args("build", "src/main.src"), " ") == "build src/main.src -o out" and
-    str_join(run_args("test", "a.src"), " ") == "test a.src"
+    run_form([run_kv("claim", "r1#12.5"), run_kv("output", "a b\n{{x}}&=")], "") == "claim=r1%2312.5&output=a%20b%0A%7Bx%7D%26%3D" and str_join(run_args("build", "src/main.src", 0, 1, ""), " ") == "build src/main.src -o out" and
+    str_join(run_args("test", "a.src", 0, 1, ""), " ") == "test a.src"

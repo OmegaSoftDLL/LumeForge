@@ -51,7 +51,7 @@ fn claim_word(s: str, i: int) -> int = if i < count(s) and ord_at(s, i) > 32 the
 fn claim_command(body: str) -> str =
     let k = str_find(body, "## command: lume ", 0) in
     let c = if k < 0 then "" else slice(body, k + 17, claim_word(body, k + 17)) in
-    if core_command_ok(c) then
+    if core_command_ok(c) and c != "fuzz" then
         c
     else
         ""

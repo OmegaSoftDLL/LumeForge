@@ -53,7 +53,7 @@ fn pg_link(url: str, text: str) = h_a([h_href(url)], [h_text(text)])
 fn pg_cell(c: str) = h_td([], [h_text(c)])
 fn pg_row(cells: [str]) = h_tr([], html_each(cells, pg_cell))
 fn pg_table(head: [str], rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
-fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
+fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/crashes", "Failures"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
 fn pg_run_row(r: StRun) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
 
 fn pg_project_page(w: CoreWho, p: StProject, cases: [StCase], runs: [StRun], msg: str, writer: bool) = pg_page(p.name, [
@@ -91,6 +91,11 @@ fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put
     h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
     h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
     pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
+fn pg_crashes_page(w: CoreWho, cs: [StCrash]) = pg_page("Failures found by fuzzing", [
+    pg_top(w),
+    h_h1([], [h_text("Failures found by fuzzing")]),
+    pg_table(["Failure", "Project", "Function", "Why", "State", "Found on", "Judged on", "Times", "Case"],
+             html_each(cs, fn(c) => pg_row([str(c.number), str(c.project), c.name, c.why, c.state, c.found, c.last, str(c.times), str(c.item)])))])
 ## the sentences of a document that a run found false come first
 fn pg_claims_page(w: CoreWho, run: StRunRow, s: ClmScore) = pg_page("What the documents say, run " + str(run.number), [
     pg_top(w),
