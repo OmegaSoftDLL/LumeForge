@@ -11,6 +11,7 @@ use ../store/store
 use ../corpus/tar
 use std/deflate
 use ../evidence/evidence
+use ../cli/forge
 use std/hash
 use app
 
@@ -294,10 +295,36 @@ fn ok_audit(p) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let left = ok_go(p, "POST", "/logout", ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")), Nil) in
     let a = ok_go(p, "GET", "/api/audit", ca, Nil) in
     let member = ok_go(p, "GET", "/api/audit", cc, Nil) in
     let b = ok_go(p, "GET", "/api/audit", cb, Nil) in
-    ok_is(str(a.status) + " " + str(member.status) + " " + str(b.status), "200 403 200") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /app/members/remove\"") and ok_has(a.body, "\"what\":\"POST /api/gaps\"") and ok_has(a.body, "\"what\":\"PUT /api/projects/2/archive\"") and ok_hasnt(a.body, "\"who\":\"dani@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /api/gaps\"") and ok_hasnt(a.body, "GET ") and ok_hasnt(b.body, "ana@example.com") and ok_hasnt(b.body, "/app/members/remove")
+    ok_is(str(a.status) + " " + str(member.status) + " " + str(b.status), "200 403 200") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /app/members/remove\"") and ok_has(a.body, "\"what\":\"POST /api/gaps\"") and ok_has(a.body, "\"what\":\"PUT /api/projects/2/archive\"") and ok_hasnt(a.body, "\"who\":\"dani@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /api/gaps\"") and ok_hasnt(a.body, "GET ") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /signup\"") and ok_has(a.body, "\"what\":\"POST /login\"") and ok_has(a.body, "\"who\":\"caio@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /logout\"") and ok_is(str(left.status), "303") and ok_hasnt(b.body, "ana@example.com") and ok_hasnt(b.body, "/app/members/remove")
+
+## the command line speaks to the service with a token, and is refused as the member would be
+fn ok_cli(p) =
+    let u = "http://127.0.0.1:" + str(p) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
+    let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "cli")]).body, "\"token\":\"", "\"") in
+    let room = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "dani@example.com")]) in
+    let viewer = ok_member(p, ca, "vera@example.com", "vera pass 123", "viewer") in
+    let tv = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "acme", "vera@example.com", "vera pass 123")), [ok_kv("name", "cli")]).body, "\"token\":\"", "\"") in
+    let me = cli_run(u, ta, ["me"]) in
+    let gaps = cli_run(u, ta, ["gaps"]) in
+    let gap = cli_run(u, ta, ["gap", "typed at a terminal & more", "it = done"]) in
+    let after = cli_run(u, ta, ["export"]) in
+    let run = cli_run(u, ta, ["run", "2", "2026.55"]) in
+    let rep = cli_run(u, ta, ["report", "1"]) in
+    let vgap = cli_run(u, tv, ["gap", "t", "d"]) in
+    let bad = cli_run(u, "not-a-token", ["me"]) in
+    let odd = cli_run(u, ta, ["results", "2/../../audit"]) in
+    let help = cli_run(u, ta, ["dance"]) in
+    let down = cli_run("http://127.0.0.1:9", ta, ["me"]) in
+    ok_is(str(viewer.status) + " " + str(me.status) + str(gaps.status) + str(gap.status) + str(after.status) + str(run.status) + str(rep.status) + " " + str(vgap.status) + str(bad.status) + str(help.status) + str(down.status) + " " +
+          slice(vgap.out, 0, 13) + " " + slice(bad.out, 0, 13) + " " + down.out, "303 000000 1111 refused (403) refused (401) no answer from the service") and
+    ok_has(me.out, "ana@example.com") and ok_has(gaps.out, "lume inside the box") and ok_has(after.out, "typed at a terminal & more") and ok_has(after.out, "it = done") and ok_has(run.out, "\"jobs\":2") and
+    ok_has(rep.out, "lumeforge-report-v1") and ok_has(odd.out, "\"case\":1") and ok_hasnt(odd.out, "\"who\"")
 
 fn ok_port(f, n) =
     let p = toint(fs_read_file(f)) in
@@ -320,6 +347,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

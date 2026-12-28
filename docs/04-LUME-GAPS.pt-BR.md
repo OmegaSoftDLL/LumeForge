@@ -43,6 +43,21 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
 
+### Conferido na entrega 2026.52.3 (c5fcb932), 27/12/2026, Windows e Linux
+
+| Issue | Na 2026.52.3 | O que rodamos |
+|---|---|---|
+| [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) | **Resolvida** | `lume certify study/v1_user.src`: `rank` é `proven`, selo `Lume Verified`. No produto, `lume certify store/store.src` mostra `core_role_rank` `proven`. |
+| [#8](https://github.com/OmegaSoftDLL/LumeForge/issues/8) | **Resolvida** | `lume explain persist_change` diz o que são `t` e `body` e o que volta; `lume manual ai for database` lista `persist` e `kv`. |
+| [#14](https://github.com/OmegaSoftDLL/LumeForge/issues/14) | **Resolvida** | A ajuda do `lume fmt` diz que o arquivo é reescrito no lugar; a falha de formato do `lume verify` traz o comando `lume fmt ARQUIVO`. |
+| [#13](https://github.com/OmegaSoftDLL/LumeForge/issues/13) | **Em parte** | Agora há um aviso claro ("the exit status says nothing about them"), mas o status segue 0 com os juízes sem rodar, no Windows e no Linux; `--outside required` responde `native certify cannot read required`. O "pronto quando" (distinguir só pelo status) não foi atingido. |
+| [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) | Igual | `lume prove study/l1.src`, também numa cópia nova do arquivo: `before_its_time_is_kept` segue `runtime_checked`, sem contraexemplo. |
+| [#16](https://github.com/OmegaSoftDLL/LumeForge/issues/16) | Igual | `lume prove study/l2.src`: a lei com `bool` segue `runtime_checked`. |
+| [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) | Igual no nosso programa | `study/e1.src` nos dois sistemas: `lume check` e `lume run` dentro do confinamento respondem `native bundling cannot copy source`. |
+| [#2](https://github.com/OmegaSoftDLL/LumeForge/issues/2), [#3](https://github.com/OmegaSoftDLL/LumeForge/issues/3) | Iguais | `study/wrong3.src` passa no `lume check`; `lume build` dá `T0001` onde `lume check` dá `T2001`. |
+
+A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
+
 ## Observações da fase de estudo (27/12/2026)
 
 Rodamos programas pequenos (pasta `study/`) antes de escrever o LumeForge. Cada observação tem a sua issue:

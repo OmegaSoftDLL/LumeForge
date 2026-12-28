@@ -1,0 +1,63 @@
+## forge.src -- the command line of LumeForge: a program speaks to the API with a token (POST /api/tokens makes one).
+##
+##   cli_run(url, token, args) -> {status, out}     one command; status 0 when the service did it, 1 when it refused or did not answer
+##
+##   me | projects | runs | gaps | export           what the team has; export is the list of gaps in pt-BR
+##   run PROJECT DELIVERY                           every case of a project on a delivery of Lume
+##   results RUN                                    the results of a run
+##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
+##   report N                                       the signed report of a comparison (lumeforge verify checks it)
+##   gap TITLE DONE_WHEN [ISSUE]                    a gap more
+##   push PROJECT FILE COMMAND EXPECT               a project as a tar archive, kept as a case
+use std/http
+use std/text
+
+fn cli_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
+## a form as a browser sends it
+fn cli_esc(s: str, i: int, acc) =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        let plain = c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 95 in
+        cli_esc(s, i + 1, strb_add(acc, if plain then chr(c) else "%" + cli_hex(c / 16) + cli_hex(c % 16)))
+fn cli_kv(k: str, v: str) = {k: k, v: v}
+fn cli_form(kv) -> str = match kv
+    Nil        => ""
+    Cons(h, t) => cli_esc(h.k, 0, strb_new()) + "=" + cli_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + cli_form(t))
+fn cli_answer(r) =
+    if r.status < 100 then
+        {status: 1, out: "no answer from the service"}
+    else if r.status >= 400 then
+        {status: 1, out: "refused (" + str(r.status) + "): " + r.body}
+    else
+        {status: 0, out: r.body}
+fn cli_send(url: str, token: str, method: str, path: str, type: str, body: str) =
+    cli_answer(ht_go(method, url + path, [cli_kv("Content-Type", type), cli_kv("Authorization", "Bearer " + token)], body, http_policy(60000, 0, "any"), 5))
+fn cli_get(url: str, token: str, path: str) = cli_send(url, token, "GET", path, "application/x-www-form-urlencoded", "")
+fn cli_post(url: str, token: str, path: str, kv) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
+## a number typed by a person goes into an address only as a number
+fn cli_n(s: str) -> str = str(toint(s))
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | " + "push PROJECT FILE COMMAND EXPECT\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str) =
+    if fs_path_exists(file) != 1 then
+        {status: 1, out: "no such file: " + file}
+    else
+        cli_send(url, token, "PUT", "/api/projects/" + cli_n(project) + "/archive?command=" + cli_esc(command, 0, strb_new()) + "&expect=" + cli_esc(expect, 0, strb_new()), "application/octet-stream", fs_read_file(file))
+fn cli_run(url: str, token: str, args) =
+    if url == "" or token == "" then cli_help()
+    else match args
+        ["me"]                               => cli_get(url, token, "/api/me")
+        ["projects"]                         => cli_get(url, token, "/api/projects")
+        ["runs"]                             => cli_get(url, token, "/api/runs")
+        ["gaps"]                             => cli_get(url, token, "/api/gaps")
+        ["export"]                           => cli_get(url, token, "/api/gaps/export")
+        ["run", project, delivery]           => cli_post(url, token, "/api/projects/" + cli_n(project) + "/runs", [cli_kv("delivery", delivery)])
+        ["results", run]                     => cli_get(url, token, "/api/runs/" + cli_n(run) + "/results")
+        ["compare", before, after]           => cli_post(url, token, "/api/comparisons", [cli_kv("before", before), cli_kv("after", after)])
+        ["comparison", n]                    => cli_get(url, token, "/api/comparisons/" + cli_n(n))
+        ["report", n]                        => cli_get(url, token, "/api/comparisons/" + cli_n(n) + "/report")
+        ["gap", title, done_when]            => cli_post(url, token, "/api/gaps", [cli_kv("title", title), cli_kv("done_when", done_when)])
+        ["gap", title, done_when, issue]     => cli_post(url, token, "/api/gaps", [cli_kv("title", title), cli_kv("done_when", done_when), cli_kv("issue", issue)])
+        ["push", project, file, command, ex] => cli_push(url, token, project, file, command, ex)
+        _                                    => cli_help()

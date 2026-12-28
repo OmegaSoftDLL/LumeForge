@@ -22,10 +22,17 @@ fn fa_fail(err) =
     fa_home(503, "Something failed on our side; try again in a moment.")
 fn fa_no() = httpd_text(403, "your role does not allow this\n")
 
+## a sign-in, a new team and a sign-out are in the audit trail of the team too. A sign-in that was refused is not: it has no member
+fn fa_trail(q, w) = st_audit_add(auth_handle(q.env, w), w.email, httpd_peer(q), q.method + " " + q.path)
+fn fa_entered(s, q, w) = let z = fa_trail(q, w) in auth_start(s, q, fa_back(), w)
+fn fa_left(s, q) =
+    let w = auth_who(s, q) in
+    let z = if w.signed then fa_trail(q, w) else false in
+    session_end(s, q, httpd_redirect(303, "/"))
 fn fa_signup(s, q) =
     let r = auth_signup(q.env, str_trim(httpd_form(q, "slug")), str_trim(httpd_form(q, "name")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
     if r.ok then
-        auth_start(s, q, fa_back(), r.who)
+        fa_entered(s, q, r.who)
     else if r.err == "slug" then
         fa_home(422, "The address takes 3 to 32 of a-z, 0-9 and -, with no - at the ends.")
     else if r.err == "name" then
@@ -41,7 +48,7 @@ fn fa_signup(s, q) =
 fn fa_login(s, q) =
     let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password")) in
     if r.ok then
-        auth_start(s, q, fa_back(), r.who)
+        fa_entered(s, q, r.who)
     else if r.err != "" then
         fa_fail(r.err)
     else
@@ -312,7 +319,7 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
     httpd_route("POST", "/login", fn(q) => fa_login(s, q)),
-    httpd_route("POST", "/logout", fn(q) => session_end(s, q, httpd_redirect(303, "/"))),
+    httpd_route("POST", "/logout", fn(q) => fa_left(s, q)),
     httpd_route("GET", "/app", fn(q) => fa_panel(s, q, "", 200)),
     httpd_route("POST", "/app/projects", fn(q) => fa_in(s, q, fn(w) => fa_project_by(s, q, w))),
     httpd_route("POST", "/app/projects/<id:int>/remove", fn(q) => fa_in(s, q, fn(w) => fa_unproject_by(q, w))),

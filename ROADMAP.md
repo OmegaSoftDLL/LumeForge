@@ -13,7 +13,9 @@ Each phase ends when its "done when" is true: a test ran and would have failed o
 | 4. Gaps | **in part** 2026-12-27: gaps with their cases and "done when", the state per delivery written from results when a runner answers (`core_gap_state`, contract and one law proven), the order by cases held back, the pt-BR export, over HTTP. The table of 51 items LumeScada keeps by hand was imported whole by the built server (51 added, none skipped); the situation written by hand stays in the text, since a state comes from results only, and no item has a case yet. The pages of projects, runs, comparisons and gaps are there. Not done: cases for the imported gaps (they need real runs, issue #1) and the tie to the request ledger; two laws of the state wait for [issue #16](https://github.com/OmegaSoftDLL/LumeForge/issues/16) |
 | 5 | planned (it needs real runs: [issue #1](https://github.com/OmegaSoftDLL/LumeForge/issues/1)) |
 | 6. Evidence | **in part** 2026-12-27: the verdicts of a comparison in a chain of hashes, the head signed with ML-DSA-65 (`evidence`); the server gives the report and its public key; `lumeforge verify REPORT KEY` checks it with no service at hand and ends with status 1 when it is refused. Done by hand with the built server: a report with one verdict changed is refused. Not done: the `.lcert` of the verdict engine ([issue #12](https://github.com/OmegaSoftDLL/LumeForge/issues/12)); a second machine was not used, the check ran with the server stopped |
-| 7 to 16 | planned |
+| 7 to 11 | planned |
+| 12. Other clients | **in part** 2026-12-27: API tokens, and the program `forge` (`cli`): a command line that speaks to the API with a token, held by the HTTP test. Not done: the MCP server, the desktop client, and making the client from an OpenAPI description |
+| 13 to 16 | planned |
 
 ## Phases
 
