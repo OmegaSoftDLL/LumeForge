@@ -61,7 +61,18 @@ fn pg_project_page(w, p, cases, runs, msg, writer) = pg_page(p.name, [
     pg_table(["Run", "Delivery of Lume"], html_each(runs, fn(r) => html_when(r.project == p.number, pg_run_row(r)))),
     html_when(writer, h_section([], [
         pg_form("/app/projects/" + str(p.number) + "/runs", [pg_field("Delivery of Lume (for example 2026.52.1)", "delivery", "text")], "Run every case"),
-        pg_form("/app/projects/" + str(p.number) + "/comparisons", [pg_field("Run before", "before", "number"), pg_field("Run after", "after", "number")], "Compare the two runs")]))])
+        pg_form("/app/projects/" + str(p.number) + "/comparisons", [pg_field("Run before", "before", "number"), pg_field("Run after", "after", "number")], "Compare the two runs"),
+        pg_form("/app/projects/" + str(p.number) + "/shrinks", [pg_field("A failing case of one file", "case", "number"), pg_field("Delivery of Lume where it fails", "delivery", "text")], "Make its program smaller")]))])
+
+## a request for a smaller program: what was asked, and the program when a runner has answered
+fn pg_shrink_page(w, s, project, source) = pg_page("Smaller program " + str(s.number), [
+    pg_top(w),
+    h_h1([], [h_text("Case " + str(s.item) + " on Lume " + s.delivery)]),
+    h_p([], [pg_link("/app/projects/" + str(project), "its project")]),
+    h_p([], [h_text(if s.state == "asked" then "Asked: a runner of that delivery has not answered yet."
+                    else if s.state == "done" then str(s.after) + " lines of " + str(s.before) + " still fail the same way:"
+                    else "It was not made smaller: " + s.note)]),
+    html_when(s.state == "done", h_pre([], [h_text(source)]))])
 
 fn pg_run_page(w, run, results) = pg_page("Run " + str(run.number), [
     pg_top(w),
