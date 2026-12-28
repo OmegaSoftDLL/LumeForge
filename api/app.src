@@ -305,6 +305,21 @@ fn fa_hook_off(q, w) =
 fn fa_hook_lines(q, w) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this") else httpd_json(200, json_write(jv_arr(fa_map(hk_lines(q.env, auth_handle(q.env, w), httpd_int(q, "id")), fa_hook_line_json))))
 
+fn fa_hooks_page(q, w, msg, status) =
+    let h = auth_handle(q.env, w) in
+    if not core_may_manage(w.role) then fa_no() else httpd_html(status, pg_hooks_page(w, st_hooks(h), fn(k) => hk_lines(q.env, h, k.number), msg))
+fn fa_hook_web(q, w) =
+    if not core_may_manage(w.role) then fa_no()
+    else let r = hk_add(auth_handle(q.env, w), str_trim(httpd_form(q, "url"))) in
+        if r.err == "" then fa_hooks_page(q, w, "Address " + str(r.number) + " is on. Its secret, shown this once: " + r.key, 200)
+        else if r.err == "url" then fa_hooks_page(q, w, "An https address of at most 500 characters, please.", 422)
+        else if r.err == "full" then fa_hooks_page(q, w, "Five addresses are on already: turn one off first.", 409)
+        else fa_fail(r.err)
+fn fa_hook_off_web(q, w) =
+    if not core_may_manage(w.role) then fa_no()
+    else if st_hook_off(auth_handle(q.env, w), httpd_int(q, "id")) then httpd_redirect(303, "/app/hooks")
+    else fa_hooks_page(q, w, "No such address that is on.", 404)
+
 ## what the tool wrote in a job: a result names it by its hash, and a member reads it here; only what is kept for their own team
 fn fa_log(q, w) =
     let b = fdb_blob_get(auth_handle(q.env, w), httpd_param(q, "hash")) in
@@ -482,6 +497,9 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("GET", "/app/runs/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_run_page(q, w))),
     httpd_route("GET", "/app/comparisons/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_comparison_page(q, w))),
     httpd_route("GET", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gaps_page(q, w, "", 200))),
+        httpd_route("GET", "/app/hooks", fn(q) => fa_in(s, q, fn(w) => fa_hooks_page(q, w, "", 200))),
+        httpd_route("POST", "/app/hooks", fn(q) => fa_in(s, q, fn(w) => fa_hook_web(q, w))),
+        httpd_route("POST", "/app/hooks/<id:int>/remove", fn(q) => fa_in(s, q, fn(w) => fa_hook_off_web(q, w))),
     httpd_route("POST", "/app/answers", fn(q) => fa_in(s, q, fn(w) => fa_answers_page(q, w))),
     httpd_route("POST", "/app/gaps", fn(q) => fa_in(s, q, fn(w) => fa_gap_web(q, w))),
     httpd_route("POST", "/app/gaps/<id:int>/cases", fn(q) => fa_in(s, q, fn(w) => fa_gap_case_web(q, w))),

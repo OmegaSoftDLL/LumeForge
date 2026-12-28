@@ -48,7 +48,7 @@ fn pg_link(url, text) = h_a([h_href(url)], [h_text(text)])
 fn pg_cell(c) = h_td([], [h_text(c)])
 fn pg_row(cells) = h_tr([], html_each(cells, pg_cell))
 fn pg_table(head, rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
-fn pg_top(w) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · " + w.email + " (" + w.role + ")")])
+fn pg_top(w) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
 fn pg_run_row(r) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
 
 fn pg_project_page(w, p, cases, runs, msg, writer) = pg_page(p.name, [
@@ -109,3 +109,17 @@ fn pg_gaps_page(w, gaps, msg, writer) = pg_page("Gaps", [
     pg_form("/app/answers", [pg_field("Paste an error message of Lume", "message", "text")], "Find its gap"),
     h_section([], html_each(gaps, fn(g) => pg_gap(g, writer))),
     html_when(writer, pg_form("/app/gaps", [pg_field("Title", "title", "text"), pg_free("What happens", "text"), pg_field("Done when", "done_when", "text"), pg_free("Issue", "issue")], "Add the gap"))])
+
+## the addresses told when a run ends, each with what was sent to it; `sent` gives the lines of one address
+fn pg_hook_line(l) = pg_row([str(l.number), l.state, str(l.tries), if l.status == 0 then "" else str(l.status), l.note])
+fn pg_hook(k, lines) = h_div([h_class("item")], [
+    h_strong([], [h_text(str(k.number) + ". " + k.url)]), h_text(" "), h_small([], [h_text(k.state)]),
+    html_when(lines != Nil, pg_table(["Message", "State", "Tries", "Status", "Note"], html_each(lines, pg_hook_line))),
+    html_when(k.state == "on", pg_form("/app/hooks/" + str(k.number) + "/remove", Nil, "Turn off"))])
+fn pg_hooks_page(w, hooks, sent, msg) = pg_page("Hooks", [
+    pg_top(w),
+    h_h1([], [h_text("Hooks")]),
+    h_p([], [h_text("When a run of the team ends, each address that is on gets a POST with the numbers of the run. X-LumeForge-Signature is sha256= and the HMAC-SHA256, with the secret of the address, of the value of X-LumeForge-Time, a dot and the body.")]),
+    pg_say(msg),
+    h_section([], html_each(hooks, fn(k) => pg_hook(k, sent(k)))),
+    pg_form("/app/hooks", [pg_field("An https address", "url", "url")], "Add the address")])

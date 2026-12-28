@@ -608,6 +608,13 @@ fn ok_hooks(p, dir) =
     let got = str_lines(fs_read_file(seen)) in
     let z = fs_remove(seen) in
     let after = ok_go(p, "GET", "/api/hooks/1/sent", cb, Nil) in
+    let page = ok_go(p, "GET", "/app/hooks", cb, Nil) in
+    let page_theirs = ok_go(p, "GET", "/app/hooks", ca, Nil) in
+    let page_member = ok_go(p, "GET", "/app/hooks", cd, Nil) in
+    let page_bad = ok_go(p, "POST", "/app/hooks", cb, [ok_kv("url", "http://example.com/x")]) in
+    let page_add = ok_go(p, "POST", "/app/hooks", cb, [ok_kv("url", "https://example.com/two")]) in
+    let page_off = ok_go(p, "POST", "/app/hooks/2/remove", cb, Nil) in
+    let page_off_again = ok_go(p, "POST", "/app/hooks/2/remove", cb, Nil) in
     let off = ok_go(p, "POST", "/api/hooks/1/remove", cb, Nil) in
     let again = ok_go(p, "POST", "/api/hooks/1/remove", cb, Nil) in
     let last = ok_go(p, "GET", "/api/hooks", cb, Nil) in
@@ -616,7 +623,7 @@ fn ok_hooks(p, dir) =
     ok_is(str(sent.sent) + str(sent.later) + str(sent.failed), "100") and (match got
         [url, sig, body] => ok_is(url, "https://example.com/hook") and ok_is(sig, "sha256=" + hk_sign(key, now, body)) and ok_has(body, "\"event\":\"run.ended\"") and ok_has(body, "\"delivery\":\"2026.77.1\"") and ok_is(str(json_int(json_get(json_parse(body).value, "pass")) + json_int(json_get(json_parse(body).value, "fail"))), str(jobs))
         _                => ok_is(str(list_len(got)), "3 lines seen")) and ok_is(after.body, "[{\"number\":1,\"state\":\"sent\",\"tries\":1,\"status\":200,\"note\":\"\"}]") and
-    ok_is(str(off.status) + " " + str(again.status), "200 404") and ok_has(last.body, "\"state\":\"off\"")
+    ok_is(str(off.status) + " " + str(again.status), "200 404") and ok_has(last.body, "\"state\":\"off\"") and ok_is(str(page.status) + " " + str(page_theirs.status) + " " + str(page_member.status) + " " + str(page_bad.status) + " " + str(page_add.status) + " " + ok_line(page_off) + " " + str(page_off_again.status), "200 200 403 422 200 303 /app/hooks 404") and ok_has(page.body, "1. https://example.com/hook") and ok_has(page.body, "<td>sent</td>") and ok_hasnt(page.body, key) and ok_hasnt(page_theirs.body, "example.com/hook") and ok_has(page_add.body, "Address 2 is on. Its secret, shown this once: ")
 fn test_two_teams_over_http() =
     let dir = "app_ok_" + str(os_getpid()) in
     let f = dir + ".port" in
