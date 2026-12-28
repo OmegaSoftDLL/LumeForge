@@ -3,6 +3,8 @@
 ## file but its own folder, the installation of Lume for reading only, a time limit. The runner knows a key and nothing of any tenant.
 ##
 ## The tool is run on the first file of the case: the service puts the entry of a case there (corpus).
+## A project that uses packages carries them in its archive (the folder lume_modules that `lume pkg install` fills): the box has no
+## network and the runner installs nothing, so a case gives the same answer on every runner.
 ##
 ## cache: a folder of the runner ("" for none) where a file read from the service is kept under its hash, so the next job that has
 ## the same file does not ask for it again. What is kept is used only when its SHA-256 is the hash asked for.
