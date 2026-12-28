@@ -9,7 +9,7 @@ fn pg_page(title: str, kids) = html_page({html_head(title) with css: ["/app.css"
 fn pg_say(msg: str) = html_when(msg != "", h_p([h_class("say")], [h_text(msg)]))
 fn pg_field(label: str, name: str, kind: str) = h_label([], [h_text(label), h_input([h_name(name), h_type(kind), h_attr("required", "")])])
 fn pg_free(label: str, name: str) = h_label([], [h_text(label), h_input([h_name(name), h_type("text")])])
-fn pg_cat(xs, ys) = match xs
+fn pg_cat[T](xs: [T], ys: [T]) -> [T] = match xs
     Nil        => ys
     Cons(h, t) => Cons(h, pg_cat(t, ys))
 fn pg_form(action: str, kids, button: str) = h_form([h_post(action), h_attr("method", "post")], pg_cat(kids, [h_button([h_type("submit")], [h_text(button)])]))

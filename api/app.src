@@ -117,7 +117,7 @@ fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
     else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then fa_back() else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
 
 ## JSON, for the other clients (the session cookie for now; tokens come with them)
-fn fa_map(xs, f) = match xs
+fn fa_map[T, U](xs: [T], f: fn(T) -> U) -> [U] = match xs
     Nil        => Nil
     Cons(h, t) => Cons(f(h), fa_map(t, f))
 fn fa_project_json(p: StProjectLine) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("name", jv_str(p.name)), jv_field("source", jv_str(p.source)), jv_field("commands", jv_str(p.commands))])

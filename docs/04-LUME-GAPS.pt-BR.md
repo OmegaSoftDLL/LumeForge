@@ -290,7 +290,8 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **No LumeForge:** (1) veio como duas linhas, em `persist.src:188` e `lchameleon.src:1082`, para um parâmetro de `store/store.src`; só o nome `c` levava ao lugar. (2) o tipo está em `store` e o registro incompleto estava em `auth`: a mensagem citava `store/store.src:31:6` e não citava `auth`.
 - **Por que importa:** as duas mensagens acertam o quê e calam o onde; um editor que lê o `--json` marca um arquivo da instalação ou uma declaração correta. Da família da issue 28 (erro de nome apontado na instalação), respondida na 2026.52.6.
 - **O que não fazemos:** nada para contornar; procuramos à mão.
-- **Pronto quando:** `lume check study/m1.src` aponta `m1.src:7` e `lume check study/m2.src` aponta `m2.src:8`.
+- **Terceiro caso (28/12, comentado na issue):** `study/m3.src`: um argumento errado numa instrução do próprio arquivo (`print m3_len(7)`, linhas 10 e 11) é apontado em `m3.src:6:4`, a linha onde a função é declarada, e a segunda chamada errada não é apontada. A mesma chamada dentro de uma função é apontada na linha e coluna dela.
+- **Pronto quando:** `lume check study/m1.src` aponta `m1.src:7` e `lume check study/m2.src` aponta `m2.src:8`; `lume check study/m3.src` aponta as linhas 10 e 11.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

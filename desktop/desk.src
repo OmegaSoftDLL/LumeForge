@@ -13,7 +13,7 @@ use ../client/lfapi
 
 type DeskMsg = enum DeskAll | DeskTyped(str) | DeskFind | DeskGot(any)
 
-fn desk_why(e) -> str =
+fn desk_why(e: ApiError) -> str =
     if e.status == 0 then
         "The service was not reached."
     else if e.status == 401 then
@@ -27,7 +27,7 @@ fn desk_find(c, message: str) = match lfapi_explain(c, [{k: "message", v: messag
     Ok(gs) => {gaps: gs, note: if gs == Nil then "No gap of the team has a signature that this message holds." else "The gaps whose signature this message holds:"}
     Err(e) => {gaps: Nil, note: desk_why(e)}
 fn desk_init(url: str, token: str) = {c: api_bearer({api_client(url) with ms: 10000}, token), gaps: Nil, note: "", message: ""}
-fn desk_update(s, msg: str) = match msg
+fn desk_update(s, msg: DeskMsg) = match msg
     DeskAll      => ui_do({s with note: "Asking the service..."}, [ui_run(fn() => DeskGot(desk_load(s.c)))])
     DeskTyped(t) => {s with message: t}
     DeskFind     => if s.message == "" then
@@ -37,11 +37,11 @@ fn desk_update(s, msg: str) = match msg
     DeskGot(r)   => {s with gaps: r.gaps, note: r.note}
 
 ## the state of a gap is the one of the last delivery it was judged on
-fn desk_state(states, last: str) -> str = match states
+fn desk_state(states: [LfapiGapState], last: str) -> str = match states
     Nil        => last
     Cons(x, t) => desk_state(t, x.state + " on " + x.delivery)
-fn desk_line(g) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + ", " + desk_state(g.states, "not known")
-fn desk_rows(gs) = match gs
+fn desk_line(g: LfapiGap) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + ", " + desk_state(g.states, "not known")
+fn desk_rows(gs: [LfapiGap]) = match gs
     Nil        => Nil
     Cons(g, t) => Cons(ui_text(desk_line(g)), desk_rows(t))
 fn desk_view(s) = ui_col([ui_pad(16), ui_gap(8)], [
@@ -71,5 +71,5 @@ fn test_the_screen_says_what_happened() =
     let all = ui_press(app, "All the gaps") in
     let w = ui_wait_ms(app, 12000) in
     dt_is(first, "Paste an error message first.") and dt_is(ui_state(app).note, "The service was not reached.") and dt_has(ui_said(app), "The service was not reached.") and
-    dt_is(desk_line({number: 3, title: "t", issue: "#9", states: [{state: "open", delivery: "2026.52.2", run: 1}, {state: "closed", delivery: "2026.52.3", run: 2}]}), "gap 3: t [#9], closed on 2026.52.3") and
-    dt_is(desk_line({number: 4, title: "u", issue: "", states: Nil}), "gap 4: u, not known")
+    dt_is(desk_line({number: 3, title: "t", text: "", done_when: "", issue: "#9", cases: Nil, states: [{state: "open", delivery: "2026.52.2", run: 1}, {state: "closed", delivery: "2026.52.3", run: 2}]}), "gap 3: t [#9], closed on 2026.52.3") and
+    dt_is(desk_line({number: 4, title: "u", text: "", done_when: "", issue: "", cases: Nil, states: Nil}), "gap 4: u, not known")

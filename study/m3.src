@@ -1,0 +1,11 @@
+## m3.src -- a wrong argument in a statement of the file itself is told at the line of the function, not of the call. The wrong
+## calls are on lines 10 and 11; `lume check m3.src` says `m3.src:6:4: T2001: argument 1 of 'm3_len' has type int but parameter 's'
+## expects str`: line 6 is where `m3_len` is declared. The same wrong call inside a function (line 8) is told at its own line and
+## column when it is the only one.
+
+fn m3_len(s: str) -> int = count(s)
+
+fn m3_twice(n: int) -> int = m3_len("ab") * n
+
+print m3_len(7)
+print m3_twice(m3_len(8))
