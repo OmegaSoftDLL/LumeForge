@@ -1,0 +1,45 @@
+# d1.json as a client: d1 1. Written by `lume new client`; write it again when the description changes, and keep your code in
+# another file. Every function takes a client first and answers `T ! ApiError` (std/apiclient).
+# Note: the description names no whole address of the service: give one in {y2_client_client() with url: ..}
+use std/apiclient
+use std/serde
+use std/json
+use std/text
+
+fn y2_client_client() = api_client("")
+# members that are sent as null when they have no value: the service asks for them
+fn y2_client_nulls() = []
+
+@derive(Serde)
+type Y2ClientPostApiGapsAnswer = {
+    number: int
+}
+
+@derive(Serde)
+type Y2ClientGetApiGapsIdAnswer = {
+    number: int,
+    title: str
+}
+
+# the gaps of the team
+# GET /api/gaps
+fn y2_client_get_api_gaps(c) -> int ! ApiError
+    let a_ = api_send(c, "GET", "/api/gaps", Nil, Nil, "", "")?
+    a_.status
+
+# a gap more
+# POST /api/gaps
+fn y2_client_post_api_gaps(c) -> Y2ClientPostApiGapsAnswer ! ApiError
+    let a_ = api_send(c, "POST", "/api/gaps", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => Y2ClientPostApiGapsAnswer.from_value(p_.j))?
+
+# one gap
+# GET /api/gaps/{id}
+fn y2_client_get_api_gaps_id(c, id: int) -> Y2ClientGetApiGapsIdAnswer ! ApiError
+    let a_ = api_send(c, "GET", "/api/gaps/" + api_seg(str(id)), Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => Y2ClientGetApiGapsIdAnswer.from_value(p_.j))?
+
+# GET /app/gaps
+fn y2_client_get_app_gaps(c) -> int ! ApiError
+    let a_ = api_send(c, "GET", "/app/gaps", Nil, Nil, "", "")?
+    a_.status

@@ -248,6 +248,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** não mudamos as rotas para corpo JSON e objeto único para caber, nem remendamos o texto JSON depois de pronto. Mantemos a descrição à mão até a resposta.
 - **Pronto quando:** a descrição que o `study/d1.src` imprime, dada ao `lume new client`, escreve um cliente com lista de uma forma nomeada para `GET /api/gaps`, payload no POST, a resposta 201 e nenhuma função para `/app/gaps`.
 
+### 21. `[check] typed = "public"`: o cliente que o `lume new client` escreve é recusado, e a biblioteca não dá nome aos valores que entrega — [#34](43134)
+
+- **Programas:** pasta `study/typed/`: `lume.toml` com `typed = "public"`, `y1.src` e `y2_client.src` (escrito por `lume new client d1.json y2_client.src`, sem tocar)
+- **Comando:** `lume check y2_client.src` e `lume check y1.src`, nessa pasta (entrega 2026.52.6)
+- **Esperado:** o que uma ferramenta da Lume escreve passa nas verificações da Lume; e um nome para escrever o tipo do pedido de uma rota, de uma tabela do `std/persist`, de um valor JSON.
+- **Aconteceu:** (1) `y2_client.src:26: [T0617]: the parameter 'c' of 'y2_client_get_api_gaps' has no type written`; no cliente do LumeForge (`client/lfapi.src`) são 24 parâmetros `c` sem tipo e 12 `payload: any`. (2) `std/httpd`, `std/persist`, `std/json` e `std/session` não declaram tipo nenhum, e `any` é recusado pela mesma opção; em `y1.src`, `fn y1_home(q)`, `fn y1_home_any(q: any)`, `fn y1_rows(t)` e `fn y1_title(v)` são recusadas. Passa um registro nosso com os membros que lemos (`type Asked = {method: str, path: str}`): funciona, mas cada projeto fica com a sua cópia da forma do pedido da biblioteca.
+- **No LumeForge:** a opção recusa 741 assinaturas em 28 arquivos; os nomes mais frequentes são `h` e `db` (nossos: dá para tipar), depois `q` (66, o pedido), as tabelas e suas linhas, e valores JSON.
+- **O que não fazemos:** não editamos o cliente à mão nem o tiramos do projeto para ligar a opção. Ela fica desligada no LumeForge até o cliente passar. Tipar os nossos valores não espera por isto.
+- **Pronto quando:** `lume check y2_client.src` passa em `study/typed/`; e o `y1.src` consegue nomear o pedido, a tabela e o valor JSON com tipos da biblioteca.
+
 | Custo | Issues |
 |---|---|
 | Descobrir o que existe: o manual não leva à entrada padrão, a MCP nem à captura de falha | [#18](https://github.com/OmegaSoftDLL/LumeForge/issues/18), [#20](https://github.com/OmegaSoftDLL/LumeForge/issues/20) |
@@ -325,6 +335,7 @@ A suíte do LumeForge (17 arquivos, 33 testes) passa inteira na 2026.52.3.
 | [#31](38931) | Aberta hoje | `study/e6.src`: no Windows a concessão de `write:` dura a caixa, não a execução (item 18). |
 | [#32](31432) | Aberta hoje | `study/o1.src`, `o2.src`, `o3.src`: uma função com 8 `push` leva 12 s numa passagem do `check`; com 16 sob `if` a ferramenta é morta aos 120 s (item 19). |
 | [#33](32533) | Aberta hoje | `study/d1.src`: o `httpd_openapi` não descreve listas, formulários, 201, nomes, rotas de fora nem a assinatura (item 20). |
+| [#34](33634) | Aberta hoje | `study/typed/`: com `typed = "public"` o cliente do `lume new client` é recusado, e a biblioteca não nomeia o pedido, a tabela nem o valor JSON (item 21). |
 
 ## Observações da fase de estudo (27/12/2026)
 

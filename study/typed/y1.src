@@ -1,0 +1,14 @@
+## y1.src -- `[check] typed = "public"` (2026.52.6; the lume.toml beside this file) and the values the library gives: a request, a table,
+## a JSON value. The library names no type for them and `any` is refused, so the first four functions are refused [T0617]. The last one
+## passes: a record type of our own with the members we read. `lume check y1.src` in this folder. y2_client.src, beside, is what
+## `lume new client d1.json y2_client.src` wrote: refused too.
+use std/httpd
+use std/persist
+use std/json
+type Asked = {method: str, path: str}
+fn y1_home(q) = httpd_text(200, "hello " + httpd_form(q, "name"))
+fn y1_home_any(q: any) = httpd_text(200, "hello " + httpd_form(q, "name"))
+fn y1_rows(t) -> int = list_len(persist_rows(t))
+fn y1_title(v) -> str = json_str(json_get(v, "title"))
+fn y1_home_ours(q: Asked) = httpd_text(200, "hello " + httpd_form(q, "name"))
+print y1_title(json_parse("{{\"title\":\"a\"}}").value)
