@@ -8,6 +8,6 @@ allow = ["io", "net"]
 
 [dependencies]
 
-# an odd brace in a text (W0006) refuses the program. typed = "public" is not on yet: it asks a type of every parameter (120 signatures are left, 36 of them in the generated client; most take a value of the library that has no type name, issue 34)
+# an odd brace in a text (W0006) refuses the program. typed = "public" is not on yet: it asks a type of every parameter (115 parameters are left, 36 of them in the generated client; most take a value of the library that has no type name, issue 34)
 [check]
 braces = "error"
