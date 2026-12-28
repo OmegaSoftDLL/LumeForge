@@ -15,6 +15,7 @@ use std/http
 use std/json
 use std/text
 use ../core/rules
+use ../reduce/reduce
 
 fn run_cfg(url: str, key: str, lume: str, home: str, delivery: str) = {url: url, key: key, lume: lume, home: home, delivery: delivery, ms: 120000, cache: ""}
 fn run_limits(cfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
@@ -85,6 +86,16 @@ fn run_files(cfg, box, job: int, claim: str, files, i: int) -> str =
 fn run_args(command: str, entry: str) = if command == "build" then ["build", entry, "-o", "out"] else [command, entry]
 fn run_said(r) -> str = r.out + r.err + (if r.timed_out == 1 then "\n(the time limit was reached)\n" else "")
 fn run_no(err: str, job: int) = {did: true, err: err, job: job, outcome: ""}
+## a job that asks for a smaller program: the one file of the case is made smaller here (reduce) and the answer goes to /shrunk
+fn run_shrink_job(cfg, j, job: int, claim: str) =
+    let f = json_at(json_get(j, "files"), 0) in
+    let a = run_file(cfg, job, claim, json_str(json_get(f, "hash"))) in
+    let good = a.ok and a.status == 200 and sha256(a.body) == json_str(json_get(f, "hash")) in
+    let r = if good then red_program(a.body, cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms)
+            else {ok: false, err: "the file of the case did not come as its hash names", source: "", before: 0, after: 0} in
+    let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
+    if p.ok and p.status == 200 then {did: true, err: "", job: job, outcome: if r.ok then "shrunk to " + str(r.after) + " lines of " + str(r.before) else "no: " + r.err}
+    else run_no("the answer was not taken: " + (if p.ok then "status " + str(p.status) else p.err), job)
 fn run_job(cfg, j) =
     let job = json_int(json_get(j, "job")) in
     let claim = json_str(json_get(j, "claim")) in
@@ -93,6 +104,7 @@ fn run_job(cfg, j) =
     let entry = json_str(json_get(json_at(files, 0), "path")) in
     if json_str(json_get(j, "delivery")) != cfg.delivery then run_no("the job is of another delivery", job)
     else if not core_command_ok(command) or json_len(files) < 1 then run_no("the job has no command or no file", job)
+    else if json_str(json_get(j, "kind")) == "shrink" then run_shrink_job(cfg, j, job, claim)
     else let box = confine_box() in
         if box.ok != 1 then run_no("no box: " + box.err, job) else
             let e = run_files(cfg, box, job, claim, files, 0) in

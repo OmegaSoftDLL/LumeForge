@@ -17,7 +17,7 @@ fn st_project_def() = fdb_def("project", [st_col("number", "int"), st_col("name"
 ## for forgedb's backup
 fn st_shared_defs() = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def()]
 fn st_run_defs() = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def()]
+fn st_tenant_defs() = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -415,6 +415,30 @@ fn st_sigs_of(rows) = match rows
         [_, gap, code, text] => Cons({gap: toint(gap), code: code, text: text}, st_sigs_of(t))
         _                    => st_sigs_of(t)
 fn st_sigs(h) = let t = fdb_table(h, st_sig_def()) in if t.ok != 1 then Nil else st_sigs_of(persist_rows(t))
+
+## --- a request to make the program of a case smaller (reduce): asked, then done (the smaller program kept by its hash) or no (and why)
+fn st_shrink_def() = fdb_def("shrink", [st_col("number", "int"), st_col("item", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("before", "int"), st_col("after", "int"), st_col("source", "str"), st_col("note", "str")], 1)
+fn st_shrink_add(h, item: int, delivery: str) -> int =
+    let t = fdb_table(h, st_shrink_def()) in
+    if t.ok != 1 then 0
+    else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(item), delivery, "asked", "0", "0", "", ""])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
+fn st_no_shrink() = {ok: false, number: 0, item: 0, delivery: "", state: "", before: 0, after: 0, source: "", note: ""}
+fn st_shrink_row(t, number: int) = match persist_get(t, [str(number)])
+    {ok: 1, row: [_, item, delivery, state, before, after, source, note]} => {ok: true, number: number, item: toint(item), delivery: delivery, state: state, before: toint(before), after: toint(after), source: source, note: note}
+    _                                                                    => st_no_shrink()
+fn st_shrink(h, number: int) =
+    let t = fdb_table(h, st_shrink_def()) in
+    if t.ok != 1 then
+        st_no_shrink()
+    else
+        st_shrink_row(t, number)
+## only a request that is still asked is answered, and once
+fn st_shrink_set_in(d, number: int, state: str, before: int, after: int, source: str, note: str) = match persist_get(d, [str(number)])
+    {ok: 1, row: [n, item, delivery, "asked", _, _, _, _]} => persist_put(d, [n, item, delivery, state, str(before), str(after), source, note])
+    _                                                      => persist_refuse(d, "not asked")
+fn st_shrink_set(h, number: int, state: str, before: int, after: int, source: str, note: str) -> bool =
+    let t = fdb_table(h, st_shrink_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_shrink_set_in(d, number, state, before, after, source, note)).ok == 1
 
 ## --- the wrong passwords of a member: how many in a row, and when the last one was. A right one clears them ----------------------------
 fn st_signin_def() = fdb_def("signin_fail", [st_col("email", "str"), st_col("fails", "int"), st_col("last", "int")], 1)

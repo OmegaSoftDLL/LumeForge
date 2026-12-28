@@ -180,7 +180,7 @@ fn ok_runner(p) =
     let t3 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
     let d3 = ok_done(p, ok_job(t3), ok_claim(t3), "1", "2 passed", "30") in
     let t4 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
-    ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_has(t1.body, "\"command\":\"run\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
+    ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_has(t1.body, "\"kind\":\"run\",\"command\":\"run\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
 fn ok_compare(p) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
@@ -488,6 +488,39 @@ fn ok_real_runner(p) =
     ok_is(str(c1.status) + str(c2.status) + str(c3.status) + " " + str(run.status) + " " + str(core_version_ok(cfg.delivery)) + " " + str(other.did) + other.err + " " + str(none.did) + none.err, "201201201 201 1 0 0") and ok_hasnt(did, "stopped") and
     ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ") and ok_is(str(poison) + " " + kept + " " + str(z), "2 11 4")
 
+## a member asks for a smaller program of a case and the real runner makes it: eight lines come back as the two that fail. Another
+## team does not see the request. A runner that answers a request as if it were a run, or with more lines than it got, is refused; one
+## that says the program does not fail is believed, once.
+fn ok_sj(r, name) = json_get((json_parse(r.body)).value, name)
+fn ok_shrinks(p) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let src = "fn one(x: int) -> int = x + 1\nfn half(x: int) -> int = x / 2\nfn two(x: int) -> int =\n    let y = x + 2 in\n    y\nprint one(1)\nprint half(\"ten\")\nprint two(2)\n" in
+    let c = ok_rcase(p, cb, project, src, "check", "fail", "T2001", "expects int") in
+    let n = str(json_int(ok_sj(c, "number"))) in
+    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let bad = ok_go(p, "POST", "/api/cases/" + n + "/shrinks", cb, [ok_kv("delivery", "x y")]) in
+    let nocase = ok_go(p, "POST", "/api/cases/999/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
+    let s1 = ok_go(p, "POST", "/api/cases/" + n + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
+    let asked = ok_go(p, "GET", "/api/shrinks/1", cb, Nil) in
+    let theirs = ok_go(p, "GET", "/api/shrinks/1", ca, Nil) in
+    let did = run_once(cfg) in
+    let got = ok_go(p, "GET", "/api/shrinks/1", cb, Nil) in
+    let s2 = ok_go(p, "POST", "/api/cases/" + n + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
+    let t = ok_rgo(p, "POST", "/runner/take", "test-runner-key", [ok_kv("delivery", cfg.delivery)]) in
+    let to = "/runner/jobs/" + ok_job(t) + "/shrunk" in
+    let wrong = ok_done(p, ok_job(t), ok_claim(t), "1", "x", "1") in
+    let more = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "1"), ok_kv("source", "a\nb\n"), ok_kv("before", "1"), ok_kv("after", "2")]) in
+    let no = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "0"), ok_kv("note", "the program does not fail that way")]) in
+    let again = ok_rgo(p, "POST", to, "test-runner-key", [ok_kv("claim", ok_claim(t)), ok_kv("ok", "0"), ok_kv("note", "twice")]) in
+    let got2 = ok_go(p, "GET", "/api/shrinks/2", cb, Nil) in
+    ok_is(str(c.status) + " " + str(bad.status) + " " + str(nocase.status) + " " + str(s1.status) + " " + json_str(ok_sj(asked, "state")) + " " + str(theirs.status) + " " + did.err + did.outcome, "201 422 404 201 asked 404 shrunk to 2 lines of 8") and
+    ok_is(json_str(ok_sj(got, "state")) + " " + str(json_int(ok_sj(got, "before"))) + " " + str(json_int(ok_sj(got, "after"))) + " " + json_str(ok_sj(got, "source")), "done 8 2 fn half(x: int) -> int = x / 2\nprint half(\"ten\")\n") and
+    ok_is(str(s2.status) + " " + str(t.status) + " " + str(wrong.status) + " " + str(more.status) + " " + str(no.status) + " " + str(again.status) + " " + json_str(ok_sj(got2, "state")) + " " + json_str(ok_sj(got2, "note")),
+          "201 200 409 422 200 409 no the program does not fail that way") and ok_has(t.body, "\"kind\":\"shrink\"")
+
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
 fn ok_wrong(p, slug, email, n) =
@@ -529,6 +562,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

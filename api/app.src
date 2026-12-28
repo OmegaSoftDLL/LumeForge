@@ -197,16 +197,18 @@ fn fa_run_json(r) = jv_obj([jv_field("number", jv_int(r.number)), jv_field("proj
 ## only through the job it holds, and never the data ----------------------------------------------------------------------------------------
 fn fa_runner(q, f) = let r = auth_runner(q.env, q) in if r.ok then f(r) else fa_err(401, "the key of a runner, please")
 fn fa_file_json(f) = jv_obj([jv_field("path", jv_str(f.path)), jv_field("hash", jv_str(f.hash))])
+## a job of the queue is of a run, or, with a run below zero, the request -run to make the program of a case smaller
+fn fa_job_delivery(h, run: int) -> str = if run < 0 then (st_shrink(h, 0 - run)).delivery else (st_run(h, run)).delivery
 fn fa_job_json(q, j) =
     let h = auth_job_handle(q.env, j) in
     let c = st_case(h, j.item) in
-    jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("command", jv_str(c.command)), jv_field("delivery", jv_str(st_run(h, j.run).delivery)),
-            jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
+    jv_obj([jv_field("job", jv_int(j.number)), jv_field("claim", jv_str(j.claim)), jv_field("kind", jv_str(if j.run < 0 then "shrink" else "run")), jv_field("command", jv_str(c.command)),
+            jv_field("code", jv_str(c.code)), jv_field("text", jv_str(c.text)), jv_field("delivery", jv_str(fa_job_delivery(h, j.run))), jv_field("files", jv_arr(fa_map(corpus_tree(h, c.tree), fa_file_json)))])
 ## a job is the runner's for ten minutes; past them another runner may take it
 ## a runner that says its delivery gets only the jobs of runs of that delivery
 fn fa_take(q, r) =
     let d = str_trim(httpd_form(q, "delivery")) in
-    let j = if d != "" and not core_version_ok(d) then q_nothing("delivery") else q_take_for(q.env, r.name, os_unix_time(), 600, fn(tn, rn) => d == "" or st_run(fdb_tenant(q.env, tn), rn).delivery == d) in
+    let j = if d != "" and not core_version_ok(d) then q_nothing("delivery") else q_take_for(q.env, r.name, os_unix_time(), 600, fn(tn, rn) => d == "" or fa_job_delivery(fdb_tenant(q.env, tn), rn) == d) in
     if j.err == "delivery" then
         fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
     else if j.ok then
@@ -231,10 +233,43 @@ fn fa_job_done(q, r) =
     let matches = (c.code == "" or str_find(out, c.code, 0) >= 0) and (c.text == "" or str_find(out, c.text, 0) >= 0) in
     let outcome = (if core_case_met(c.expect == "fail", tool_ok, matches) then "pass" else "fail") in
     if not j.ok then fa_err(409, "the job is not yours")
+    else if j.run < 0 then fa_err(409, "the job asks for a smaller program: its answer goes to /runner/jobs/N/shrunk")
     else if httpd_form(q, "delivery") != "" and httpd_form(q, "delivery") != st_run(h, j.run).delivery then fa_err(409, "the job is of another delivery of Lume")
     else if st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
         httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
     else fa_down("the result of job " + str(j.number) + " was not written")
+
+## the answer to a request for a smaller program: ok 1 with the program and its lines before and after, or ok 0 and why in note
+fn fa_job_shrunk(q, r) =
+    let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
+    let h = auth_job_handle(q.env, j) in
+    let good = httpd_form(q, "ok") == "1" in
+    let src = httpd_form(q, "source") in
+    let before = toint(httpd_form(q, "before")) in
+    let after = toint(httpd_form(q, "after")) in
+    if not j.ok or j.run >= 0 then fa_err(409, "the job is not yours, or it does not ask for a smaller program")
+    else if good and (src == "" or count(src) > 1048576 or after < 1 or after > before) then fa_err(422, "a program of at most 1 MiB, and no more lines after than before")
+    else let kept = if good then fdb_blob_put(h, src) else "" in
+        if (good and kept == "") or not (st_shrink_set(h, 0 - j.run, if good then "done" else "no", if good then before else 0, if good then after else 0, kept, if good then "" else slice(httpd_form(q, "note"), 0, 500)) and
+                                         q_done(q.env, j.number, j.claim)) then fa_down("the answer of job " + str(j.number) + " was not written")
+        else httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(if good then "shrunk" else "no"))])))
+## a member asks for the program of a case to be made smaller on a delivery; the case has one file
+fn fa_shrink_add(q, w) =
+    let h = auth_handle(q.env, w) in
+    let c = st_case(h, httpd_int(q, "id")) in
+    let d = str_trim(httpd_form(q, "delivery")) in
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else if not c.ok then fa_err(404, "no such case")
+    else if not core_version_ok(d) then fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
+    else if list_len(corpus_tree(h, c.tree)) != 1 then fa_err(422, "only a case of one file is made smaller for now")
+    else let n = st_shrink_add(h, c.number, d) in
+        if n > 0 and q_put_run(q.env, h, 0 - n, [c.number]) == 1 then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(n))]))) else fa_down("the request was not written")
+fn fa_shrink(q, w) =
+    let h = auth_handle(q.env, w) in
+    let s = st_shrink(h, httpd_int(q, "id")) in
+    if not s.ok then fa_err(404, "no such request")
+    else httpd_json(200, json_write(jv_obj([jv_field("number", jv_int(s.number)), jv_field("case", jv_int(s.item)), jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("before", jv_int(s.before)),
+                                            jv_field("after", jv_int(s.after)), jv_field("source", jv_str(if s.source == "" then "" else fdb_blob_get(h, s.source).data)), jv_field("note", jv_str(s.note))])))
 
 ## --- results and comparisons, for the team ----------------------------------------------------------------------------------------------
 fn fa_result_json(r) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
@@ -369,6 +404,9 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("POST", "/runner/take", fn(q) => fa_runner(q, fn(r) => fa_take(q, r))),
     httpd_route("GET", "/runner/jobs/<id:int>/files/<hash:str>", fn(q) => fa_runner(q, fn(r) => fa_job_file(q, r))),
     httpd_route("POST", "/runner/jobs/<id:int>/done", fn(q) => fa_runner(q, fn(r) => fa_job_done(q, r))),
+        httpd_route("POST", "/runner/jobs/<id:int>/shrunk", fn(q) => fa_runner(q, fn(r) => fa_job_shrunk(q, r))),
+        httpd_route("POST", "/api/cases/<id:int>/shrinks", fn(q) => fa_api(s, q, fn(w) => fa_shrink_add(q, w))),
+        httpd_route("GET", "/api/shrinks/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_shrink(q, w))),
     httpd_route("GET", "/api/audit", fn(q) => fa_api(s, q, fn(w) => fa_audit(q, w))),
     httpd_route("POST", "/api/tokens", fn(q) => fa_api(s, q, fn(w) => fa_token_new(q, w))),
     httpd_route("GET", "/api/gaps", fn(q) => fa_api(s, q, fn(w) => fa_gaps(q, w))),
