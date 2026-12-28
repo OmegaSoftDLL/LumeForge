@@ -3,16 +3,16 @@ use std/html
 use ../core/rules
 
 fn pg_css() = "body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1d2330 }} " + "form {{ display: grid; gap: .5rem; margin: 1rem 0 2rem; max-width: 28rem }} input, textarea {{ font: inherit; padding: .4rem }} " + "button {{ font: inherit; padding: .4rem 1rem; width: fit-content }} .item {{ border-top: 1px solid #d0d5de; padding: .5rem 0 }} " + ".say {{ background: #fff4d6; padding: .5rem 1rem }} small {{ color: #5b6475 }} nav form {{ display: inline; margin: 0 }}"
-fn pg_page(title, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
-fn pg_say(msg) = html_when(msg != "", h_p([h_class("say")], [h_text(msg)]))
-fn pg_field(label, name, kind) = h_label([], [h_text(label), h_input([h_name(name), h_type(kind), h_attr("required", "")])])
-fn pg_free(label, name) = h_label([], [h_text(label), h_input([h_name(name), h_type("text")])])
+fn pg_page(title: str, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
+fn pg_say(msg: str) = html_when(msg != "", h_p([h_class("say")], [h_text(msg)]))
+fn pg_field(label: str, name: str, kind) = h_label([], [h_text(label), h_input([h_name(name), h_type(kind), h_attr("required", "")])])
+fn pg_free(label: str, name: str) = h_label([], [h_text(label), h_input([h_name(name), h_type("text")])])
 fn pg_cat(xs, ys) = match xs
     Nil        => ys
     Cons(h, t) => Cons(h, pg_cat(t, ys))
 fn pg_form(action, kids, button) = h_form([h_post(action), h_attr("method", "post")], pg_cat(kids, [h_button([h_type("submit")], [h_text(button)])]))
 
-fn pg_home(msg) = pg_page("LumeForge", [
+fn pg_home(msg: str) = pg_page("LumeForge", [
     h_h1([], [h_text("LumeForge")]),
     h_p([], [h_text("A regression lab for the Lume language.")]),
     pg_say(msg),
@@ -30,7 +30,7 @@ fn pg_project(p, can) = h_div([h_class("item")], [
 fn pg_person(m) = h_li([], [h_text(m.email + " (" + m.role + ")"), html_when(m.role != "owner", pg_form("/app/members/remove", [h_input([h_name("email"), h_type("hidden"), h_attr("value", m.email)])], "Remove"))])
 
 ## w: who is signed in; manager and writer: what the role may
-fn pg_panel(w: CoreWho, projects, people, msg, manager, writer) = pg_page(w.name, [
+fn pg_panel(w: CoreWho, projects, people, msg: str, manager: bool, writer: bool) = pg_page(w.name, [
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
@@ -45,14 +45,14 @@ fn pg_panel(w: CoreWho, projects, people, msg, manager, writer) = pg_page(w.name
         pg_form("/app/members", [pg_field("E-mail", "email", "email"), pg_field("First password", "password", "password"), pg_field("Role (admin, member or viewer)", "role", "text")], "Add the member")]))])
 
 ## --- the pages of a project, a run, a comparison and the gaps ---------------------------------------------------------------------------
-fn pg_link(url, text) = h_a([h_href(url)], [h_text(text)])
+fn pg_link(url: str, text: str) = h_a([h_href(url)], [h_text(text)])
 fn pg_cell(c) = h_td([], [h_text(c)])
 fn pg_row(cells) = h_tr([], html_each(cells, pg_cell))
 fn pg_table(head, rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
 fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
 fn pg_run_row(r) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
 
-fn pg_project_page(w: CoreWho, p, cases, runs, msg, writer) = pg_page(p.name, [
+fn pg_project_page(w: CoreWho, p, cases, runs, msg: str, writer: bool) = pg_page(p.name, [
     pg_top(w),
     h_h1([], [h_text(p.name)]),
     pg_say(msg),
@@ -66,7 +66,7 @@ fn pg_project_page(w: CoreWho, p, cases, runs, msg, writer) = pg_page(p.name, [
         pg_form("/app/projects/" + str(p.number) + "/shrinks", [pg_field("A failing case", "case", "number"), pg_field("Delivery of Lume where it fails", "delivery", "text")], "Make its program smaller")]))])
 
 ## a request for a smaller program: what was asked, and the program when a runner has answered
-fn pg_shrink_page(w: CoreWho, s, project, source) = pg_page("Smaller program " + str(s.number), [
+fn pg_shrink_page(w: CoreWho, s, project, source: str) = pg_page("Smaller program " + str(s.number), [
     pg_top(w),
     h_h1([], [h_text("Case " + str(s.item) + " on Lume " + s.delivery)]),
     h_p([], [pg_link("/app/projects/" + str(project), "its project")]),
@@ -81,7 +81,7 @@ fn pg_run_page(w: CoreWho, run, results) = pg_page("Run " + str(run.number), [
     h_p([], [pg_link("/app/projects/" + str(run.project), "its project")]),
     pg_table(["Case", "Attempt", "Outcome", "Time (ms)", "What the tool wrote"],
              html_each(results, fn(r) => h_tr([], [pg_cell(str(r.item)), pg_cell(str(r.attempt)), pg_cell(r.outcome), pg_cell(str(r.ms)), h_td([], [html_when(r.log != "", pg_link("/app/logs/" + r.log, "log"))])])))])
-fn pg_log_page(w: CoreWho, text) = pg_page("Log", [pg_top(w), h_h1([], [h_text("What the tool wrote")]), h_pre([], [h_text(text)])])
+fn pg_log_page(w: CoreWho, text: str) = pg_page("Log", [pg_top(w), h_h1([], [h_text("What the tool wrote")]), h_pre([], [h_text(text)])])
 
 fn pg_comparison_page(w: CoreWho, c, verdicts) = pg_page("Comparison " + str(c.number), [
     pg_top(w),
@@ -96,13 +96,13 @@ fn pg_numbers(xs) = match xs
 fn pg_states(xs) = match xs
     Nil        => "not judged yet"
     Cons(s, t) => s.delivery + " " + s.state + (if t == Nil then "" else "; " + pg_states(t))
-fn pg_gap(g, writer) = h_div([h_class("item")], [
+fn pg_gap(g, writer: bool) = h_div([h_class("item")], [
     h_strong([], [h_text(str(g.number) + ". " + g.title)]), h_text(" "), h_small([], [h_text(g.issue)]),
     h_p([], [h_text(g.text)]),
     h_p([], [h_text("Done when: " + g.done_when)]),
     h_p([], [h_small([], [h_text("Cases: " + pg_numbers(g.cases) + " — " + pg_states(g.states))])]),
     html_when(writer, pg_form("/app/gaps/" + str(g.number) + "/cases", [pg_field("A case that shows it", "case", "number")], "Add the case"))])
-fn pg_gaps_page(w: CoreWho, gaps, msg, writer) = pg_page("Gaps", [
+fn pg_gaps_page(w: CoreWho, gaps, msg: str, writer: bool) = pg_page("Gaps", [
     pg_top(w),
     h_h1([], [h_text("Gaps")]),
     h_p([], [h_text("What is asked of the Lume developers. The state of a gap comes from the results of its cases. "), pg_link("/api/gaps/export", "The list in Portuguese")]),
@@ -117,7 +117,7 @@ fn pg_hook(k, lines) = h_div([h_class("item")], [
     h_strong([], [h_text(str(k.number) + ". " + k.url)]), h_text(" "), h_small([], [h_text(k.state)]),
     html_when(lines != Nil, pg_table(["Message", "State", "Tries", "Status", "Note"], html_each(lines, pg_hook_line))),
     html_when(k.state == "on", pg_form("/app/hooks/" + str(k.number) + "/remove", Nil, "Turn off"))])
-fn pg_hooks_page(w: CoreWho, hooks, sent, msg) = pg_page("Hooks", [
+fn pg_hooks_page(w: CoreWho, hooks, sent, msg: str) = pg_page("Hooks", [
     pg_top(w),
     h_h1([], [h_text("Hooks")]),
     h_p([], [h_text("When a run of the team ends, each address that is on gets a POST with the numbers of the run. X-LumeForge-Signature is sha256= and the HMAC-SHA256, with the secret of the address, of the value of X-LumeForge-Time, a dot and the body.")]),

@@ -19,9 +19,9 @@ use ../hooks/hooks
 use ../openapi/openapi
 use ../pages/pages
 
-fn fa_home(status, msg) = httpd_html(status, pg_home(msg))
+fn fa_home(status: int, msg: str) = httpd_html(status, pg_home(msg))
 fn fa_back() = httpd_redirect(303, "/app")
-fn fa_fail(err) =
+fn fa_fail(err: str) =
     let z = os_fd_write(2, "lumeforge: " + err + "\n") in
     fa_home(503, "Something failed on our side; try again in a moment.")
 fn fa_no() = httpd_text(403, "your role does not allow this\n")
@@ -74,10 +74,10 @@ fn fa_in(s, q: AuthAsked, f) =
         session_keep(s, q, fa_noted(q, w, f(w)))
     else
         httpd_redirect(303, "/")
-fn fa_panel_of(q: AuthAsked, w: CoreWho, msg, status) =
+fn fa_panel_of(q: AuthAsked, w: CoreWho, msg: str, status: int) =
     let h = auth_handle(q.env, w) in
     httpd_html(status, pg_panel(w, st_projects(h), if core_may_manage(w.role) then st_members(h) else Nil, msg, core_may_manage(w.role), core_may_write(w.role)))
-fn fa_panel(s, q: AuthAsked, msg, status) = fa_in(s, q, fn(w) => fa_panel_of(q, w, msg, status))
+fn fa_panel(s, q: AuthAsked, msg: str, status: int) = fa_in(s, q, fn(w) => fa_panel_of(q, w, msg, status))
 
 fn fa_project_by(s, q: AuthAsked, w: CoreWho) =
     let name = str_trim(httpd_form(q, "name")) in
@@ -123,7 +123,7 @@ fn fa_project_json(p) = jv_obj([jv_field("number", jv_int(p.number)), jv_field("
 fn fa_me(w: CoreWho) = jv_obj([jv_field("team", jv_str(w.slug)), jv_field("name", jv_str(w.name)), jv_field("plan", jv_str(w.plan)), jv_field("email", jv_str(w.email)), jv_field("role", jv_str(w.role))])
 
 ## --- cases and runs of a project, as JSON ---------------------------------------------------------------------------------------------
-fn fa_err(status, msg) = httpd_json(status, json_write(jv_obj([jv_field("error", jv_str(msg))])))
+fn fa_err(status: int, msg: str) = httpd_json(status, json_write(jv_obj([jv_field("error", jv_str(msg))])))
 ## the session of a person, or the token of a program that speaks as a member
 fn fa_api(s, q: AuthAsked, f) =
     let w = auth_who(s, q) in
@@ -147,13 +147,13 @@ fn fa_token_new(q: AuthAsked, w: CoreWho) =
     if not core_name_ok(name) then fa_err(422, "a name of 1 to 100 characters for the token, please")
     else if key == "" then fa_down("the token was not written")
     else httpd_json(201, json_write(jv_obj([jv_field("token", jv_str(key))])))
-fn fa_down(err) = let z = os_fd_write(2, "lumeforge: " + err + "\n") in fa_err(503, "something failed on our side")
+fn fa_down(err: str) = let z = os_fd_write(2, "lumeforge: " + err + "\n") in fa_err(503, "something failed on our side")
 fn fa_case_json(c) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("command", jv_str(c.command)), jv_field("expect", jv_str(c.expect)), jv_field("code", jv_str(c.code)),
                              jv_field("text", jv_str(c.text)), jv_field("tree", jv_str(c.tree))])
 fn fa_cases(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     if not st_project(h, httpd_int(q, "id")).ok then fa_err(404, "no such project") else httpd_json(200, json_write(jv_arr(fa_map(st_cases(h, httpd_int(q, "id")), fa_case_json))))
-fn fa_case_why(err) =
+fn fa_case_why(err: str) =
     if err == "command" then
         "the command is one of: check, test, prove, build, run"
     else if err == "expect" then
@@ -310,7 +310,7 @@ fn fa_hook_off(q: AuthAsked, w: CoreWho) =
 fn fa_hook_lines(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this") else httpd_json(200, json_write(jv_arr(fa_map(hk_lines(q.env, auth_handle(q.env, w), httpd_int(q, "id")), fa_hook_line_json))))
 
-fn fa_hooks_page(q: AuthAsked, w: CoreWho, msg, status) =
+fn fa_hooks_page(q: AuthAsked, w: CoreWho, msg: str, status: int) =
     let h = auth_handle(q.env, w) in
     if not core_may_manage(w.role) then fa_no() else httpd_html(status, pg_hooks_page(w, st_hooks(h), fn(k) => hk_lines(q.env, h, k.number), msg))
 fn fa_hook_web(q: AuthAsked, w: CoreWho) =
@@ -373,7 +373,7 @@ fn fa_sig_add(q: AuthAsked, w: CoreWho) =
         if e == "" then httpd_json(201, "{}") else if e == "gap" then fa_err(404, "no such gap") else if e == "empty" then fa_err(422, "the code of the error, a piece of its text, or both")
         else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else if slice(e, 0, 9) == "pattern: " then fa_err(422, "the text after re: is not a regular expression: " + slice(e, 9, count(e))) else fa_down(e)
 fn fa_answers(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
-fn fa_int_json(i) = jv_int(i)
+fn fa_int_json(i: int) = jv_int(i)
 fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
                             jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
@@ -382,7 +382,7 @@ fn fa_gaps_export(q: AuthAsked, w: CoreWho) = httpd_answer(200, "text/markdown; 
 
 ## --- the pages of a project, a run, a comparison and the gaps; what is of another team is not found -----------------------------------------
 fn fa_none() = httpd_text(404, "not found\n")
-fn fa_project_page_of(q: AuthAsked, w: CoreWho, msg, status) =
+fn fa_project_page_of(q: AuthAsked, w: CoreWho, msg: str, status: int) =
     let h = auth_handle(q.env, w) in
     let p = st_project(h, httpd_int(q, "id")) in
     if not p.ok then fa_none() else httpd_html(status, pg_project_page(w, p, st_cases(h, p.number), st_runs(h), msg, core_may_write(w.role)))
@@ -423,7 +423,7 @@ fn fa_comparison_page(q: AuthAsked, w: CoreWho) =
         fa_none()
     else
         httpd_html(200, pg_comparison_page(w, r.c, r.verdicts))
-fn fa_gaps_page(q: AuthAsked, w: CoreWho, msg, status) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
+fn fa_gaps_page(q: AuthAsked, w: CoreWho, msg: str, status: int) = httpd_html(status, pg_gaps_page(w, gaps_list(auth_handle(q.env, w)), msg, core_may_write(w.role)))
 ## paste the error, get the gap: the page of gaps with only those whose signature the message holds
 fn fa_answers_page(q: AuthAsked, w: CoreWho) =
     let found = ans_find(auth_handle(q.env, w), httpd_form(q, "message")) in

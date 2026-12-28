@@ -27,7 +27,7 @@ fn desk_find(c, message: str) = match lfapi_explain(c, [{k: "message", v: messag
     Ok(gs) => {gaps: gs, note: if gs == Nil then "No gap of the team has a signature that this message holds." else "The gaps whose signature this message holds:"}
     Err(e) => {gaps: Nil, note: desk_why(e)}
 fn desk_init(url: str, token: str) = {c: api_bearer({api_client(url) with ms: 10000}, token), gaps: Nil, note: "", message: ""}
-fn desk_update(s, msg) = match msg
+fn desk_update(s, msg: str) = match msg
     DeskAll      => ui_do({s with note: "Asking the service..."}, [ui_run(fn() => DeskGot(desk_load(s.c)))])
     DeskTyped(t) => {s with message: t}
     DeskFind     => if s.message == "" then

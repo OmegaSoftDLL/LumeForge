@@ -33,8 +33,8 @@ fn ok_has(got, w) = if str_find(got, w, 0) >= 0 then true else ok_is(got, "... "
 fn ok_hasnt(got, w) = if str_find(got, w, 0) < 0 then true else ok_is(got, "nothing of: " + w)
 
 ## a form as a browser sends it
-fn ok_hex(n) = slice("0123456789ABCDEF", n, n + 1)
-fn ok_esc(s, i, acc) =
+fn ok_hex(n: int) = slice("0123456789ABCDEF", n, n + 1)
+fn ok_esc(s, i: int, acc) =
     if i >= count(s) then
         strb_text(acc)
     else
@@ -45,7 +45,7 @@ fn ok_form(kv) = match kv
     Nil        => ""
     Cons(h, t) => ok_esc(h.k, 0, strb_new()) + "=" + ok_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + ok_form(t))
 fn ok_kv(k, v) = {k: k, v: v}
-fn ok_go(p, method, path, cookie, kv) =
+fn ok_go(p: int, method: str, path: str, cookie: str, kv) =
     let hs = Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]) in
     ht_go(method, "http://127.0.0.1:" + str(p) + path, hs, ok_form(kv), http_policy(10000, 0, "any"), 5)
 fn ok_cookie(r) =
@@ -56,12 +56,12 @@ fn ok_cookie(r) =
     else
         slice(c, 0, i)
 fn ok_line(r) = str(r.status) + " " + http_header(r, "location")
-fn ok_signup(p, slug, name, email, pw) = ok_go(p, "POST", "/signup", "", [ok_kv("name", name), ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
-fn ok_login(p, slug, email, pw) = ok_go(p, "POST", "/login", "", [ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
-fn ok_member(p, cookie, email, pw, role) = ok_go(p, "POST", "/app/members", cookie, [ok_kv("email", email), ok_kv("password", pw), ok_kv("role", role)])
-fn ok_project(p, cookie, name) = ok_go(p, "POST", "/app/projects", cookie, [ok_kv("name", name), ok_kv("source", "https://example.com/x.git main"), ok_kv("commands", "lume test")])
+fn ok_signup(p: int, slug: str, name: str, email: str, pw: str) = ok_go(p, "POST", "/signup", "", [ok_kv("name", name), ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
+fn ok_login(p: int, slug: str, email: str, pw: str) = ok_go(p, "POST", "/login", "", [ok_kv("slug", slug), ok_kv("email", email), ok_kv("password", pw)])
+fn ok_member(p: int, cookie: str, email: str, pw: str, role) = ok_go(p, "POST", "/app/members", cookie, [ok_kv("email", email), ok_kv("password", pw), ok_kv("role", role)])
+fn ok_project(p: int, cookie: str, name: str) = ok_go(p, "POST", "/app/projects", cookie, [ok_kv("name", name), ok_kv("source", "https://example.com/x.git main"), ok_kv("commands", "lume test")])
 
-fn ok_two_teams(p) =
+fn ok_two_teams(p: int) =
     let a = ok_signup(p, "acme", "Acme & Co", " Ana@Example.com ", "a long pass 1") in
     let ca = ok_cookie(a) in
     let b = ok_signup(p, "beta", "Beta", "bia@example.com", "a long pass 1") in
@@ -77,7 +77,7 @@ fn ok_two_teams(p) =
     let page = ok_go(p, "GET", "/app", ca, Nil) in
     ok_is(ok_line(a) + " " + ok_line(b) + " " + str(again.status), "303 /app 303 /app 409") and ok_has(panel.body, "Acme &amp; Co") and ok_has(panel.body, "ana@example.com (owner)") and ok_hasnt(panel.body, "bia@example.com") and ok_is(ok_line(p1), "303 /app") and ok_has(mine.body, "the secret <b> of acme") and ok_is(theirs.body, "[]") and ok_is(ok_line(steal), "303 /app") and ok_has(still.body, "the secret <b> of acme") and ok_has(me.body, "\"team\":\"beta\"") and ok_hasnt(me.body, "acme") and ok_has(page.body, "the secret &lt;b&gt; of acme") and ok_hasnt(page.body, "<b> of acme")
 
-fn ok_roles_and_plan(p) =
+fn ok_roles_and_plan(p: int) =
     let wrong = ok_login(p, "acme", "ana@example.com", "a long pass 2") in
     let nobody = ok_login(p, "acme", "zed@example.com", "a long pass 1") in
     let noteam = ok_login(p, "../acme", "ana@example.com", "a long pass 1") in
@@ -103,7 +103,7 @@ fn ok_roles_and_plan(p) =
     let left = ok_go(p, "GET", "/api/projects", ca, Nil) in
     ok_is(str(wrong.status) + " " + str(nobody.status) + " " + str(noteam.status) + " " + str(other.status) + " " + ok_line(right), "401 401 401 401 303 /app") and ok_is(str(king.status) + " " + ok_line(m1) + " " + ok_line(m2) + " " + str(dup.status) + " " + str(m3.status), "422 303 /app 303 /app 409 409") and ok_has(m3.body, "holds no more members") and ok_is(str(m4.status) + " " + ok_line(p2) + " " + str(p3.status) + " " + str(un.status), "403 303 /app 403 403") and ok_has(seen.body, "by caio") and ok_has(seen.body, "of acme") and ok_is(ok_line(out) + " " + str(api.status) + " " + str(forged.status), "303 / 401 401") and ok_is(ok_line(gone), "303 /app") and ok_has(left.body, "by caio") and ok_hasnt(left.body, "of acme")
 
-fn ok_bare(p, dir) =
+fn ok_bare(p: int, dir: str) =
     let home = ok_go(p, "GET", "/", "", Nil) in
     let bad = ok_signup(p, "-x", "X", "x@example.com", "a long pass 1") in
     let short = ok_signup(p, "xyz", "X", "x@example.com", "short") in
@@ -114,10 +114,10 @@ fn ok_bare(p, dir) =
     ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
 
 ## cases and runs: of the project "by caio" (2) of acme; project 1 was removed, beta has no project 2
-fn ok_case(p, cookie, project, path, command) = ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", path), ok_kv("source", "print 42"), ok_kv("command", command),
+fn ok_case(p: int, cookie: str, project: str, path: str, command: str) = ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", path), ok_kv("source", "print 42"), ok_kv("command", command),
                                                                                                                ok_kv("expect", "pass"), ok_kv("code", ""), ok_kv("text", "")])
-fn ok_run(p, cookie, project, delivery) = ok_go(p, "POST", "/api/projects/" + project + "/runs", cookie, [ok_kv("delivery", delivery)])
-fn ok_cases(p) =
+fn ok_run(p: int, cookie: str, project: str, delivery: str) = ok_go(p, "POST", "/api/projects/" + project + "/runs", cookie, [ok_kv("delivery", delivery)])
+fn ok_cases(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -139,9 +139,9 @@ fn ok_cases(p) =
     ok_is(str(early.status) + " " + str(c1.status) + " " + str(badpath.status) + " " + str(badcmd.status) + " " + str(gone.status) + " " + str(theirs.status) + " " + str(viewer.status) + " " + str(nobody.status), "409 201 422 422 404 404 403 401") and ok_has(c1.body, "\"number\":1") and ok_has(list.body, "\"command\":\"run\"") and ok_is(str(listb.status), "404") and ok_is(str(badrun.status) + " " + str(vrun.status) + " " + str(run.status), "422 403 201") and ok_has(run.body, "\"run\":1,\"jobs\":1") and ok_has(runs.body, "\"delivery\":\"2026.52.1\"") and ok_is(runsb.body, "[]")
 
 ## a whole project as an archive in the body of a PUT
-fn ok_put(p, cookie, path, body) = ht_go("PUT", "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/gzip"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]), body,
+fn ok_put(p: int, cookie: str, path: str, body: str) = ht_go("PUT", "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/gzip"), if cookie == "" then Nil else [ok_kv("Cookie", cookie)]), body,
                                          http_policy(10000, 0, "any"), 5)
-fn ok_archive(p) =
+fn ok_archive(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -159,13 +159,13 @@ fn ok_archive(p) =
     ok_is(str(a.status) + " " + str(viewer.status) + " " + str(theirs.status) + " " + str(nobody.status) + " " + str(text.status) + " " + str(link.status) + " " + str(nocmd.status), "201 403 404 401 422 422 422") and ok_has(a.body, "\"number\":2") and ok_has(link.body, "a link or a special file: evil") and ok_is(str(noentry.status), "422") and ok_has(noentry.body, "no file with the path given as entry") and ok_has(list.body, "\"command\":\"test\"") and ok_has(run.body, "\"run\":2,\"jobs\":2")
 
 ## a runner (played here by the test) takes the three jobs, reads a file and gives its answers; then the two runs are compared
-fn ok_rgo(p, method, path, key, kv) =
+fn ok_rgo(p: int, method: str, path: str, key: str, kv) =
     ht_go(method, "http://127.0.0.1:" + str(p) + path, Cons(ok_kv("Content-Type", "application/x-www-form-urlencoded"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), ok_form(kv),
           http_policy(10000, 0, "any"), 5)
-fn ok_done(p, job, claim, good, output, ms) = ok_rgo(p, "POST", "/runner/jobs/" + job + "/done", "test-runner-key", [ok_kv("claim", claim), ok_kv("ok", good), ok_kv("output", output), ok_kv("ms", ms)])
+fn ok_done(p: int, job: str, claim: str, good: str, output: str, ms: str) = ok_rgo(p, "POST", "/runner/jobs/" + job + "/done", "test-runner-key", [ok_kv("claim", claim), ok_kv("ok", good), ok_kv("output", output), ok_kv("ms", ms)])
 fn ok_job(t) = str_between(t.body, "\"job\":", ",")
 fn ok_claim(t) = str_between(t.body, "\"claim\":\"", "\"")
-fn ok_runner(p) =
+fn ok_runner(p: int) =
     let nokey = ok_rgo(p, "POST", "/runner/take", "", Nil) in
     let badkey = ok_rgo(p, "POST", "/runner/take", "another-key", Nil) in
     let t1 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
@@ -182,7 +182,7 @@ fn ok_runner(p) =
     let d3 = ok_done(p, ok_job(t3), ok_claim(t3), "1", "2 passed", "30") in
     let t4 = ok_rgo(p, "POST", "/runner/take", "test-runner-key", Nil) in
     ok_is(str(nokey.status) + " " + str(badkey.status) + " " + str(t1.status) + " " + ok_job(t1) + ok_job(t2) + ok_job(t3) + " " + str(t4.status), "401 401 200 123 204") and ok_has(t1.body, "\"kind\":\"run\",\"command\":\"run\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52.1\",\"files\":[{\"path\":\"main.src\"") and ok_has(t3.body, "\"command\":\"test\",\"code\":\"\",\"text\":\"\",\"delivery\":\"2026.52\"") and ok_has(t3.body, "lib/util.src") and ok_is(str(file.status) + " " + file.body + " " + str(nofile.status) + " " + str(thief.status) + " " + str(steal.status) + " " + str(again.status), "200 print 42 404 409 409 409") and ok_is(d1.body + d2.body + d3.body, "{\"outcome\":\"pass\"}{\"outcome\":\"fail\"}{\"outcome\":\"pass\"}")
-fn ok_compare(p) =
+fn ok_compare(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -199,7 +199,7 @@ fn ok_compare(p) =
     ok_has(rep.body, "{\"case\":1,\"verdict\":\"regressed\"},{\"case\":2,\"verdict\":\"broken-before\"}") and ok_has(res.body, "\"case\":1,\"attempt\":1,\"outcome\":\"fail\",\"ms\":0")
 
 ## a gap with the two cases of the project: open or closed by what a runner answers, never by a route
-fn ok_gaps(p) =
+fn ok_gaps(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -225,7 +225,7 @@ fn ok_gaps(p) =
     ok_has(out.body, "## 1. lume inside the box — issue #1\n\no compilador não roda confinado\n\n- **Pronto quando:** the two cases pass\n- **Casos:** 1, 2\n- **Estado por entrega:** 2026.53 fechada (execução 3)")
 
 ## the pages: a person sees the cases, the runs, a comparison and the gaps of their team, and of no other
-fn ok_pages(p) =
+fn ok_pages(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -251,7 +251,7 @@ fn ok_pages(p) =
     ok_has(gaps.body, "lume inside the box") and ok_has(gaps.body, "2026.53 closed") and ok_hasnt(bgaps.body, "lume inside the box") and ok_has(after.body, "&lt;script&gt;x&lt;/script&gt;") and ok_hasnt(after.body, "<script>x")
 
 ## a signed report: good against the key of the service, refused with one verdict changed; another team gets none
-fn ok_evidence(p, pk) =
+fn ok_evidence(p: int, pk) =
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let r = ok_go(p, "GET", "/api/comparisons/1/report", cd, Nil) in
@@ -262,7 +262,7 @@ fn ok_evidence(p, pk) =
     ok_is(str(r.status) + " " + str(theirs.status) + " " + str(str_trim(key.body) == pk) + " [" + ev_check(r.body, pk) + "] " + ev_check(changed, pk) + " " + str(at > 0), "200 404 1 [] head 1")
 
 ## a token: a program speaks as the member who made it, with that member's role, in that member's team
-fn ok_tokens(p) =
+fn ok_tokens(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
     let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "ci")]).body, "\"token\":\"", "\"") in
@@ -279,7 +279,7 @@ fn ok_tokens(p) =
           str(runnerkey.status), "1 422 200 200 403 201 401 401 401") and ok_has(me.body, "ana@example.com") and ok_has(gaps.body, "lume inside the box")
 
 ## a removed member is out at the next request: the session, the password and the tokens stop; the place in the plan is free again
-fn ok_removal(p) =
+fn ok_removal(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
     let cd = ok_cookie(ok_login(p, "acme", "dani@example.com", "dani pass 12")) in
@@ -300,7 +300,7 @@ fn ok_removal(p) =
           str(me.status), "200200 403 422 404 409 303 401401401 404 303 200") and ok_hasnt(panel.body, "dani@example.com") and ok_has(panel.body, "caio@example.com") and ok_has(me.body, "member")
 
 ## the audit trail: what a member changed is there with who and from where; what was refused is not; another team sees its own only
-fn ok_audit(p) =
+fn ok_audit(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -311,7 +311,7 @@ fn ok_audit(p) =
     ok_is(str(a.status) + " " + str(member.status) + " " + str(b.status), "200 403 200") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /app/members/remove\"") and ok_has(a.body, "\"what\":\"POST /api/gaps\"") and ok_has(a.body, "\"what\":\"PUT /api/projects/2/archive\"") and ok_hasnt(a.body, "\"who\":\"dani@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /api/gaps\"") and ok_hasnt(a.body, "GET ") and ok_has(a.body, "\"who\":\"ana@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /signup\"") and ok_has(a.body, "\"what\":\"POST /login\"") and ok_has(a.body, "\"who\":\"caio@example.com\",\"from\":\"127.0.0.1\",\"what\":\"POST /logout\"") and ok_is(str(left.status), "303") and ok_hasnt(b.body, "ana@example.com") and ok_hasnt(b.body, "/app/members/remove")
 
 ## the command line speaks to the service with a token, and is refused as the member would be
-fn ok_cli(p) =
+fn ok_cli(p: int) =
     let u = "http://127.0.0.1:" + str(p) in
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cc = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
@@ -336,8 +336,8 @@ fn ok_cli(p) =
     ok_has(rep.out, "lumeforge-report-v1") and ok_has(odd.out, "\"case\":1") and ok_hasnt(odd.out, "\"who\"")
 
 ## an agent asks over MCP with a token: it gets the gaps of that member's team, and nothing without a token
-fn ok_mcp_go(p, key, body) = ht_go("POST", "http://127.0.0.1:" + str(p) + "/mcp", Cons(ok_kv("Content-Type", "application/json"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), body, http_policy(10000, 0, "any"), 5)
-fn ok_mcp(p) =
+fn ok_mcp_go(p: int, key: str, body: str) = ht_go("POST", "http://127.0.0.1:" + str(p) + "/mcp", Cons(ok_kv("Content-Type", "application/json"), if key == "" then Nil else [ok_kv("Authorization", "Bearer " + key)]), body, http_policy(10000, 0, "any"), 5)
+fn ok_mcp(p: int) =
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "agent")]).body, "\"token\":\"", "\"") in
@@ -354,7 +354,7 @@ fn ok_mcp(p) =
     ok_hasnt(trail.body, "POST /mcp")
 
 ## paste the error, get the gap: by the API, by the command line and by MCP; a viewer adds no signature; another team finds nothing
-fn ok_answers(p) =
+fn ok_answers(p: int) =
     let u = "http://127.0.0.1:" + str(p) in
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -393,7 +393,7 @@ fn ok_client_gap(c, title: str) -> str = match lfapi_gap_add(c, [{k: "title", v:
 fn ok_client_verdicts(c) -> str = match lfapi_comparison(c, 1)
     Ok(r)  => str(r.before) + ">" + str(r.after) + " " + str(list_len(r.verdicts))
     Err(e) => "refused " + str(e.status)
-fn ok_client(p) =
+fn ok_client(p: int) =
     let u = "http://127.0.0.1:" + str(p) in
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let ta = str_between(ok_go(p, "POST", "/api/tokens", ca, [ok_kv("name", "c")]).body, "\"token\":\"", "\"") in
@@ -407,7 +407,7 @@ fn ok_client(p) =
     ok_is(made.module, str_replace(fs_read_file("client/lfapi.src"), "\r", ""))
 
 ## the desktop client, on a screen without a window: every gap, the gaps of a message typed, and a token that is refused
-fn ok_desk(p) =
+fn ok_desk(p: int) =
     let u = "http://127.0.0.1:" + str(p) in
     let tv = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "acme", "vera@example.com", "vera pass 123")), [ok_kv("name", "d")]).body, "\"token\":\"", "\"") in
     let tb = str_between(ok_go(p, "POST", "/api/tokens", ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")), [ok_kv("name", "d")]).body, "\"token\":\"", "\"") in
@@ -447,7 +447,7 @@ fn ok_lume_home() =
         "C:\\Lume"
     else
         os_getenv("HOME") + "/.lume"
-fn ok_rcase(p, cookie, project, source, command, expect, code, text) =
+fn ok_rcase(p: int, cookie: str, project: str, source: str, command: str, expect: str, code: str, text: str) =
     ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", "main.src"), ok_kv("source", source), ok_kv("command", command), ok_kv("expect", expect), ok_kv("code", code), ok_kv("text", text)])
 fn ok_all_jobs(cfg, n: int, acc: str) -> str =
     if n <= 0 then
@@ -465,7 +465,7 @@ fn ok_outcomes(v, i: int) -> str =
         ""
     else
         str(json_int(json_get(json_at(v, i), "case"))) + "=" + json_str(json_get(json_at(v, i), "outcome")) + " " + ok_outcomes(v, i + 1)
-fn ok_real_runner(p) =
+fn ok_real_runner(p: int) =
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let np = ok_project(p, cb, "run for real") in
     let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
@@ -501,8 +501,8 @@ fn ok_real_runner(p) =
 ## a member asks for a smaller program of a case and the real runner makes it: eight lines come back as the two that fail. Another
 ## team does not see the request. A runner that answers a request as if it were a run, or with more lines than it got, is refused; one
 ## that says the program does not fail is believed, once.
-fn ok_sj(r, name) = json_get((json_parse(r.body)).value, name)
-fn ok_shrinks(p) =
+fn ok_sj(r, name: str) = json_get((json_parse(r.body)).value, name)
+fn ok_shrinks(p: int) =
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
@@ -551,12 +551,12 @@ fn ok_shrinks(p) =
 
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
-fn ok_wrong(p, slug, email, n) =
+fn ok_wrong(p: int, slug: str, email: str, n: int) =
     if n <= 0 then
         ""
     else
         str((ok_login(p, slug, email, "not the password")).status) + " " + ok_wrong(p, slug, email, n - 1)
-fn ok_guessing(p, dir) =
+fn ok_guessing(p: int, dir: str) =
     let five = ok_wrong(p, "beta", "bia@example.com", 5) in
     let waits = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
     let other = ok_login(p, "acme", "ana@example.com", "a long pass 1") in
@@ -569,7 +569,7 @@ fn ok_guessing(p, dir) =
     let again = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
     ok_is(five + "| " + str(waits.status) + " " + str(other.status) + " | " + rows + " | " + str(soon.ok) + " " + str(later.ok) + " " + str((st_signin(h, "bia@example.com")).fails) + " " + str(again.status), "401 401 401 401 401 | 401 303 | 5 0 | 0 1 0 303") and ok_has(waits.body, "waits 15 minutes")
 
-fn ok_port(f, n) =
+fn ok_port(f, n: int) =
     let p = toint(fs_read_file(f)) in
     if p > 0 or n == 0 then
         p
@@ -578,11 +578,11 @@ fn ok_port(f, n) =
         ok_port(f, n - 1)
 ## hooks: who manages a team writes an https address; when the last job of a run is done a line waits for it, and only for that team;
 ## the sender (played here, so nothing leaves this machine) signs what it sends with the secret shown once
-fn ok_all_done(p, delivery, n) =
+fn ok_all_done(p: int, delivery: str, n: int) =
     let t = ok_rgo(p, "POST", "/runner/take", "test-runner-key", [ok_kv("delivery", delivery)]) in
     if t.status != 200 or n > 50 then n
     else let d = ok_done(p, ok_job(t), ok_claim(t), "1", "42", "5") in ok_all_done(p, delivery, n + 1)
-fn ok_hooks(p, dir) =
+fn ok_hooks(p: int, dir: str) =
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
     let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
     let cd = ok_cookie(ok_login(p, "acme", "caio@example.com", "caio pass 12")) in
