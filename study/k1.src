@@ -1,0 +1,9 @@
+## k1.src -- std/persist inside a box of std/confine: a confined program makes a table in its own folder (the box) and puts a row
+## in it; beside it, a plain file written the same way.   k1 LUME INSTALL
+use std/confine
+
+let box = confine_box()
+let w = fs_write_sync(box.dir + "/p.src", "use std/persist\nlet t = persist_table(\"t.tbl\", [{{name: \"k\", type: \"str\"}}, {{name: \"v\", type: \"str\"}}], 1)\nlet c = persist_change(t, fn(d) => persist_put(d, [\"a\", \"one\"]))\nprint \"open \" + str(t.ok) + \" [\" + t.err + \"] change \" + str(c.ok) + \" [\" + c.err + \"] plain file \" + str(fs_write_sync(\"t.tbl.other\", \"x\"))\n")
+let r = confine_run_in(box, os_arg_at(1), ["run", "p.src"], "", {confine_limits(120000) with read: [os_arg_at(2)]})
+print "in the box: ok={r.ok} status={r.status} out=[{str_trim(r.out)}] err=[{slice(r.err, 0, 300)}]"
+let z = confine_box_close(box)

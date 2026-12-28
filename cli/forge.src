@@ -5,6 +5,7 @@
 ##   me | projects | runs | gaps | export           what the team has; export is the list of gaps in pt-BR
 ##   run PROJECT DELIVERY                           every case of a project on a delivery of Lume
 ##   results RUN                                    the results of a run
+##   log HASH                                       what the tool wrote in a job; a result names it by its hash
 ##   shrink CASE DELIVERY                           asks for the program of a case to be made smaller on a delivery (of several files, the one the tool is run on)
 ##   shrunk N                                       that request: asked, done (with the smaller program) or no (and why)
 ##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
@@ -44,7 +45,7 @@ fn cli_get(url: str, token: str, path: str) = cli_send(url, token, "GET", path, 
 fn cli_post(url: str, token: str, path: str, kv) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
 ## a number typed by a person goes into an address only as a number
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | shrink CASE DELIVERY | shrunk N | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | shrink CASE DELIVERY | shrunk N | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -86,6 +87,7 @@ fn cli_run(url: str, token: str, args) =
         ["run", project, delivery]           => cli_post(url, token, "/api/projects/" + cli_n(project) + "/runs", [cli_kv("delivery", delivery)])
         ["results", run]                     => cli_get(url, token, "/api/runs/" + cli_n(run) + "/results")
         ["shrink", item, delivery]           => cli_post(url, token, "/api/cases/" + cli_n(item) + "/shrinks", [cli_kv("delivery", delivery)])
+        ["log", hash]                        => cli_get(url, token, "/api/logs/" + cli_esc(hash, 0, strb_new()))
         ["shrunk", n]                        => cli_get(url, token, "/api/shrinks/" + cli_n(n))
         ["compare", before, after]           => cli_post(url, token, "/api/comparisons", [cli_kv("before", before), cli_kv("after", after)])
         ["comparison", n]                    => cli_get(url, token, "/api/comparisons/" + cli_n(n))

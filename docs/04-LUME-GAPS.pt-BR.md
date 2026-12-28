@@ -196,7 +196,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **Por que importa:** perdemos o lugar de um erro ao escrever o executor: a mensagem mandou ler um arquivo do compilador em que não tocamos. Quem é novo lê "a instalação quebrou". E o LumeForge mostra essas mensagens às equipes e acha a lacuna pelo código e pelo texto da mensagem.
 - **O que não fazemos:** nenhuma busca nossa pelo nome que a mensagem dá.
 - **Pronto quando:** `lume check study/n1.src` responde `study/n1.src:4:26: R0200`.
-### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
+
+### 16. `std/persist` não consegue mudar uma tabela dentro de uma caixa do `std/confine` no Windows (`cannot write ….lock`); no Linux consegue — [#29](https://github.com/OmegaSoftDLL/LumeForge/issues/29)
+
+- **Programa:** `study/k1.src`
+- **Comando:** `lume run study/k1.src LUME INSTALAÇÃO` (entrega 2026.52.5, Windows e Linux)
+- **Esperado:** nos dois sistemas `open 1 [] change 1 [] plain file 1`: o cabeçalho do `std/confine` diz que a pasta da caixa é o único lugar onde o programa pode escrever.
+- **Aconteceu:** Windows: `open 1 [] change 0 [cannot write t.tbl.lock] plain file 1`; Linux: `open 1 [] change 1 [] plain file 1`. A tabela abre, o arquivo comum é escrito, e a mudança é recusada na trava. Fora da caixa, no Windows, o mesmo programa muda a tabela. No `persist.src` a trava é `pf_open(path + ".lock", 66)` seguido de `pf_lockgo` (chamada 73); um dos dois é recusado dentro do AppContainer.
+- **Por que importa:** o executor roda cada trabalho numa caixa. Na rodada do LumeForge sobre as próprias fontes (65 trabalhos, Windows), 63 bateram com o feito à mão; os dois que diferiram foram `lume test queue/queue.src` e `lume test answers/answers.src`, com 9 testes cada falhando em `cannot write …/tenant.tbl.lock`. Uma equipe num executor Windows veria uma regressão que não está no código dela.
+- **O que não fazemos:** nenhuma trava nossa, nenhum outro lugar para os dados, nenhuma execução fora da caixa. O executor Windows fica como está.
+- **Pronto quando:** `lume run study/k1.src LUME INSTALAÇÃO` responde `change 1 []` no Windows como no Linux.### Onde a Lume custou no LumeForge, e a issue de cada ponto (27/12/2026)
 
 | Custo | Issues |
 |---|---|

@@ -21,6 +21,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `p3.src` | Issue 21: seven true laws of seven shapes; the three that are not proven get the same line, with no reason |
 | `e5.src` | Issue 27: a folder given to a confined program in `write:`; granted on Linux, refused on Windows |
 | `n1.src` | Issue 28: a name error in a file that uses `std/tls` is reported at a file of the installation |
+| `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |
 | `h1.src` | `std/http` under its strictest policy still tries addresses inside the network (issue 24) |
 | `up/` | A project with its own `lume.toml` whose `use lib/m` is found in the folder above it (issue 25) |
 | `wrong2.src`, `wrong3.src` | A wrong call with and without a written type: the first is refused, the second passes `lume check` and stops when it runs |

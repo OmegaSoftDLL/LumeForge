@@ -483,10 +483,18 @@ fn ok_real_runner(p) =
     let did = ok_all_jobs(cfg, 20, "") in
     let res = ok_go(p, "GET", "/api/runs/" + str_between(run.body, "\"run\":", ",") + "/results", cb, Nil) in
     let none = run_once(cfg) in
+    let hash = json_str(json_get(json_at(json_parse(res.body).value, 1), "log")) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let log = ok_go(p, "GET", "/api/logs/" + hash, cb, Nil) in
+    let logpage = ok_go(p, "GET", "/app/logs/" + hash, cb, Nil) in
+    let theirs = ok_go(p, "GET", "/api/logs/" + hash, ca, Nil) in
+    let odd = ok_go(p, "GET", "/api/logs/..%2F..%2Fschema", cb, Nil) in
+    let runpage = ok_go(p, "GET", "/app/runs/" + str_between(run.body, "\"run\":", ","), cb, Nil) in
     let kept = str(fs_read_file(cache + "/" + sha256(src3)) == src3) + str(fs_read_file(cache + "/" + sha256(src1)) == src1) in
     let z = fs_remove(cache + "/" + sha256(src1)) + fs_remove(cache + "/" + sha256(src2)) + fs_remove(cache + "/" + sha256(src3)) + fs_rmdir(cache) in
     ok_is(str(c1.status) + str(c2.status) + str(c3.status) + " " + str(run.status) + " " + str(core_version_ok(cfg.delivery)) + " " + str(other.did) + other.err + " " + str(none.did) + none.err, "201201201 201 1 0 0") and ok_hasnt(did, "stopped") and
-    ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ") and ok_is(str(poison) + " " + kept + " " + str(z), "2 11 4")
+    ok_hasnt(did, "more") and ok_is(ok_outcomes(json_parse(res.body).value, 0), "1=pass 2=pass 3=pass ") and ok_is(str(poison) + " " + kept + " " + str(z), "2 11 4") and ok_is(str(log.status) + " " + str(logpage.status) + " " + str(theirs.status) + " " + str(odd.status), "200 200 404 404") and ok_has(log.body, "T2001") and ok_has(logpage.body, "T2001") and
+    ok_has(runpage.body, "/app/logs/" + hash)
 
 ## a member asks for a smaller program of a case and the real runner makes it: eight lines come back as the two that fail. Another
 ## team does not see the request. A runner that answers a request as if it were a run, or with more lines than it got, is refused; one

@@ -78,7 +78,9 @@ fn pg_run_page(w, run, results) = pg_page("Run " + str(run.number), [
     pg_top(w),
     h_h1([], [h_text("Run " + str(run.number) + " on Lume " + run.delivery)]),
     h_p([], [pg_link("/app/projects/" + str(run.project), "its project")]),
-    pg_table(["Case", "Attempt", "Outcome", "Time (ms)"], html_each(results, fn(r) => pg_row([str(r.item), str(r.attempt), r.outcome, str(r.ms)])))])
+    pg_table(["Case", "Attempt", "Outcome", "Time (ms)", "What the tool wrote"],
+             html_each(results, fn(r) => h_tr([], [pg_cell(str(r.item)), pg_cell(str(r.attempt)), pg_cell(r.outcome), pg_cell(str(r.ms)), h_td([], [html_when(r.log != "", pg_link("/app/logs/" + r.log, "log"))])])))])
+fn pg_log_page(w, text) = pg_page("Log", [pg_top(w), h_h1([], [h_text("What the tool wrote")]), h_pre([], [h_text(text)])])
 
 fn pg_comparison_page(w, c, verdicts) = pg_page("Comparison " + str(c.number), [
     pg_top(w),

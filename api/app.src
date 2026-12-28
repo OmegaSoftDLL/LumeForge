@@ -279,6 +279,13 @@ fn fa_shrink(q, w) =
 
 ## --- results and comparisons, for the team ----------------------------------------------------------------------------------------------
 fn fa_result_json(r) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
+## what the tool wrote in a job: a result names it by its hash, and a member reads it here; only what is kept for their own team
+fn fa_log(q, w) =
+    let b = fdb_blob_get(auth_handle(q.env, w), httpd_param(q, "hash")) in
+    if not b.ok then fa_err(404, "no such log") else httpd_json(200, json_write(jv_obj([jv_field("log", jv_str(b.data))])))
+fn fa_log_page(q, w) =
+    let b = fdb_blob_get(auth_handle(q.env, w), httpd_param(q, "hash")) in
+    if not b.ok then fa_none() else httpd_html(200, pg_log_page(w, b.data))
 fn fa_results(q, w) =
     let h = auth_handle(q.env, w) in
     if not st_run(h, httpd_int(q, "id")).ok then fa_err(404, "no such run") else httpd_json(200, json_write(jv_arr(fa_map(st_results(h, httpd_int(q, "id")), fa_result_json))))
@@ -415,6 +422,8 @@ fn forge_app(s, sign) = httpd_app([
     httpd_route("POST", "/api/projects/<id:int>/runs", fn(q) => fa_api(s, q, fn(w) => fa_run_add(q, w))),
     httpd_route("GET", "/api/runs", fn(q) => fa_api(s, q, fn(w) => httpd_json(200, json_write(jv_arr(fa_map(st_runs(auth_handle(q.env, w)), fa_run_json)))))),
     httpd_route("GET", "/api/runs/<id:int>/results", fn(q) => fa_api(s, q, fn(w) => fa_results(q, w))),
+        httpd_route("GET", "/api/logs/<hash:str>", fn(q) => fa_api(s, q, fn(w) => fa_log(q, w))),
+        httpd_route("GET", "/app/logs/<hash:str>", fn(q) => fa_in(s, q, fn(w) => fa_log_page(q, w))),
     httpd_route("POST", "/api/comparisons", fn(q) => fa_api(s, q, fn(w) => fa_compare(q, w))),
     httpd_route("GET", "/api/comparisons/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_report(q, w))),
     httpd_route("GET", "/api/comparisons/<id:int>/report", fn(q) => fa_api(s, q, fn(w) => fa_signed(q, w, sign))),
