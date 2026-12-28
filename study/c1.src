@@ -1,0 +1,5 @@
+## c1.src -- a program that only uses std/deflate cannot have a whole certificate: two laws of the library are not proven
+##   lume build --cert c1.src -o c1
+use std/deflate
+
+print count(gzip_str("hello"))

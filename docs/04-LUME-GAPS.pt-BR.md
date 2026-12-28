@@ -39,6 +39,16 @@ Entrega instalada: `lume 1.3.0`, `2026.52.1 (df4d069f)`; o estudo rodou na `2026
 - **O que não fazemos:** o parâmetro não virou `int` para agradar o provador. As duas leis saíram de `core/rules.src` com um comentário e o número da issue, a regra fica garantida por teste (`test_gap_states`), e voltam como estão escritas quando a issue fechar.
 - **Pronto quando:** `lume prove study/l2.src` responde `proven` nas duas.
 
+### 4. Um programa que usa `std/deflate` não consegue certificado inteiro: duas leis da biblioteca não se provam — [#17](https://github.com/OmegaSoftDLL/LumeForge/issues/17)
+
+- **Programa:** `study/c1.src`
+- **Comando:** `lume build --cert study/c1.src -o c1`
+- **Esperado:** status 0, certificado inteiro.
+- **Aconteceu:** status 3; `not proven, in modules of the library of Lume: inflate_gives_the_bytes_of_the_stream, deflate_stands_for_its_input`. `lume prove` no próprio `deflate.src` dá as duas como `runtime_checked` e as outras 19 como `proven`. Visto na 2026.52.3.
+- **Por que importa:** o LumeForge recebe projetos em `.tar.gz`. Com a #12 fechada, `lume build --cert api/main.src` prova todos os contratos e leis do LumeForge; o certificado só é recusado por essas duas leis da biblioteca.
+- **O que não fazemos:** não usamos `--except=...` para chamar o certificado de inteiro, nem tiramos o gzip do produto. O certificado do servidor espera esta issue.
+- **Pronto quando:** `lume build --cert study/c1.src -o c1` termina com status 0.
+
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 
 Rodamos de novo os programas das issues que nos bloqueiam: [#1](https://github.com/OmegaSoftDLL/LumeForge/issues/1) (`lume check` dentro do confinamento: `native bundling cannot copy source`), [#12](https://github.com/OmegaSoftDLL/LumeForge/issues/12) e [#15](https://github.com/OmegaSoftDLL/LumeForge/issues/15) deram o mesmo resultado da 2026.52.1. A suíte do LumeForge passa inteira na 2026.52.2.
