@@ -14,22 +14,24 @@
 use std/confine
 use std/text
 
-fn red_len(xs) -> int = match xs
+## the box of std/confine as far as we read it: the folder the program is run in
+type RedBox = {dir: str}
+fn red_len(xs: [str]) -> int = match xs
     Nil        => 0
     Cons(_, t) => 1 + red_len(t)
-fn red_take(xs, n: int) = if n <= 0 then Nil else match xs
+fn red_take(xs: [str], n: int) = if n <= 0 then Nil else match xs
     Nil        => Nil
     Cons(h, t) => Cons(h, red_take(t, n - 1))
-fn red_drop(xs, n: int) = if n <= 0 then xs else match xs
+fn red_drop(xs: [str], n: int) = if n <= 0 then xs else match xs
     Nil        => Nil
     Cons(_, t) => red_drop(t, n - 1)
-fn red_join(a, b) = match a
+fn red_join(a: [str], b: [str]) = match a
     Nil        => b
     Cons(h, t) => Cons(h, red_join(t, b))
-fn red_without(xs, from: int, size: int) = red_join(red_take(xs, from), red_drop(xs, from + size))
+fn red_without(xs: [str], from: int, size: int) = red_join(red_take(xs, from), red_drop(xs, from + size))
 ## the first piece of `size` lines that can go: {hit, xs}. Large pieces are tried side by side; a piece of 8 lines or fewer is tried
 ## from every line, so a function of three lines goes whole wherever it begins
-fn red_try(xs, fails, size: int, from: int, len: int) =
+fn red_try(xs: [str], fails: fn([str]) -> bool, size: int, from: int, len: int) =
     if from >= len then
         {hit: false, xs: xs}
     else
@@ -38,7 +40,7 @@ fn red_try(xs, fails, size: int, from: int, len: int) =
             {hit: true, xs: c}
         else
             red_try(xs, fails, size, from + (if size <= 8 then 1 else size), len)
-fn red_loop(xs, fails, size: int) =
+fn red_loop(xs: [str], fails: fn([str]) -> bool, size: int) =
     let len = red_len(xs) in
     if len <= 1 then
         xs
@@ -51,27 +53,27 @@ fn red_loop(xs, fails, size: int) =
         else
             red_loop(xs, fails, if size <= 8 then size - 1 else size / 2)
 ## the small pieces again, from 8 lines down, until a whole round takes nothing: what a round took may let a larger piece go
-fn red_small(xs, fails) =
+fn red_small(xs: [str], fails: fn([str]) -> bool) =
     let n = red_len(xs) in
     let ys = if n <= 1 then xs else red_loop(xs, fails, if n - 1 < 8 then n - 1 else 8) in
     if red_len(ys) < n then
         red_small(ys, fails)
     else
         ys
-fn red_shrink(lines, fails) =
+fn red_shrink(lines: [str], fails: fn([str]) -> bool) =
     if not fails(lines) then
         lines
     else
         let n = red_len(lines) in
         red_small(red_loop(lines, fails, if n >= 2 then n / 2 else 1), fails)
-fn red_text(lines) -> str = str_join(lines, "\n") + "\n"
-fn red_fails_with(box, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+fn red_text(lines: [str]) -> str = str_join(lines, "\n") + "\n"
+fn red_fails_with(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
     fn(lines) => let w = fs_write_sync(box.dir + "/" + path, red_text(lines)) in
         let r = confine_run_in(box, lume, [command, path], "", {confine_limits(ms) with read: [home]}) in
         let said = r.out + r.err in
         w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
 ## the file `path` of a box that already holds the program: it alone is made smaller, the other files stay as they are
-fn red_in_box(box, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+fn red_in_box(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
     let source = fs_read_file(box.dir + "/" + path) in
     let lines = str_lines(source) in
     let fails = red_fails_with(box, path, lume, home, command, code, text, ms) in
@@ -90,10 +92,10 @@ fn red_program(source: str, lume: str, home: str, command: str, code: str, text:
         let z = confine_box_close(box) in
         r
 ## --- tests: the question is played by a function, so no tool is run -------------------------------------------------------------------
-fn rt_has(xs, w: str) -> bool = match xs
+fn rt_has(xs: [str], w: str) -> bool = match xs
     Nil        => false
     Cons(h, t) => h == w or rt_has(t, w)
-fn rt_lines(n: int, acc) = if n <= 0 then acc else rt_lines(n - 1, Cons("line " + str(n), acc))
+fn rt_lines(n: int, acc: [str]) = if n <= 0 then acc else rt_lines(n - 1, Cons("line " + str(n), acc))
 fn rt_is(got: str, want: str) -> bool =
     if got == want then
         true
@@ -108,8 +110,8 @@ fn test_four_hundred_lines_come_back_as_the_two_that_matter() =
           "line 37;line 311 | line 400 | 9 | line 4;line 5;line 6 | only")
 
 ## functions of three lines after one line of heading: a function that lost a line is another failure, so it goes whole or stays
-fn rt_n(xs, a: int) -> int = (if rt_has(xs, "line " + str(a)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 1)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 2)) then 1 else 0)
-fn rt_whole(xs, a: int, last: int) -> bool =
+fn rt_n(xs: [str], a: int) -> int = (if rt_has(xs, "line " + str(a)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 1)) then 1 else 0) + (if rt_has(xs, "line " + str(a + 2)) then 1 else 0)
+fn rt_whole(xs: [str], a: int, last: int) -> bool =
     if a > last then
         true
     else

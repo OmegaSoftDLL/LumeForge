@@ -9,7 +9,7 @@ use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
 
-fn cmp_verdicts(cases, rb, ra) = match cases
+fn cmp_verdicts(cases: [StCase], rb: [StResult], ra: [StResult]) = match cases
     Nil        => Nil
     Cons(c, t) => Cons({item: c.number, verdict: core_verdict_name(core_verdict(st_outcome(rb, c.number), st_outcome(ra, c.number)))}, cmp_verdicts(t, rb, ra))
 fn cmp_no(err: str) = {ok: false, err: err, number: 0}
@@ -36,7 +36,7 @@ fn cmt_is(got: str, want: str) -> bool =
     else
         let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
         false
-fn cmt_vs(vs) = match vs
+fn cmt_vs(vs: [StVerdict]) = match vs
     Nil        => ""
     Cons(h, t) => str(h.item) + ":" + h.verdict + " " + cmt_vs(t)
 fn cmt_case(h: FdbTeam, command: str) = (st_case_add(h, "free", 1, "tree", command, "pass", "", "")).number

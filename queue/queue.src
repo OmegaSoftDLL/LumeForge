@@ -23,21 +23,21 @@ fn q_of_run(rows: FdbRows, tenant: str, run: str) -> int = match rows
     Cons(h, t) => match h
         [_, tn, rn, _, _, _, _] => (if tn == tenant and rn == run then 1 else 0) + q_of_run(t, tenant, run)
         _                       => q_of_run(t, tenant, run)
-fn q_put_items(d: FdbTable, tenant: str, run: str, items, n: int) = match items
+fn q_put_items(d: FdbTable, tenant: str, run: str, items: [int], n: int) = match items
     Nil        => d
     Cons(h, t) => q_put_items(persist_put(d, [str(n), tenant, run, str(h), "ready", "", "0"]), tenant, run, t, n + 1)
-fn q_put_in(d: FdbTable, tenant: str, run: str, items) =
+fn q_put_in(d: FdbTable, tenant: str, run: str, items: [int]) =
     let rows = persist_rows(d) in
     if q_of_run(rows, tenant, run) > 0 then
         d
     else
         q_put_items(d, tenant, run, items, list_len(rows) + 1)
-fn q_put_run(db: FdbData, h: FdbTeam, run: int, items) -> int =
+fn q_put_run(db: FdbData, h: FdbTeam, run: int, items: [int]) -> int =
     let t = q_table(db) in
     if t.ok != 1 or h.number < 1 then 0 - 1
     else let c = persist_change(t, fn(d) => q_put_in(d, str(h.number), str(run), items)) in if c.ok == 1 then q_of_run(persist_rows(c), str(h.number), str(run)) else 0 - 1
 
-fn q_numbers(cs) = match cs
+fn q_numbers(cs: [StCase]) = match cs
     Nil        => Nil
     Cons(h, t) => Cons(h.number, q_numbers(t))
 fn q_no_run(err: str) = {ok: false, err: err, run: 0, jobs: 0}
@@ -50,17 +50,17 @@ fn q_start_run(db: FdbData, h: FdbTeam, project: int, delivery: str, by: int) =
         if run < 1 then q_no_run("the run was not written")
         else let n = q_put_run(db, h, run, q_numbers(cases)) in if n < 0 then q_no_run("the jobs of run " + str(run) + " were not written") else {ok: true, err: "", run: run, jobs: n}
 
-fn q_free(row, now: int) -> bool = match row
+fn q_free(row: [str], now: int) -> bool = match row
     [_, _, _, _, "ready", _, _]     => core_job_free(false, 0, now)
     [_, _, _, _, "taken", _, until] => core_job_free(true, toint(until), now)
     _                               => false
-fn q_fits(row, fits) -> bool = match row
+fn q_fits(row: [str], fits: fn(int, int) -> bool) -> bool = match row
     [_, tn, rn, _, _, _, _] => fits(toint(tn), toint(rn))
     _                       => false
-fn q_first_free(rows: FdbRows, now: int, fits) = match rows
+fn q_first_free(rows: FdbRows, now: int, fits: fn(int, int) -> bool) = match rows
     Nil        => Nil
     Cons(h, t) => if q_free(h, now) and q_fits(h, fits) then h else q_first_free(t, now, fits)
-fn q_take_in(d: FdbTable, claim: str, now: int, lease: int, fits) = match q_first_free(persist_rows(d), now, fits)
+fn q_take_in(d: FdbTable, claim: str, now: int, lease: int, fits: fn(int, int) -> bool) = match q_first_free(persist_rows(d), now, fits)
     [n, tn, rn, it, _, _, _] => persist_put(d, [n, tn, rn, it, "taken", claim, str(now + lease)])
     _                        => persist_refuse(d, "empty")
 fn q_nothing(err: str) = {ok: false, err: err, number: 0, tenant: 0, run: 0, item: 0, claim: ""}
@@ -74,7 +74,7 @@ fn q_mine(rows: FdbRows, claim: str) = match rows
         _                                => q_mine(t, claim)
 ## the claim is the taker and a moment no other take has: what proves, at q_done, that the job is still this taker's
 ## fits(tenant, run): whether this taker can do the jobs of that run (a runner does those of the delivery of Lume it has)
-fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits) =
+fn q_take_for(db: FdbData, taker: str, now: int, lease: int, fits: fn(int, int) -> bool) =
     let t = q_table(db) in
     let claim = taker + "#" + str(os_getpid()) + "." + str(os_monotonic_ns()) in
     if t.ok != 1 then q_nothing(t.err)
@@ -166,7 +166,7 @@ fn test_a_run_is_queued_once_and_taken_in_order() =
 ## two programs take from one queue at once: every job is taken by exactly one of them
 fn qt_drain(db: FdbData, f: str, n: int) -> int = let j = q_take(db, "p", os_unix_time(), 60) in
     if not j.ok then n else let z = fs_append_sync(f, str(j.number) + "\n") in let d = q_done(db, j.number, j.claim) in qt_drain(db, f, n + 1)
-fn qt_sum(xs) -> int = match xs
+fn qt_sum(xs: [int]) -> int = match xs
     Nil        => 0
     Cons(h, t) => toint(h) + qt_sum(t)
 fn test_two_takers_never_take_the_same_job() =

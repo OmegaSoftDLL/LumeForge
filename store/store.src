@@ -10,6 +10,16 @@ use std/table
 use ../core/rules
 use ../forgedb/forgedb
 
+## what the lists of this module hold: one type for each kind of line, written where it is made and where it is read
+type StCase = {number: int, tree: str, command: str, expect: str, code: str, text: str}
+type StRun = {number: int, project: int, delivery: str}
+type StResult = {item: int, attempt: int, tool_ok: bool, outcome: str, ms: int, log: str}
+type StVerdict = {item: int, verdict: str}
+type StSig = {gap: int, code: str, text: str}
+type StHook = {number: int, url: str, key: str, state: str}
+type StGap = {number: int, title: str, text: str, done_when: str, issue: str}
+type StGapState = {delivery: str, state: str, run: int}
+type StEvent = {number: int, at: int, who: str, from: str, what: str}
 fn st_col(name: str, type: str) = {name: name, type: type}
 fn st_tenant_def() = fdb_def("tenant", [st_col("slug", "str"), st_col("number", "int"), st_col("name", "str"), st_col("plan", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 fn st_member_def() = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
@@ -215,7 +225,7 @@ fn st_project(h: FdbTeam, number: int) =
     else
         st_project_row(t, number)
 
-fn st_cases_of(rows: FdbRows, project: str) = match rows
+fn st_cases_of(rows: FdbRows, project: str) -> [StCase] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, p, tree, command, expect, code, text, "active", _] => if p == project then
@@ -223,7 +233,7 @@ fn st_cases_of(rows: FdbRows, project: str) = match rows
             else
                 st_cases_of(t, project)
         _                                                      => st_cases_of(t, project)
-fn st_cases(h: FdbTeam, project: int) =
+fn st_cases(h: FdbTeam, project: int) -> [StCase] =
     let t = fdb_table(h, st_case_def()) in
     if t.ok != 1 then
         Nil
@@ -247,14 +257,19 @@ fn st_run_add(h: FdbTeam, project: int, delivery: str, by: int) -> int =
     let t = fdb_table(h, st_run_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(project), delivery, str(by), str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_runs_of(rows: FdbRows) = match rows
+fn st_runs_of(rows: FdbRows) -> [StRun] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, p, delivery, _, _] => Cons({number: toint(n), project: toint(p), delivery: delivery}, st_runs_of(t))
         _                      => st_runs_of(t)
-fn st_runs(h: FdbTeam) = let t = fdb_table(h, st_run_def()) in if t.ok != 1 then Nil else st_runs_of(persist_rows(t))
+fn st_runs(h: FdbTeam) -> [StRun] =
+    let t = fdb_table(h, st_run_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_runs_of(persist_rows(t))
 
-fn so_cases(cs) = match cs
+fn so_cases(cs: [StCase]) = match cs
     Nil        => ""
     Cons(h, t) => str(h.number) + ":" + h.command + "/" + h.expect + " " + so_cases(t)
 fn test_cases_and_runs_of_a_project() =
@@ -310,22 +325,22 @@ fn st_attempts(rows: FdbRows, item: str) -> int = match rows
 fn st_result_add(h: FdbTeam, run: int, item: int, tool_ok: bool, outcome: str, ms: int, log: str) -> bool =
     let t = fdb_table(fdb_run(h, run), st_result_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(item), str(st_attempts(persist_rows(d), str(item)) + 1), (if tool_ok then "1" else "0"), outcome, str(ms), log, str(os_unix_time())])).ok == 1
-fn st_results_of(rows: FdbRows) = match rows
+fn st_results_of(rows: FdbRows) -> [StResult] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [i, a, ok, outcome, ms, log, _] => Cons({item: toint(i), attempt: toint(a), tool_ok: ok == "1", outcome: outcome, ms: toint(ms), log: log}, st_results_of(t))
         _                               => st_results_of(t)
-fn st_results(h: FdbTeam, run: int) =
+fn st_results(h: FdbTeam, run: int) -> [StResult] =
     let t = fdb_table(fdb_run(h, run), st_result_def()) in
     if t.ok != 1 then
         Nil
     else
         st_results_of(persist_rows(t))
-fn st_count_of(rs, item: int, outcome: str) -> int = match rs
+fn st_count_of(rs: [StResult], item: int, outcome: str) -> int = match rs
     Nil        => 0
     Cons(h, t) => (if h.item == item and h.outcome == outcome then 1 else 0) + st_count_of(t, item, outcome)
 ## the outcome of a case in the results of a run: 0 not run, 1 pass, 2 fail, 3 flaky (core_outcome)
-fn st_outcome(rs, item: int) -> int = core_outcome(st_count_of(rs, item, "pass"), st_count_of(rs, item, "fail"))
+fn st_outcome(rs: [StResult], item: int) -> int = core_outcome(st_count_of(rs, item, "pass"), st_count_of(rs, item, "fail"))
 
 ## the verdicts of a comparison, written whole in one change over what an unfinished one left; then its row. vs: [{item, verdict}]
 fn st_verdicts_drop(d: FdbTable, rows: FdbRows, c: str) = match rows
@@ -333,16 +348,16 @@ fn st_verdicts_drop(d: FdbTable, rows: FdbRows, c: str) = match rows
     Cons(h, t) => match h
         [k, i, _] => st_verdicts_drop(if k == c then persist_del(d, [k, i]) else d, t, c)
         _         => st_verdicts_drop(d, t, c)
-fn st_verdicts_put(d: FdbTable, vs, c: str) = match vs
+fn st_verdicts_put(d: FdbTable, vs: [StVerdict], c: str) = match vs
     Nil        => d
     Cons(h, t) => st_verdicts_put(persist_put(d, [c, str(h.item), h.verdict]), t, c)
-fn st_count_v(vs, name: str) -> int = match vs
+fn st_count_v(vs: [StVerdict], name: str) -> int = match vs
     Nil        => 0
     Cons(h, t) => (if h.verdict == name then 1 else 0) + st_count_v(t, name)
-fn st_comparison_row(n: int, before: int, after: int, vs) = [str(n), str(before), str(after), str(st_count_v(vs, "regressed")), str(st_count_v(vs, "fixed")), str(st_count_v(vs, "same-pass")),
+fn st_comparison_row(n: int, before: int, after: int, vs: [StVerdict]) = [str(n), str(before), str(after), str(st_count_v(vs, "regressed")), str(st_count_v(vs, "fixed")), str(st_count_v(vs, "same-pass")),
     str(st_count_v(vs, "same-fail")), str(st_count_v(vs, "flaky")), str(st_count_v(vs, "broken-before")), str(st_count_v(vs, "not-judged")), str(os_unix_time())]
 ## the number of the comparison, 0 when it could not be written
-fn st_comparison_add(h: FdbTeam, before: int, after: int, vs) -> int =
+fn st_comparison_add(h: FdbTeam, before: int, after: int, vs: [StVerdict]) -> int =
     let ct = fdb_table(h, st_comparison_def()) in
     let n = (if ct.ok == 1 then list_len(persist_rows(ct)) + 1 else 0) in
     let vt = fdb_table(fdb_run(h, after), st_verdict_def()) in
@@ -361,12 +376,12 @@ fn st_comparison(h: FdbTeam, number: int) =
         st_no_comparison()
     else
         st_comparison_of(t, number)
-fn st_verdicts_of(rows: FdbRows, c: str) = match rows
+fn st_verdicts_of(rows: FdbRows, c: str) -> [StVerdict] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [k, i, v] => if k == c then Cons({item: toint(i), verdict: v}, st_verdicts_of(t, c)) else st_verdicts_of(t, c)
         _         => st_verdicts_of(t, c)
-fn st_verdicts(h: FdbTeam, c) =
+fn st_verdicts(h: FdbTeam, c) -> [StVerdict] =
     let t = fdb_table(fdb_run(h, c.after), st_verdict_def()) in
     if (not c.ok) or t.ok != 1 then
         Nil
@@ -407,12 +422,12 @@ fn st_audit_def() = fdb_def("audit_event", [st_col("number", "int"), st_col("at"
 fn st_audit_add(h: FdbTeam, who: str, from: str, what: str) -> bool =
     let t = fdb_table(h, st_audit_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(os_unix_time()), who, from, what])).ok == 1
-fn st_audit_of(rows: FdbRows) = match rows
+fn st_audit_of(rows: FdbRows) -> [StEvent] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, at, who, from, what] => Cons({number: toint(n), at: toint(at), who: who, from: from, what: what}, st_audit_of(t))
         _                        => st_audit_of(t)
-fn st_audit(h: FdbTeam) =
+fn st_audit(h: FdbTeam) -> [StEvent] =
     let t = fdb_table(h, st_audit_def()) in
     if t.ok != 1 then
         Nil
@@ -424,12 +439,17 @@ fn st_sig_def() = fdb_def("error_signature", [st_col("number", "int"), st_col("g
 fn st_sig_add(h: FdbTeam, gap: int, code: str, text: str) -> bool =
     let t = fdb_table(h, st_sig_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), str(gap), code, text])).ok == 1
-fn st_sigs_of(rows: FdbRows) = match rows
+fn st_sigs_of(rows: FdbRows) -> [StSig] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [_, gap, code, text] => Cons({gap: toint(gap), code: code, text: text}, st_sigs_of(t))
         _                    => st_sigs_of(t)
-fn st_sigs(h: FdbTeam) = let t = fdb_table(h, st_sig_def()) in if t.ok != 1 then Nil else st_sigs_of(persist_rows(t))
+fn st_sigs(h: FdbTeam) -> [StSig] =
+    let t = fdb_table(h, st_sig_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_sigs_of(persist_rows(t))
 
 ## --- a request to make the program of a case smaller (reduce): asked, then done (the smaller program kept by its hash) or no (and why)
 fn st_shrink_def() = fdb_def("shrink", [st_col("number", "int"), st_col("item", "int"), st_col("delivery", "str"), st_col("state", "str"), st_col("before", "int"), st_col("after", "int"), st_col("source", "str"), st_col("note", "str")], 1)
@@ -464,12 +484,17 @@ fn st_hook_add(h: FdbTeam, url: str, key: str) -> int =
     let t = fdb_table(h, st_hook_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), url, key, "on", str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_hooks_of(rows: FdbRows) = match rows
+fn st_hooks_of(rows: FdbRows) -> [StHook] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, url, key, state, _] => Cons({number: toint(n), url: url, key: key, state: state}, st_hooks_of(t))
         _                          => st_hooks_of(t)
-fn st_hooks(h: FdbTeam) = let t = fdb_table(h, st_hook_def()) in if t.ok != 1 then Nil else st_hooks_of(persist_rows(t))
+fn st_hooks(h: FdbTeam) -> [StHook] =
+    let t = fdb_table(h, st_hook_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_hooks_of(persist_rows(t))
 fn st_hook_off_in(d: FdbTable, number: int) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, url, key, "on", at]} => persist_put(d, [n, url, key, "off", at])
     _                                        => persist_refuse(d, "no such hook that is on")
@@ -495,7 +520,7 @@ fn st_signin_clear(h: FdbTeam, email: str) -> bool =
     let t = fdb_table(h, st_signin_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_del(d, [email])).ok == 1
 
-fn so_vs(vs) = match vs
+fn so_vs(vs: [StVerdict]) = match vs
     Nil        => ""
     Cons(h, t) => str(h.item) + ":" + h.verdict + " " + so_vs(t)
 fn test_results_attempts_and_a_comparison() =
@@ -528,12 +553,17 @@ fn st_gap_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) -> 
     let t = fdb_table(h, st_gap_def()) in
     if t.ok != 1 then 0
     else let c = persist_change(t, fn(d) => persist_put(d, [str(list_len(persist_rows(d)) + 1), title, text, done_when, issue, str(os_unix_time())])) in if c.ok == 1 then list_len(persist_rows(c)) else 0
-fn st_gaps_of(rows: FdbRows) = match rows
+fn st_gaps_of(rows: FdbRows) -> [StGap] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [n, title, text, done_when, issue, _] => Cons({number: toint(n), title: title, text: text, done_when: done_when, issue: issue}, st_gaps_of(t))
         _                                     => st_gaps_of(t)
-fn st_gaps(h: FdbTeam) = let t = fdb_table(h, st_gap_def()) in if t.ok != 1 then Nil else st_gaps_of(persist_rows(t))
+fn st_gaps(h: FdbTeam) -> [StGap] =
+    let t = fdb_table(h, st_gap_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_gaps_of(persist_rows(t))
 fn st_gap_link(h: FdbTeam, gap: int, item: int) -> bool =
     let t = fdb_table(h, st_gap_case_def()) in
     t.ok == 1 and persist_set(t, [str(gap), str(item)]).ok == 1
@@ -553,7 +583,7 @@ fn st_gap_items(h: FdbTeam, gap: int) =
 fn st_gap_state_set(h: FdbTeam, gap: int, delivery: str, state: str, run: int) -> bool =
     let t = fdb_table(h, st_gap_state_def()) in
     t.ok == 1 and persist_set(t, [str(gap), delivery, state, str(run)]).ok == 1
-fn st_gap_states_of(rows: FdbRows, gap: str) = match rows
+fn st_gap_states_of(rows: FdbRows, gap: str) -> [StGapState] = match rows
     Nil        => Nil
     Cons(h, t) => match h
         [g, delivery, state, run] => if g == gap then
@@ -561,7 +591,7 @@ fn st_gap_states_of(rows: FdbRows, gap: str) = match rows
             else
                 st_gap_states_of(t, gap)
         _                         => st_gap_states_of(t, gap)
-fn st_gap_states(h: FdbTeam, gap: int) =
+fn st_gap_states(h: FdbTeam, gap: int) -> [StGapState] =
     let t = fdb_table(h, st_gap_state_def()) in
     if t.ok != 1 then
         Nil

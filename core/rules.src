@@ -214,7 +214,7 @@ fn core_gap_state_name(s: int) -> str =
         "not-known"
 
 ## is the version a before the version b? By their numbers, part by part: 2026.52 < 2026.52.1 < 2026.100
-fn core_parts_less(a, b) -> bool = match a
+fn core_parts_less(a: [str], b: [str]) -> bool = match a
     Nil         => b != Nil
     Cons(x, xs) => match b
         Nil         => false

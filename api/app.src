@@ -135,7 +135,7 @@ fn fa_api(s, q: AuthAsked, f) =
     else
         fa_err(401, "sign in first, or send a token")
 fn fa_json(s, q: AuthAsked, f) = fa_api(s, q, fn(w) => httpd_json(200, json_write(f(w))))
-fn fa_event_json(e) = jv_obj([jv_field("number", jv_int(e.number)), jv_field("at", jv_int(e.at)), jv_field("who", jv_str(e.who)), jv_field("from", jv_str(e.from)), jv_field("what", jv_str(e.what))])
+fn fa_event_json(e: StEvent) = jv_obj([jv_field("number", jv_int(e.number)), jv_field("at", jv_int(e.at)), jv_field("who", jv_str(e.who)), jv_field("from", jv_str(e.from)), jv_field("what", jv_str(e.what))])
 fn fa_audit(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then
         fa_err(403, "your role does not allow this")
@@ -148,7 +148,7 @@ fn fa_token_new(q: AuthAsked, w: CoreWho) =
     else if key == "" then fa_down("the token was not written")
     else httpd_json(201, json_write(jv_obj([jv_field("token", jv_str(key))])))
 fn fa_down(err: str) = let z = os_fd_write(2, "lumeforge: " + err + "\n") in fa_err(503, "something failed on our side")
-fn fa_case_json(c) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("command", jv_str(c.command)), jv_field("expect", jv_str(c.expect)), jv_field("code", jv_str(c.code)),
+fn fa_case_json(c: StCase) = jv_obj([jv_field("number", jv_int(c.number)), jv_field("command", jv_str(c.command)), jv_field("expect", jv_str(c.expect)), jv_field("code", jv_str(c.code)),
                              jv_field("text", jv_str(c.text)), jv_field("tree", jv_str(c.tree))])
 fn fa_cases(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
@@ -287,9 +287,9 @@ fn fa_shrink(q: AuthAsked, w: CoreWho) =
                                             jv_field("after", jv_int(s.after)), jv_field("source", jv_str(if s.source == "" then "" else fdb_blob_get(h, s.source).data)), jv_field("note", jv_str(s.note))])))
 
 ## --- results and comparisons, for the team ----------------------------------------------------------------------------------------------
-fn fa_result_json(r) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
+fn fa_result_json(r: StResult) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
 ## --- hooks: the addresses a team wants told when a run of its ends. Who manages the team writes and reads them -------------------------
-fn fa_hook_json(k) = jv_obj([jv_field("number", jv_int(k.number)), jv_field("url", jv_str(k.url)), jv_field("state", jv_str(k.state))])
+fn fa_hook_json(k: StHook) = jv_obj([jv_field("number", jv_int(k.number)), jv_field("url", jv_str(k.url)), jv_field("state", jv_str(k.state))])
 fn fa_hook_line_json(l) = jv_obj([jv_field("number", jv_int(l.number)), jv_field("state", jv_str(l.state)), jv_field("tries", jv_int(l.tries)), jv_field("status", jv_int(l.status)), jv_field("note", jv_str(l.note))])
 fn fa_hook_add(q: AuthAsked, w: CoreWho) =
     if not core_may_manage(w.role) then fa_err(403, "your role does not allow this")
@@ -343,7 +343,7 @@ fn fa_compare(q: AuthAsked, w: CoreWho) =
         else if r.err == "project" then fa_err(422, "the two runs are of two projects")
         else if r.err == "same" then fa_err(422, "a run is not compared with itself")
         else fa_down(r.err)
-fn fa_verdict_json(v) = jv_obj([jv_field("case", jv_int(v.item)), jv_field("verdict", jv_str(v.verdict))])
+fn fa_verdict_json(v: StVerdict) = jv_obj([jv_field("case", jv_int(v.item)), jv_field("verdict", jv_str(v.verdict))])
 fn fa_report(q: AuthAsked, w: CoreWho) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if not r.ok then fa_err(404, "no such comparison")
@@ -374,7 +374,7 @@ fn fa_sig_add(q: AuthAsked, w: CoreWho) =
         else if e == "long" then fa_err(422, "200 characters at most for the code and for the text") else if slice(e, 0, 9) == "pattern: " then fa_err(422, "the text after re: is not a regular expression: " + slice(e, 9, count(e))) else fa_down(e)
 fn fa_answers(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(ans_find(auth_handle(q.env, w), httpd_form(q, "message")), fa_gap_json))))
 fn fa_int_json(i: int) = jv_int(i)
-fn fa_state_json(s) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
+fn fa_state_json(s: StGapState) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
                             jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
 fn fa_gaps(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))

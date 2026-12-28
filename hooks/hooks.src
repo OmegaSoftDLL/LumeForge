@@ -20,7 +20,7 @@ use ../store/store
 fn hk_char_ok(c: int) -> bool = c > 32 and c < 127
 fn hk_chars_ok(s: str, i: int) -> bool = i >= count(s) or hk_char_ok(ord_at(s, i)) and hk_chars_ok(s, i + 1)
 fn hk_url_ok(url: str) -> bool = count(url) > 8 and count(url) <= 500 and slice(url, 0, 8) == "https://" and hk_chars_ok(url, 0)
-fn hk_on(hooks) = match hooks
+fn hk_on(hooks: [StHook]) -> [StHook] = match hooks
     Nil        => Nil
     Cons(k, t) => if k.state == "on" then Cons(k, hk_on(t)) else hk_on(t)
 fn hk_no(err: str) = {err: err, number: 0, key: ""}
@@ -32,13 +32,13 @@ fn hk_add(h: FdbTeam, url: str) =
         if n > 0 then {err: "", number: n, key: key} else hk_no("the address was not written")
 
 fn hk_sign(key: str, at: int, body: str) -> str = hmac_sha256(key, str(at) + "." + body)
-fn hk_count(rs, outcome: str) -> int = match rs
+fn hk_count(rs: [StResult], outcome: str) -> int = match rs
     Nil        => 0
     Cons(r, t) => (if r.outcome == outcome then 1 else 0) + hk_count(t, outcome)
 fn hk_body(run, pass: int, fail: int) -> str =
     json_write(jv_obj([jv_field("event", jv_str("run.ended")), jv_field("run", jv_int(run.number)), jv_field("project", jv_int(run.project)), jv_field("delivery", jv_str(run.delivery)), jv_field("pass", jv_int(pass)),
                        jv_field("fail", jv_int(fail))]))
-fn hk_put_all(d: FdbTable, tenant: str, hooks, body: str, now: str, n: int) = match hooks
+fn hk_put_all(d: FdbTable, tenant: str, hooks: [StHook], body: str, now: str, n: int) = match hooks
     Nil        => d
     Cons(k, t) => hk_put_all(persist_put(d, [str(n), tenant, str(k.number), body, "pending", "0", now, "0", "", now]), tenant, t, body, now, n + 1)
 fn hk_run_ended(db: FdbData, h: FdbTeam, run: int) -> int =
@@ -69,7 +69,7 @@ fn hk_kv(k: str, v: str) = {k: k, v: v}
 fn hk_post(url: str, headers, body: str) = http_request_policy("POST", url, headers, body, {http_policy(5000, 65536, "https+public") with redirects: 0})
 ## the wait before the next try, in seconds: a minute, five, half an hour, two hours
 fn hk_wait(tries: int) -> int = if tries <= 1 then 60 else if tries == 2 then 300 else if tries == 3 then 1800 else 7200
-fn hk_find(hooks, number: int) = match hooks
+fn hk_find(hooks: [StHook], number: int) -> StHook = match hooks
     Nil        => {number: 0, url: "", key: "", state: ""}
     Cons(k, t) => if k.number == number then k else hk_find(t, number)
 fn hk_due(rows: FdbRows, now: int) = match rows

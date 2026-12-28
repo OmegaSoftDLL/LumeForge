@@ -37,10 +37,10 @@ fn ans_text_in(message: str, text: str) -> bool =
         let r = re_search_max(ans_pattern(text), message, 100000) in
         r.start >= 0 and not r.limit
 fn ans_holds(message: str, s) -> bool = (s.code == "" or str_find(message, s.code, 0) >= 0) and (s.text == "" or ans_text_in(message, s.text))
-fn ans_hit(sigs, gap: int, message: str) -> bool = match sigs
+fn ans_hit(sigs: [StSig], gap: int, message: str) -> bool = match sigs
     Nil        => false
     Cons(s, t) => s.gap == gap and ans_holds(message, s) or ans_hit(t, gap, message)
-fn ans_pick(gs, sigs, message: str) = match gs
+fn ans_pick(gs, sigs: [StSig], message: str) = match gs
     Nil        => Nil
     Cons(g, t) => if ans_hit(sigs, g.number, message) then
             Cons(g, ans_pick(t, sigs, message))

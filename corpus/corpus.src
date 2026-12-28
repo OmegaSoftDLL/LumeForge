@@ -52,7 +52,7 @@ fn corpus_add_case(h: FdbTeam, plan: str, project: int, files, command: str, exp
     else if count(code) > 20 or count(text) > 500 then corpus_no("text")
     else corpus_keep(h, plan, project, files, command, expect, code, text)
 
-fn corpus_lines(lines) = match lines
+fn corpus_lines(lines: [str]) = match lines
     Nil        => Nil
     Cons(l, t) => if count(l) < 66 then
             corpus_lines(t)
@@ -102,7 +102,7 @@ fn cp_is(got: str, want: str) -> bool =
 fn cp_paths(h: FdbTeam, fs) = match fs
     Nil        => ""
     Cons(f, t) => f.path + "=" + (fdb_blob_get(h, f.hash)).data + ";" + cp_paths(h, t)
-fn cp_tree(cs, number: int) -> str = match cs
+fn cp_tree(cs: [StCase], number: int) -> str = match cs
     Nil        => ""
     Cons(c, t) => if c.number == number then c.tree else cp_tree(t, number)
 fn cp_many(n: int) = if n <= 0 then Nil else Cons(corpus_file("f" + str(n) + ".src", "x"), cp_many(n - 1))
