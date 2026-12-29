@@ -125,6 +125,7 @@ fn run_args(command: str, entry: str, each: int, seed: int, modules: str) =
     if command == "build" then ["build", entry, "-o", "out"]
     else if command == "fuzz" and modules == "" then ["fuzz", entry, "--time=" + str(each), "--seed=" + str(seed), "--max=4096"]
     else if command == "fuzz" then ["fuzz", entry, "--time=" + str(each), "--seed=" + str(seed), "--max=4096", "--coverage=" + modules]
+    else if command == "proven" then ["prove", "--strict", entry]
     else if command == "replay" then ["fuzz", entry, "--replay=crash.input"]
     else [command, entry]
 ## the inputs `lume fuzz` kept in the box, each under the name it gave it; only a plain name, and at most 64 KiB
@@ -200,4 +201,4 @@ fn test_the_arguments_of_a_fuzz() =
     a == ["fuzz", "a.src", "--time=30", "--seed=7", "--max=4096", "--coverage=json,csv"] and run_args("replay", "a.src", 0, 7, "") == ["fuzz", "a.src", "--replay=crash.input"] and run_kept(".", "\n         kept in fuzz_a/../../x\n         kept in fuzz_none.input\n", 0) == Nil
 fn test_a_form_and_the_arguments_of_a_tool() =
     run_form([run_kv("claim", "r1#12.5"), run_kv("output", "a b\n{{x}}&=")], "") == "claim=r1%2312.5&output=a%20b%0A%7Bx%7D%26%3D" and str_join(run_args("build", "src/main.src", 0, 1, ""), " ") == "build src/main.src -o out" and
-    str_join(run_args("test", "a.src", 0, 1, ""), " ") == "test a.src"
+    str_join(run_args("test", "a.src", 0, 1, ""), " ") == "test a.src" and str_join(run_args("proven", "a.src", 0, 1, ""), " ") == "prove --strict a.src"

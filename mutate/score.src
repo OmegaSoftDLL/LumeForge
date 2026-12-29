@@ -1,9 +1,9 @@
 ## score.src -- the soundness score: programs with one error put in become cases like any other, in a project of their own, and a run of
 ## that project says of each whether the compiler refused it or accepted it in silence.
 ##
-##   sound_add(h, plan, item, into, max) -> {err, base, made}      the mutants of a case that is checked and expected to pass, at most max of
+##   sound_add(h, plan, item, into, max) -> {err, base, made}      the mutants of a case that is checked or proven and expected to pass, at most max of
 ##        them, kept as cases of the project `into` with the program without error beside them (base). err: "case", "question" (not a
-##        check that passes), "project" (none such, or the one of the case itself: its runs would fail), "nothing" (no line can be
+##        check nor a proof that passes), "project" (none such, or the one of the case itself: its runs would fail), "nothing" (no line can be
 ##        changed), "full" (the plan). made is less than max when the program has fewer or the plan ends
 ##   sound_score(h, run) -> {refused, accepted, not_judged, mutants}     mutants: [{item, origin, kind, line, now, verdict}]
 use ../core/rules
@@ -24,29 +24,29 @@ fn sound_files(h: FdbTeam, lines: [CorpusLine]) -> [CorpusFile] = match lines
 fn sound_len(ms: [StMutant]) -> int = match ms
     Nil        => 0
     Cons(_, t) => 1 + sound_len(t)
-fn sound_cases(h: FdbTeam, plan: str, into: int, base: int, origin: int, path: str, others: [CorpusFile], ms: [MutOne]) -> [StMutant] = match ms
+fn sound_cases(h: FdbTeam, plan: str, into: int, base: int, origin: int, path: str, command: str, others: [CorpusFile], ms: [MutOne]) -> [StMutant] = match ms
     Nil        => Nil
-    Cons(m, t) => let c = corpus_add_case(h, plan, into, Cons(corpus_file(path, m.source), others), "check", "fail", "", "") in
+    Cons(m, t) => let c = corpus_add_case(h, plan, into, Cons(corpus_file(path, m.source), others), command, "fail", "", "") in
         if c.ok then
-            Cons({item: c.number, project: into, base: base, origin: origin, kind: m.kind, line: m.line, now: m.now}, sound_cases(h, plan, into, base, origin, path, others, t))
+            Cons({item: c.number, project: into, base: base, origin: origin, kind: m.kind, line: m.line, now: m.now}, sound_cases(h, plan, into, base, origin, path, command, others, t))
         else
             Nil
-fn sound_make(h: FdbTeam, plan: str, item: int, into: int, max: int, files: [CorpusFile]) -> SoundMade = match files
+fn sound_make(h: FdbTeam, plan: str, item: int, into: int, max: int, command: str, files: [CorpusFile]) -> SoundMade = match files
     Nil              => sound_no("case")
-    Cons(f, others) => let ms = mut_pick(mut_all(f.data), max) in
+    Cons(f, others) => let ms = mut_for(command, f.data, max) in
         if mut_len(ms) == 0 then sound_no("nothing")
-        else let b = corpus_add_case(h, plan, into, files, "check", "pass", "", "") in
+        else let b = corpus_add_case(h, plan, into, files, command, "pass", "", "") in
             if not b.ok then sound_no(b.err)
-            else let made = sound_cases(h, plan, into, b.number, item, f.path, others, ms) in
+            else let made = sound_cases(h, plan, into, b.number, item, f.path, command, others, ms) in
                 if sound_len(made) == 0 then sound_no("full")
                 else if st_mutants_add(h, made) then {err: "", base: b.number, made: sound_len(made)}
                 else sound_no("the mutants were not written")
 fn sound_add(h: FdbTeam, plan: str, item: int, into: int, max: int) -> SoundMade =
     let c = st_case(h, item) in
     if not c.ok then sound_no("case")
-    else if c.command != "check" or c.expect != "pass" then sound_no("question")
+    else if c.command != "check" and c.command != "proven" or c.expect != "pass" then sound_no("question")
     else if into == c.project or not st_project(h, into).ok then sound_no("project")
-    else sound_make(h, plan, item, into, max, sound_files(h, corpus_tree(h, c.tree)))
+    else sound_make(h, plan, item, into, max, c.command, sound_files(h, corpus_tree(h, c.tree)))
 
 fn sound_none() -> StResult = {item: 0, attempt: 0, tool_ok: false, outcome: "", ms: 0, log: ""}
 fn sound_result(rs: [StResult], item: int) -> StResult = match rs

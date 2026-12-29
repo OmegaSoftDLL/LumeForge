@@ -1,0 +1,101 @@
+## play.src -- the playground as an application of the page, in WebAssembly: a program is written, run on a delivery, and what the runner
+## says comes back without the page being left. It speaks to the API of LumeForge only, with the session of who is signed in.
+##   lume build web/play.src --target wasm32-web-dom -o site/      then FORGE_WEB=site: the server gives it at /play/
+## What was typed stays in this browser (web_store) and nowhere else until it is run. The paths and the names of the fields are written
+## here by hand: the client `lume new client` writes cannot be built for a page (issue 52).
+use std/web
+use std/json
+use std/text
+
+type WpDone = {run: int, delivery: str, command: str, passed: bool, ms: int, log: str}
+type WpState = {source: str, command: str, delivery: str, run: int, waits: bool, err: str, done: [WpDone]}
+type Msg = enum Typed(str) | Command(str) | Delivery(str) | Had(str) | Deliveries(any) | Run | Queued(any) | Live(any) | Ask | Answer(any)
+
+fn wp_new() -> WpState = {source: "print \"hello\"\n", command: "run", delivery: "", run: 0, waits: false, err: "", done: Nil}
+fn wp_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
+fn wp_esc(s: str, i: int, acc) -> str =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        wp_esc(s, i + 1, strb_add(acc, if c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 then chr(c) else "%" + wp_hex(c / 16) + wp_hex(c % 16)))
+fn wp_form(st: WpState) -> str = "delivery=" + wp_esc(st.delivery, 0, strb_new()) + "&command=" + st.command + "&source=" + wp_esc(st.source, 0, strb_new())
+fn wp_post(st: WpState) = web_fetch("POST", "/api/plays", [{key: "Content-Type", val: "application/x-www-form-urlencoded"}], wp_form(st), fn(r) => Queued(r))
+## why the service said no: its own words, or that it did not answer
+fn wp_why(r: any) -> str =
+    if r.status == 0 then
+        "the service did not answer"
+    else if r.status == 401 then
+        "sign in first"
+    else
+        let j = json_parse(r.body) in
+        let e = if j.ok then json_str(json_get(j.value, "error")) else "" in
+        if e == "" then
+            "the service said " + str(r.status)
+        else
+            e
+fn wp_last(v) -> str = if json_len(v) == 0 then "" else json_str(json_get(json_at(v, json_len(v) - 1), "delivery"))
+fn wp_deliveries(st: WpState, r: any) =
+    let j = json_parse(r.body) in
+    if r.status == 401 then {st with err: wp_why(r)} else if r.status == 200 and j.ok and st.delivery == "" then {st with delivery: wp_last(j.value)} else st
+fn wp_queued(st: WpState, r: any) =
+    let j = json_parse(r.body) in
+    let n = if r.status == 201 and j.ok then json_int(json_get(j.value, "run")) else 0 in
+    if n > 0 then web_do({st with run: n, err: ""}, [web_socket("run", "/api/runs/" + str(n) + "/live", fn(ev) => Live(ev))]) else {st with waits: false, err: wp_why(r)}
+fn wp_done(run: int, v) -> WpDone = {run: run, delivery: json_str(json_get(v, "delivery")), command: json_str(json_get(v, "command")), passed: json_bool(json_get(v, "passed")), ms: json_int(json_get(v, "ms")), log: json_str(json_get(v, "log"))}
+## the socket of the run says when there is a result; when it cannot be had, the page asks every second
+fn wp_answer(st: WpState, r: any) =
+    let j = json_parse(r.body) in
+    if r.status != 200 or not j.ok then {st with waits: false, err: wp_why(r)}
+    else if not json_bool(json_get(j.value, "done")) then web_do(st, [web_after(1000, Ask)])
+    else {st with waits: false, done: Cons(wp_done(st.run, j.value), st.done)}
+fn wp_update(st: WpState, msg: Msg) = match msg
+    Typed(s)      => web_do({st with source: s, done: Nil}, [web_store("lumeforge.play", s)])
+    Command(s)    => {st with command: s}
+    Delivery(s)   => {st with delivery: s}
+    Had(s)        => if s == "" then st else {st with source: s}
+    Deliveries(r) => wp_deliveries(st, r)
+    Run           => if st.waits then st else web_do({st with waits: true, run: 0, err: ""}, [wp_post(st)])
+    Queued(r)     => wp_queued(st, r)
+    Live(ev)      => if ev.kind != "open" and st.waits then web_do(st, [web_close("run"), web_send(Ask)]) else st
+    Ask           => web_do(st, [web_get("/api/plays/" + str(st.run), fn(r) => Answer(r))])
+    Answer(r)     => wp_answer(st, r)
+fn wp_said(st: WpState) -> str =
+    if st.err != "" then
+        st.err
+    else if st.waits then
+        "Waiting for a runner of " + st.delivery + "…"
+    else
+        ""
+fn wp_end(d: WpDone) -> str = d.command + " on " + d.delivery + (if d.passed then ": it ended well, in " else ": it did not end well, in ") + str(d.ms) + " ms"
+## the answers for the program as it is now, the newest first: one delivery beside the other
+fn wp_one(d: WpDone) = h_section([h_key(str(d.run))], [h_h2([], [h_text(wp_end(d))]), h_el("pre", [], [h_text(d.log)]), h_p([], [h_a([h_attr("href", "/app/play/" + str(d.run))], [h_text("Keep it as a case")])])])
+fn wp_answers(ds: [WpDone]) = match ds
+    Nil        => Nil
+    Cons(d, t) => Cons(wp_one(d), wp_answers(t))
+fn wp_options(now: str, names: [str]) = match names
+    Nil        => Nil
+    Cons(n, t) => Cons(h_el("option", [h_attr("value", n), h_flag("selected", n == now)], [h_text(n)]), wp_options(now, t))
+fn wp_view(st: WpState) = h_main([], [
+    h_h1([], [h_text("Playground")]),
+    h_form([h_submit(Run)], [
+        h_label([], [h_text("Program"), h_el("textarea", [h_attr("rows", "16"), h_attr("cols", "100"), h_attr("spellcheck", "false"), h_value(st.source), h_input_to(fn(s) => Typed(s))], [])]),
+        h_label([], [h_text("Command"), h_el("select", [h_change_to(fn(s) => Command(s))], wp_options(st.command, ["run", "check", "test", "prove", "proven", "build", "same"]))]),
+        h_label([], [h_text("Delivery"), h_input([h_attr("required", ""), h_value(st.delivery), h_input_to(fn(s) => Delivery(s))])]),
+        h_button([h_flag("disabled", st.waits)], [h_text("Run it")])]),
+    web_live(wp_said(st)),
+    h_div([], wp_answers(st.done)),
+    h_p([], [h_a([h_attr("href", "/app/play")], [h_text("The same page without a script")])])])
+
+fn wp_state(a) -> WpState = a
+fn test_what_is_sent_and_said() =
+    let st = {wp_new() with delivery: "2026.52.8", source: "a b\n&=é"} in
+    wp_form(st) == "delivery=2026%2E52%2E8&command=run&source=a%20b%0A%26%3D%C3%A9" and wp_said({st with waits: true}) == "Waiting for a runner of 2026.52.8…" and wp_said({st with run: 3}) == ""
+fn test_a_refusal_is_told_and_an_answer_is_shown() =
+    let no = wp_state(wp_update({wp_new() with waits: true}, Queued({status: 422, body: "{{\"error\":\"too long\"}", ok: 0, err: ""}))) in
+    let yes = wp_state(wp_update({wp_new() with waits: true, run: 4}, Answer({status: 200, body: "{{\"done\":true,\"delivery\":\"1.0\",\"command\":\"run\",\"passed\":false,\"ms\":9,\"log\":\"x\"}", ok: 1, err: ""}))) in
+    let shown = match yes.done
+        [d] => wp_end(d) + " " + d.log
+        _   => "" in
+    no.err == "too long" and not no.waits and not yes.waits and shown == "run on 1.0: it did not end well, in 9 ms x" and wp_why({status: 0, body: "", ok: 0, err: ""}) == "the service did not answer"
+let z = (if os_platform() == "web" then web_app("#app", web_do(wp_new(), [web_stored("lumeforge.play", fn(s) => Had(s)), web_get("/api/deliveries", fn(r) => Deliveries(r))]), wp_update, wp_view) else 0)

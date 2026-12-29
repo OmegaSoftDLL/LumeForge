@@ -15,6 +15,7 @@
 ##   claims RUN                                     which of them a run found true, and which false
 ##   case-off CASE                                  no run takes that case any more; what it answered stays
 ##   crashes                                        the failures found by the cases with the command fuzz, each kind once
+##   play DELIVERY COMMAND FILE                     runs one program in the playground; played N says what became of it
 ##   deliveries                                     what the library of each delivery of Lume offers, and the numbers of fixed programs
 ##   library BEFORE AFTER                           the functions that went away or changed between two deliveries, and if the notes say so
 ##   crash-program N CASE                           runs the input of a failure on the program of another case (the one with the fix) from now on
@@ -62,7 +63,7 @@ fn cli_part(s: str, i: int) -> str =
     else
         (let c = ord_at(s, i) in if c >= 48 and c <= 57 or c == 46 then slice(s, i, i + 1) else "") + cli_part(s, i + 1)
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | play DELIVERY COMMAND FILE | played N | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -117,6 +118,11 @@ fn cli_run(url: str, token: str, args: [str]) =
                 cli_send(url, token, "PUT", "/api/projects/" + cli_n(project) + "/claims", "text/plain", fs_read_file(file))
         ["claims", run]                      => cli_get(url, token, "/api/runs/" + cli_n(run) + "/claims")
         ["case-off", item]                   => cli_post(url, token, "/api/cases/" + cli_n(item) + "/off", Nil)
+        ["play", delivery, command, file]    => if fs_path_exists(file) != 1 then
+                {status: 1, out: "no file " + file}
+            else
+                cli_post(url, token, "/api/plays", [cli_kv("delivery", delivery), cli_kv("command", command), cli_kv("source", fs_read_file(file))])
+        ["played", n]                        => cli_get(url, token, "/api/plays/" + cli_n(n))
         ["deliveries"]                       => cli_get(url, token, "/api/deliveries")
         ["library", before, after]           => cli_get(url, token, "/api/library/" + cli_part(before, 0) + "/" + cli_part(after, 0))
         ["crashes"]                          => cli_get(url, token, "/api/crashes")

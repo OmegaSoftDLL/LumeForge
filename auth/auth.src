@@ -6,13 +6,16 @@
 ##   auth_start(s, q, answer, w)         the answer with a new session for w
 ##   auth_signup(db, slug, name, email, pw) -> {ok, err, who}     a new tenant and its owner. err: "slug", "name", "email", "password"
 ##                                       (what was typed is not right), "taken", or a failure of ours
-##   auth_login(db, slug, email, pw, now) -> {ok, err, who}       err "" when the team, the e-mail or the password is not right, or the
-##                                       account waits: five wrong passwords in a row make it wait 15 minutes (core_signin_wait)
+##   auth_login(db, slug, email, pw, code, now) -> {ok, err, who}       code: of the second factor, asked only of who turned it on.
+##                                       err "" when the team, the e-mail, the password or the code is not right, or the
+##                                       account waits: five wrong ones in a row make it wait 15 minutes (core_signin_wait)
 ##                                       (never which), or a failure of ours
 use std/httpd
 use std/session
 use std/json
 use std/password
+use std/totp
+use std/encoding
 use std/text
 use std/hash
 use ../core/rules
@@ -54,16 +57,39 @@ fn auth_signup(db: FdbData, slug: str, name: str, email: str, pw: str) =
                 else if not st_activate(db, slug) then auth_no("tenant " + str(r.number) + " was not made active")
                 else {ok: true, err: "", who: auth_person({ok: true, err: "", number: r.number, slug: slug, name: name, plan: "free"}, 1, email, "owner")}
 
+## the second factor of a member: codes of 6 digits, a new one every 30 seconds; the one before and the one after are taken too, each once
+##   auth_factor_code(h, email, code, now)     the code is right and was not taken before; the first one turns the factor on
+##   auth_factor_ask(h, email) -> key          a new key, in base32; "" when there is one that is on, or it was not written
+fn auth_factor_code(h: FdbTeam, email: str, code: str, now: int) -> bool =
+    let f = st_factor(h, email) in
+    let k = base32_decode(f.key) in
+    if f.key == "" or k.ok != 1 then
+        false
+    else
+        let v = totp_verify(k.bytes, code, now, 30, 6, 1) in
+        v.ok and st_factor_take(h, email, f.key, v.count)
+fn auth_factor_ask(h: FdbTeam, email: str) -> str =
+    let key = base32_encode_nopad(totp_key()) in
+    if key != "" and st_factor_ask(h, email, key) then
+        key
+    else
+        ""
+fn auth_factor_uri(w: CoreWho, key: str) -> str = totp_uri("LumeForge", w.slug + "/" + w.email, (base32_decode(key)).bytes, 30, 6)
+## who has none, or never showed a code of it, enters by the password alone
+fn auth_factor_enters(h: FdbTeam, email: str, code: str, now: int) -> bool =
+    let f = st_factor(h, email) in
+    f.state == "" or f.state == "asked" or auth_factor_code(h, email, code, now)
+
 ## the same work, and about the same time, for a team, an e-mail or a password that is wrong
 ## the password is checked even while the account waits, so the answer takes the same time; while it waits nothing is counted
-fn auth_login(db: FdbData, slug: str, email: str, pw: str, now: int) =
+fn auth_login(db: FdbData, slug: str, email: str, pw: str, code: str, now: int) =
     let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
     let h = fdb_tenant(db, t.number) in
     let m = if t.ok then st_member(h, email) else st_no_member("") in
     let f = if m.ok then st_signin(h, email) else {fails: 0, last: 0} in
     let waits = core_signin_wait(f.fails, f.last, now) > 0 in
     let good = password_verify(if m.ok then m.pass else password_dummy(), pw) in
-    if t.ok and m.ok and good and not waits then
+    if t.ok and m.ok and good and not waits and auth_factor_enters(h, email, code, now) then
         let z = if f.fails > 0 then st_signin_clear(h, email) else true in
         {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
     else

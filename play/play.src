@@ -1,0 +1,67 @@
+## play.src -- the playground: one program of one file, run by a runner in its box as any case is, and seen when it is done. A play is a
+## case of no project (0) and a run of its own, so nothing here runs a program and the runner knows no difference.
+##
+##   pl_start(db, h, plan, by, delivery, command, source) -> {err, run}     err: "", "command", "source" (empty, or over 64 KiB),
+##                                                "delivery", "full" (ten plays for each case the plan holds), or what was not written
+##   pl_one(h, run) -> Play                       ok false when that run is not a play of the team; done false while no runner answered
+##   pl_keep(h, plan, run, project, expect, code, text) -> {err, number}    the same program as a case of a project. err: "", "play",
+##                                                "project", "expect", "text", "full", or what was not written
+use std/text
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+use ../corpus/corpus
+use ../queue/queue
+
+type Play = {ok: bool, run: int, delivery: str, command: str, source: str, done: bool, passed: bool, ms: int, log: str}
+fn pl_command_ok(c: str) -> bool = core_command_ok(c) and c != "fuzz" and c != "replay"
+fn pl_start(db: FdbData, h: FdbTeam, plan: str, by: int, delivery: str, command: str, source: str) -> {err: str, run: int} =
+    if not pl_command_ok(command) then {err: "command", run: 0}
+    else if source == "" or count(source) > 65536 then {err: "source", run: 0}
+    else if not core_version_ok(delivery) then {err: "delivery", run: 0}
+    else
+        let c = corpus_keep(h, plan, 0, [corpus_file("main.src", source)], command, "pass", "", "") in
+        if not c.ok then {err: c.err, run: 0}
+        else
+            let run = st_run_add(h, 0, delivery, by) in
+            if run < 1 or not st_play_add(h, run, c.number) or q_put_run(db, h, run, [c.number]) < 1 then {err: "the play was not written", run: 0} else {err: "", run: run}
+
+fn pl_none() -> Play = {ok: false, run: 0, delivery: "", command: "", source: "", done: false, passed: false, ms: 0, log: ""}
+fn pl_source(h: FdbTeam, tree: str) -> str = match corpus_tree(h, tree)
+    Cons(f, _) => (fdb_blob_get(h, f.hash)).data
+    Nil        => ""
+fn pl_one(h: FdbTeam, run: int) -> Play =
+    let r = st_run(h, run) in
+    let c = st_case(h, st_play(h, run)) in
+    if not r.ok or not c.ok or r.project != 0 then pl_none()
+    else
+        let p = {ok: true, run: run, delivery: r.delivery, command: c.command, source: pl_source(h, c.tree), done: false, passed: false, ms: 0, log: ""} in
+        match st_results(h, run)
+            Cons(x, _) => {p with done: true, passed: x.tool_ok, ms: x.ms, log: (fdb_blob_get(h, x.log)).data}
+            Nil        => p
+fn pl_keep(h: FdbTeam, plan: str, run: int, project: int, expect: str, code: str, text: str) -> {err: str, number: int} =
+    let c = st_case(h, st_play(h, run)) in
+    if not c.ok or (st_run(h, run)).project != 0 then {err: "play", number: 0}
+    else if not (st_project(h, project)).ok then {err: "project", number: 0}
+    else if not core_expect_ok(expect) then {err: "expect", number: 0}
+    else if count(code) > 20 or count(text) > 500 then {err: "text", number: 0}
+    else st_case_add(h, plan, project, c.tree, c.command, expect, code, text)
+
+fn test_a_play_is_seen_and_kept() =
+    let dir = "play_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let other = fdb_tenant(db, 2) in
+    let p = st_project_add(h, "free", "one", "", "") in
+    let bad = (pl_start(db, h, "free", 1, "1.0", "fuzz", "x")).err + " " + (pl_start(db, h, "free", 1, "1.0", "run", "")).err + " " + (pl_start(db, h, "free", 1, "x", "run", "x")).err in
+    let a = pl_start(db, h, "free", 1, "2026.52.8", "run", "print 1\n") in
+    let waits = pl_one(h, a.run) in
+    let log = corpus_log(h, "1\n") in
+    let z = st_result_add(h, a.run, st_play(h, a.run), true, "pass", 40, log) in
+    let seen = pl_one(h, a.run) in
+    let kept = pl_keep(h, "free", a.run, 1, "pass", "", "") in
+    let no = (pl_keep(h, "free", a.run, 7, "pass", "", "")).err + " " + (pl_keep(h, "free", 99, 1, "pass", "", "")).err + " " + (pl_keep(other, "free", a.run, 1, "pass", "", "")).err in
+    let r = bad == "command source delivery" and a.err == "" and waits.ok and not waits.done and waits.source == "print 1\n" and seen.done and seen.passed and seen.log == "1\n" and seen.ms == 40 and
+        kept.err == "" and (st_case(h, kept.number)).project == 1 and list_len(st_cases(h, 1)) == 1 and no == "project play play" and not (pl_one(other, a.run)).ok in
+    let y = fdb_drop(dir) in
+    r

@@ -27,8 +27,8 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `targets` | A case run as a native program and as a WebAssembly module, answers compared (command `same`) | `runner/given` | `confine`, `wasmrun`; `build --target wasm32-wasi` | 9 |
 | `aiscore` | The tasks, the calls to a model, the score | `core`, `queue`, `store`, `secrets` | `http`, `sse`, `json` | 13 |
 | `shadow` | A second instance on the new delivery; answers compared with production | `api`, `compare` | `http` | 14 |
-| `web` | The browser application | the API only, through the typed client | `web` (target `wasm32-web-dom`, `lume serve`) | 8 |
-| `play` | The playground: a snippet as a short-lived case | `queue`, `runner` | `httpd` (WebSocket) | 8 |
+| `web` | The playground as an application of the page | the API only (by hand: issue 52) | `web`, `json` (target `wasm32-web-dom`) | 8 |
+| `play` | The playground: a program as a case of no project, kept as a case of one when asked | `store`, `corpus`, `queue` | `httpd` (WebSocket for the live run) | 8 |
 | `metrics` | What the library of a delivery offers, what changed from one to the next, and times and sizes of fixed programs | `forgedb`, `store`, `runner/given` | `confine`, `text`; command `exports` | 9 |
 | `fuzzing` | What a campaign found, kept once for each kind of failure; the campaign on the readers of the library | `core`, `store`, `corpus` | command `fuzz` | 10 |
 | `vectors` | A program that runs Wycheproof files (ACVP: planned) | nothing of LumeForge | `json`, `lcrypto_tls`, `encoding` | 10 |

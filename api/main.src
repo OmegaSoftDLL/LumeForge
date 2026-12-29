@@ -4,12 +4,14 @@
 ##   lumeforge --sign-key FILE  a new key that signs reports, written once (FORGE_SIGN_KEY names the file to the server)
 ##   lumeforge verify REPORT KEY   checks a report against the public key, with no service at hand
 ##   lumeforge --openapi        the description of the JSON routes (OpenAPI 3), for `lume new client`: client/lfapi.src is written from it
+##   lumeforge --factor-off TEAM E-MAIL     the second factor of a member who lost the phone
 ##   lumeforge --runner-add NAME SYSTEM     a runner more: its key is written once, here, and only its hash is kept
 ##   lumeforge --send-hooks [once]          sends what the teams want told (hooks), and again later what was not taken; it runs beside
 ##                                          the server, for ever, or once with `once`
 ##   lumeforge                  the server; it does not start on data of another layout
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
 ## FORGE_PORT (8080), FORGE_WORKERS (0: one for each processor), FORGE_PLAIN (true only for http on a test machine),
+## FORGE_WEB (the folder `lume build web/play.src --target wasm32-web-dom -o FOLDER/` wrote: the playground at /play/),
 ## FORGE_TLS_CERT and FORGE_TLS_KEY (PEM files; without them the server speaks http, for a proxy in front that speaks https).
 use std/httpd
 use std/session
@@ -25,10 +27,10 @@ use std/text
 use app
 
 ## the settings of the server, read once from the environment (std/config)
-type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str}
+type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str, web: str}
 fn fm_settings(c) -> FmSettings = {data: config_text(c, "data", ["data"]), keys: config_secret(c, "session.keys", [""]), port: config_port(c, "port", [8080]),
                      workers: config_int(c, "workers", 0, 256, [0]), plain: config_bool(c, "plain", [false]),
-                     sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""])}
+                     sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""]), web: config_text(c, "web", [""])}
 fn fm_migrate(st: FmSettings) =
     let r = schema_up(fdb_open(st.data)) in
     if r.ok == 1 then
@@ -52,6 +54,13 @@ fn fm_backup(st: FmSettings, to: str) =
         "the backup failed (the folder must not exist yet)"
     else
         "tables copied: " + str(n)
+fn fm_factor_off(st: FmSettings, slug: str, email: str) =
+    let db = fdb_open(st.data) in
+    let t = st_tenant(db, slug) in
+    let h = fdb_tenant(db, t.number) in
+    if not t.ok or not (st_member(h, email)).ok then "no such member: lumeforge --factor-off TEAM E-MAIL"
+    else if st_factor_off(h, email) then "the second factor of " + email + " is off"
+    else "the second factor was not turned off"
 fn fm_runner(st: FmSettings, name: str, system: str) =
     let key = session_key() in
     if name == "" or system == "" then
@@ -96,16 +105,17 @@ fn fm_run(st: FmSettings) =
     if st.keys == "" then "FORGE_SESSION_KEYS is not set"
     else if why != "" then why
     else if not st_repair(db) then "the table of tenants cannot be read"
+    else if st.web != "" and (fa_web(st.web)).wasm == "" then "FORGE_WEB names a folder without lume.js and app.wasm"
     else if st.sign != "" and fm_sign(st.sign).sk == "" then "FORGE_SIGN_KEY names a file that holds no key"
     else
         let s = {session_new("lumeforge", session_keys(st.keys)) with plain: st.plain} in
         let o = {httpd_options("0.0.0.0", st.port) with workers: st.workers, setup: fn(k) => fdb_open(st.data),
                  tls: if st.cert == "" then Nil else [httpd_cert(st.cert, st.key)]} in
-        httpd_run(o, forge_app(s, fm_sign(st.sign)))
+        httpd_run(o, forge_app(s, fm_sign(st.sign), fa_web(st.web)))
 
 let st = config_load([config_env("FORGE_")], fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
-let out = (if what == "--migrate" then fm_migrate(st) else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--openapi" then oa_describe() else if what == "--send-hooks" then fm_hooks(st, if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
+let out = (if what == "--migrate" then fm_migrate(st) else if what == "--factor-off" then fm_factor_off(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--openapi" then oa_describe() else if what == "--send-hooks" then fm_hooks(st, if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
 print out
 ## a report that is refused ends the program with status 1, so a script can tell
 let status = (if what == "verify" and out != fm_good() then os_exit(1) else 0)

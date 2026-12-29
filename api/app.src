@@ -1,4 +1,6 @@
 ## app.src -- the routes of LumeForge, for std/httpd. q.env is the data (forgedb) of each process of the server.
+use std/encoding
+use std/qr
 use std/httpd
 use std/session
 use std/json
@@ -22,6 +24,7 @@ use ../claims/claims
 use ../fuzzing/fuzzing
 use ../metrics/metrics
 use ../metrics/measure
+use ../play/play
 use ../openapi/openapi
 use ../pages/pages
 
@@ -56,13 +59,13 @@ fn fa_signup(s, q: AuthAsked) =
     else
         fa_fail(r.err)
 fn fa_login(s, q: AuthAsked) =
-    let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password"), os_unix_time()) in
+    let r = auth_login(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), httpd_form(q, "password"), str_trim(httpd_form(q, "code")), os_unix_time()) in
     if r.ok then
         fa_entered(s, q, r.who)
     else if r.err != "" then
         fa_fail(r.err)
     else
-        fa_home(401, "The team, the e-mail or the password is not right. After five wrong passwords in a row an account waits 15 minutes.")
+        fa_home(401, "The team, the e-mail, the password or the code is not right. After five wrong ones in a row an account waits 15 minutes.")
 
 ## the pages of a team; who is not signed in goes to the first page
 ## a change a member made (any request that is not a GET and was not refused) goes to the audit trail of the team
@@ -119,7 +122,42 @@ fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
     else if email == w.email then fa_panel(s, q, "Nobody removes themselves.", 422)
     else if not m.ok then fa_panel(s, q, "No such member.", 404)
     else if not core_may_give(w.role, m.role) then fa_no()
-    else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then fa_back() else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
+    else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then (let z = st_factor_off(auth_handle(q.env, w), email) in fa_back()) else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
+
+## the second factor of who is signed in: a new key, the code that turns it on, and the code that turns it off. A wrong code counts as a
+## wrong password does, so nobody tries them all from a session left open
+fn fa_factor_page(q: AuthAsked, w: CoreWho, msg: str, status: int) =
+    let f = st_factor(auth_handle(q.env, w), w.email) in
+    let picture = if f.state == "asked" then "data:image/svg+xml;base64," + base64_encode(qr_svg(qr_encode(auth_factor_uri(w, f.key), "M"), 4)) else "" in
+    if f.state == "?" then
+        fa_fail("the table of factors cannot be read")
+    else
+        httpd_html(status, pg_factor_page(w, f.state, if f.state == "asked" then f.key else "", picture, msg))
+fn fa_factor_ask(q: AuthAsked, w: CoreWho) =
+    if auth_factor_ask(auth_handle(q.env, w), w.email) == "" then
+        fa_factor_page(q, w, "It is on already, or the key was not written.", 409)
+    else
+        httpd_redirect(303, "/app/factor")
+fn fa_factor_code(q: AuthAsked, w: CoreWho) -> bool =
+    let h = auth_handle(q.env, w) in
+    let now = os_unix_time() in
+    let f = st_signin(h, w.email) in
+    if core_signin_wait(f.fails, f.last, now) > 0 then
+        false
+    else if auth_factor_code(h, w.email, str_trim(httpd_form(q, "code")), now) then
+        true
+    else
+        let z = st_signin_failed(h, w.email, now) in
+        false
+fn fa_factor_on(q: AuthAsked, w: CoreWho) =
+    if fa_factor_code(q, w) then
+        httpd_redirect(303, "/app/factor")
+    else
+        fa_factor_page(q, w, "That is not the code of now, or it was used. After five wrong ones wait 15 minutes.", 422)
+fn fa_factor_off(q: AuthAsked, w: CoreWho) =
+    if not fa_factor_code(q, w) then fa_factor_page(q, w, "That is not the code of now, or it was used. After five wrong ones wait 15 minutes.", 422)
+    else if st_factor_off(auth_handle(q.env, w), w.email) then httpd_redirect(303, "/app/factor")
+    else fa_fail("the factor was not turned off")
 
 ## JSON, for the other clients (the session cookie for now; tokens come with them)
 fn fa_map[T, U](xs: [T], f: fn(T) -> U) -> [U] = match xs
@@ -161,7 +199,7 @@ fn fa_cases(q: AuthAsked, w: CoreWho) =
     if not st_project(h, httpd_int(q, "id")).ok then fa_err(404, "no such project") else httpd_json(200, json_write(jv_arr(fa_map(st_cases(h, httpd_int(q, "id")), fa_case_json))))
 fn fa_case_why(err: str) =
     if err == "command" then
-        "the command is one of: check, test, prove, build, run, fuzz, replay, same"
+        "the command is one of: check, test, prove, build, run, fuzz, replay, same, proven"
     else if err == "expect" then
         "what is expected is pass or fail"
     else if err == "files" then
@@ -266,7 +304,7 @@ fn fa_job_done(q: AuthAsked, r: StRunner) =
     else if httpd_form(q, "delivery") != "" and httpd_form(q, "delivery") != st_run(h, j.run).delivery then fa_err(409, "the job is of another delivery of Lume")
     else if fa_fuzzed(q, h, c, j, tool_ok, out) and st_result_add(h, j.run, j.item, tool_ok, outcome, toint(httpd_form(q, "ms")), corpus_log(h, out)) and gaps_judge(h, j.run) >= 0 and q_done(q.env, j.number, j.claim) then
         ## the last job of a run: a line for each address the team wants told (hooks). Nothing is sent from here
-        let told = (if q_left(q.env, j.tenant, j.run) == 0 then hk_run_ended(q.env, h, j.run) else 0) in
+        let told = (if q_left(q.env, j.tenant, j.run) == 0 and st_play(h, j.run) == 0 then hk_run_ended(q.env, h, j.run) else 0) in
         let z = (if told < 0 then os_fd_write(2, "lumeforge: the end of run " + str(j.run) + " was not written for the hooks of its team\n") else 0) in
         httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
     else fa_down("the result of job " + str(j.number) + " was not written")
@@ -320,6 +358,100 @@ fn fa_library(q: AuthAsked, w: CoreWho) =
         httpd_json(200, json_write(jv_arr(fa_map(r.changes, fa_change_json))))
     else
         fa_err(404, "no runner told of that delivery")
+## --- a run seen as it goes, by a WebSocket: a message for each new result, {"left", "result"}, and the end when no job is left ------------
+## The table is read twice a second for each page that looks; who signs out keeps what is open until the run ends.
+type FaLive = {db: [FdbData], team: [FdbTeam], tenant: int, run: int, had: [StResult]}
+## the results come in the order of their keys, and none goes away: `had` is `now` without the new ones
+fn fa_live_new(had: [StResult], now: [StResult]) -> [StResult] = match now
+    Nil        => Nil
+    Cons(r, t) => match had
+        Cons(k, rest) => if k.item == r.item and k.attempt == r.attempt then
+                fa_live_new(rest, t)
+            else
+                Cons(r, fa_live_new(had, t))
+        Nil           => now
+fn fa_live_text(r: StResult, left: int) = httpd_ws_text(json_write(jv_obj([jv_field("left", jv_int(left)), jv_field("result", fa_result_json(r))])))
+fn fa_live_step(st: FaLive, h: FdbTeam, db: FdbData) =
+    let left = q_left(db, st.tenant, st.run) in
+    let now = st_results(h, st.run) in
+    let says = httpd_ws_says({st with had: now}, fa_map(fa_live_new(st.had, now), fn(r) => fa_live_text(r, left))) in
+    if left == 0 then httpd_ws_end(says, 1000, "the run is done") else httpd_ws_in(says, 500)
+fn fa_live_tick(st: FaLive) = match st.team
+    Cons(h, _) => match st.db
+        Cons(d, _) => fa_live_step(st, h, d)
+        Nil        => httpd_ws_says(st, Nil)
+    Nil        => httpd_ws_says(st, Nil)
+fn fa_live(s, q: AuthAsked) =
+    let a = auth_who(s, q) in
+    let w = if a.signed then a else auth_bearer(q.env, q) in
+    let h = auth_handle(q.env, w) in
+    let run = httpd_int(q, "id") in
+    if not w.signed then httpd_ws_refuse(fa_err(401, "sign in first, or send a token"))
+    else if not (st_run(h, run)).ok then httpd_ws_refuse(fa_err(404, "no such run"))
+    else httpd_ws_in(httpd_ws_says({db: [q.env], team: [h], tenant: w.t, run: run, had: Nil}, Nil), 0)
+## --- the playground (play/play.src) -------------------------------------------------------------------------------------------------
+fn fa_play_why(e: str) -> str =
+    if e == "command" then
+        "the command is one of: check, test, prove, build, run, same, proven"
+    else if e == "source" then
+        "a program of 1 to 65536 bytes, please"
+    else if e == "delivery" then
+        "the delivery is a version of Lume, as 2026.52.1"
+    else if e == "expect" then
+        "expect is pass or fail"
+    else if e == "text" then
+        "the code has 20 characters at most and the text 500"
+    else
+        ""
+fn fa_play_refused(e: str) =
+    if e == "full" then
+        fa_err(409, "the plan of the team holds no more of these")
+    else if e == "play" then
+        fa_err(404, "no such play")
+    else if e == "project" then
+        fa_err(404, "no such project")
+    else if fa_play_why(e) != "" then
+        fa_err(422, fa_play_why(e))
+    else
+        fa_down(e)
+fn fa_play_start(q: AuthAsked, w: CoreWho) = pl_start(q.env, auth_handle(q.env, w), w.plan, w.u, str_trim(httpd_form(q, "delivery")), str_trim(httpd_form(q, "command")), httpd_form(q, "source"))
+fn fa_play_add(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = fa_play_start(q, w) in if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("run", jv_int(r.run))]))) else fa_play_refused(r.err)
+fn fa_play_json(p: Play) = jv_obj([jv_field("run", jv_int(p.run)), jv_field("delivery", jv_str(p.delivery)), jv_field("command", jv_str(p.command)), jv_field("source", jv_str(p.source)), jv_field("done", jv_bool(p.done)), jv_field("passed", jv_bool(p.passed)),
+    jv_field("ms", jv_int(p.ms)), jv_field("log", jv_str(p.log))])
+fn fa_play(q: AuthAsked, w: CoreWho) =
+    let p = pl_one(auth_handle(q.env, w), httpd_int(q, "id")) in
+    if p.ok then
+        httpd_json(200, json_write(fa_play_json(p)))
+    else
+        fa_play_refused("play")
+fn fa_play_kept(q: AuthAsked, w: CoreWho) = pl_keep(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), toint(httpd_form(q, "project")), str_trim(httpd_form(q, "expect")), str_trim(httpd_form(q, "code")), httpd_form(q, "text"))
+fn fa_play_keep(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
+    else let r = fa_play_kept(q, w) in if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("number", jv_int(r.number))]))) else fa_play_refused(r.err)
+fn fa_last(ds: [str]) -> str = match ds
+    [d]        => d
+    Cons(_, t) => fa_last(t)
+    Nil        => ""
+fn fa_play_page(q: AuthAsked, w: CoreWho, msg: str, status: int) =
+    let had = httpd_form(q, "source") in
+    let d = httpd_form(q, "delivery") in
+    httpd_html(status, pg_play_page(w, {pl_none() with source: if had == "" then "print \"hello\"\n" else had, delivery: if d == "" then fa_last(met_versions(q.env)) else d, command: httpd_form(q, "command")}, Nil, msg))
+fn fa_play_web(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_no()
+    else let r = fa_play_start(q, w) in
+        if r.err == "" then httpd_redirect(303, "/app/play/" + str(r.run)) else if r.err == "full" then fa_play_page(q, w, "The plan of the team holds no more plays.", 409) else if fa_play_why(r.err) != "" then fa_play_page(q, w, fa_play_why(r.err), 422) else fa_fail(r.err)
+## while the runner has not answered the page asks again every two seconds: no script is needed
+fn fa_play_seen(q: AuthAsked, w: CoreWho, msg: str, status: int) =
+    let h = auth_handle(q.env, w) in
+    let p = pl_one(h, httpd_int(q, "id")) in
+    if not p.ok then fa_none()
+    else let a = httpd_html(status, pg_play_page(w, p, if core_may_write(w.role) then st_projects(h) else Nil, msg)) in if p.done then a else httpd_with(a, "Refresh", "2")
+fn fa_play_keep_web(q: AuthAsked, w: CoreWho) =
+    if not core_may_write(w.role) then fa_no()
+    else let r = fa_play_kept(q, w) in
+        if r.err == "" then httpd_redirect(303, "/app/projects/" + str(toint(httpd_form(q, "project")))) else if r.err == "play" or r.err == "project" then fa_none() else if r.err == "full" then fa_play_seen(q, w, "The plan of the team holds no more cases.", 409) else if fa_play_why(r.err) != "" then fa_play_seen(q, w, fa_play_why(r.err), 422) else fa_fail(r.err)
 ## a case that no run takes any more; what it answered stays
 fn fa_case_off(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
@@ -344,7 +476,7 @@ fn fa_mutants(q: AuthAsked, w: CoreWho) =
     else let r = sound_add(auth_handle(q.env, w), w.plan, httpd_int(q, "id"), toint(httpd_form(q, "project")), max) in
         if r.err == "" then httpd_json(201, json_write(jv_obj([jv_field("base", jv_int(r.base)), jv_field("made", jv_int(r.made))])))
         else if r.err == "case" then fa_err(404, "no such case")
-        else if r.err == "question" then fa_err(422, "the case must be a check that is expected to pass")
+        else if r.err == "question" then fa_err(422, "the case must be a check or a proven that is expected to pass")
         else if r.err == "project" then fa_err(422, "project is another project of the team, where the programs are kept")
         else if r.err == "nothing" then fa_err(422, "the program has no function that can be changed")
         else if r.err == "full" then fa_err(409, "the plan of the team holds no more cases")
@@ -522,7 +654,8 @@ fn fa_compare_web(q: AuthAsked, w: CoreWho) =
 fn fa_run_page(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let r = st_run(h, httpd_int(q, "id")) in
-    if not r.ok then fa_none() else httpd_html(200, pg_run_page(w, r, st_results(h, r.number)))
+    let page = fn(u) => httpd_html(200, pg_run_page(w, r, st_results(h, r.number))) in
+    if not r.ok then fa_none() else if q_left(q.env, w.t, r.number) > 0 then httpd_with(page(0), "Refresh", "5") else page(0)
 fn fa_comparison_page(q: AuthAsked, w: CoreWho) =
     let r = cmp_report(auth_handle(q.env, w), httpd_int(q, "id")) in
     if not r.ok then
@@ -554,7 +687,16 @@ fn fa_mcp(s, q: AuthAsked) =
     let b = (if w.signed then w else auth_bearer(q.env, q)) in
     if not b.signed then fa_err(401, "sign in first, or send a token") else let r = fmcp_answer(auth_handle(q.env, b), q.body) in httpd_json(r.status, r.body)
 
-fn forge_app(s, sign: EvKey) = httpd_app([
+## the playground as an application of the page (web/play.src, built by `lume build --target wasm32-web-dom`): its loader and its module,
+## read once when the server starts; empty when the server was given none
+type FaWeb = {js: str, wasm: str}
+fn fa_web(dir: str) -> FaWeb =
+    if dir == "" or fs_path_exists(dir + "/lume.js") != 1 or fs_path_exists(dir + "/app.wasm") != 1 then
+        {js: "", wasm: ""}
+    else
+        {js: fs_read_file(dir + "/lume.js"), wasm: fs_read_file(dir + "/app.wasm")}
+fn fa_web_file(kind: str, data: str) = if data == "" then fa_none() else httpd_answer(200, kind, data)
+fn forge_app(s, sign: EvKey, web: FaWeb) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
@@ -575,6 +717,21 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("GET", "/api/crashes", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_crashes(auth_handle(q.env, w)), fa_crash_json)))),
     httpd_route("POST", "/api/crashes/<id:int>/program", fn(q) => fa_api(s, q, fn(w) => fa_crash_program(q, w))),
     httpd_route("GET", "/app/crashes", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_crashes_page(w, st_crashes(auth_handle(q.env, w)))))),
+    httpd_websocket("/api/runs/<id:int>/live", {httpd_ws() with open: fn(q) => fa_live(s, q), tick: fa_live_tick}),
+    httpd_route("POST", "/api/plays", fn(q) => fa_api(s, q, fn(w) => fa_play_add(q, w))),
+    httpd_route("GET", "/api/plays/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_play(q, w))),
+    httpd_route("POST", "/api/plays/<id:int>/keep", fn(q) => fa_api(s, q, fn(w) => fa_play_keep(q, w))),
+    httpd_route("GET", "/play/", fn(q) => if web.wasm == "" then fa_none() else httpd_html(200, pg_web())),
+    httpd_route("GET", "/play/lume.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", web.js)),
+    httpd_route("GET", "/play/app.wasm", fn(q) => fa_web_file("application/wasm", web.wasm)),
+    httpd_route("GET", "/app/factor", fn(q) => fa_in(s, q, fn(w) => fa_factor_page(q, w, "", 200))),
+    httpd_route("POST", "/app/factor/ask", fn(q) => fa_in(s, q, fn(w) => fa_factor_ask(q, w))),
+    httpd_route("POST", "/app/factor/on", fn(q) => fa_in(s, q, fn(w) => fa_factor_on(q, w))),
+    httpd_route("POST", "/app/factor/off", fn(q) => fa_in(s, q, fn(w) => fa_factor_off(q, w))),
+    httpd_route("GET", "/app/play", fn(q) => fa_in(s, q, fn(w) => fa_play_page(q, w, "", 200))),
+    httpd_route("POST", "/app/play", fn(q) => fa_in(s, q, fn(w) => fa_play_web(q, w))),
+    httpd_route("GET", "/app/play/<id:int>", fn(q) => fa_in(s, q, fn(w) => fa_play_seen(q, w, "", 200))),
+    httpd_route("POST", "/app/play/<id:int>/keep", fn(q) => fa_in(s, q, fn(w) => fa_play_keep_web(q, w))),
     httpd_route("GET", "/api/deliveries", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(met_deliveries(q.env), fa_delivery_json)))),
     httpd_route("GET", "/api/library/<before:str>/<after:str>", fn(q) => fa_api(s, q, fn(w) => fa_library(q, w))),
     httpd_route("GET", "/app/deliveries", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_deliveries_page(w, met_deliveries(q.env), (met_last(q.env)).changes)))),

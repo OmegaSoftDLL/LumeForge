@@ -39,6 +39,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `f1.src` | Issue 43: `lume fuzz` finds a condition written as nested `if`s and not the same one as a chain of `and` |
 | `l3.src` | Issue 44: a law about `a or b` is proven and its term is not checked |
 | `w3.src` | Issue 48: no random bytes on `wasm32-wasi` |
+| `v2.src` | Issue 53: a promise false for every text is left undecided by `lume prove` |
 | `w4.src` | Issue 52: the client `lume new client` writes, used in a page |
 | `b3.src` | Issue 50: a box that is not closed leaves its row in the access list of the folder (Windows) |
 | `g2.src` | Issue 47: the status of a confined program is its code times 256 |

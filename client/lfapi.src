@@ -121,6 +121,23 @@ type LfapiClaims = {
 }
 
 @derive(Serde)
+type LfapiPlay = {
+    run: int,
+    delivery: str,
+    command: str,
+    source: str,
+    done: bool,
+    passed: bool,
+    ms: int,
+    log: str
+}
+
+@derive(Serde)
+type LfapiPlayed = {
+    run: int
+}
+
+@derive(Serde)
 type LfapiDelivery = {
     delivery: str,
     modules: int,
@@ -330,6 +347,21 @@ fn lfapi_claims(c, id: int) -> LfapiClaims ! ApiError
 fn lfapi_case_off(c, id: int, payload: any) -> ApiJson ! ApiError
     let a_ = api_send(c, "POST", "/api/cases/" + api_seg(str(id)) + "/off", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
     api_read(a_, fn(p_) => ApiJson.from_value(p_.j))?
+
+# POST /api/plays   payload: [{k, v}]   of delivery, command, source
+fn lfapi_play_add(c, payload: any) -> LfapiPlayed ! ApiError
+    let a_ = api_send(c, "POST", "/api/plays", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiPlayed.from_value(p_.j))?
+
+# GET /api/plays/{id}
+fn lfapi_play(c, id: int) -> LfapiPlay ! ApiError
+    let a_ = api_send(c, "GET", "/api/plays/" + api_seg(str(id)), Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => LfapiPlay.from_value(p_.j))?
+
+# POST /api/plays/{id}/keep   payload: [{k, v}]   of project, expect, code, text
+fn lfapi_play_keep(c, id: int, payload: any) -> LfapiMade ! ApiError
+    let a_ = api_send(c, "POST", "/api/plays/" + api_seg(str(id)) + "/keep", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
+    api_read(a_, fn(p_) => LfapiMade.from_value(p_.j))?
 
 # GET /api/deliveries
 fn lfapi_deliveries(c) -> [LfapiDelivery] ! ApiError

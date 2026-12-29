@@ -1,0 +1,9 @@
+## v2.src -- a promise that is false for every input. Of a number `lume prove` refuses it with a counterexample (V0001, status 3); of a
+## text it says "without a proof, only checked when the program runs" and ends with status 0, though it proves the opposite promise
+##   lume prove study/v2.src
+fn vx_text(s: str) -> int
+  ensures result > 4
+= if s == "a" then
+        1
+    else
+        0

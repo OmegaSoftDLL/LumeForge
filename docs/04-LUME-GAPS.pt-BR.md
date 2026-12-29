@@ -33,6 +33,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 18 | No Windows, uma caixa interrompida deixa sua linha de permissão na pasta para sempre, e dar a pasta da Lume custa uns 7 s por caixa | As linhas se acumulam na instalação (27 na nossa) e cada tarefa fica mais lenta | 37 | [#50](https://github.com/OmegaSoftDLL/LumeForge/issues/50) |
 | 19 | Sem bytes aleatórios em `wasm32-wasi` | Sessões, senhas e JWT param em execução; a construção não avisa | 35 | [#48](https://github.com/OmegaSoftDLL/LumeForge/issues/48) |
 | 20 | O cliente que o `lume new client` escreve não compila para uma página | A página escreve à mão caminhos, campos e leitura do JSON que o gerador já conhece | 40 | [#52](https://github.com/OmegaSoftDLL/LumeForge/issues/52) |
+| 21 | Uma promessa falsa para todo texto não é recusada pelo `lume prove`, só fica sem decisão, com status 0 | Quem lê só o status acha que passou; `--strict` recusa, sem o contraexemplo | 41 | [#53](https://github.com/OmegaSoftDLL/LumeForge/issues/53) |
 
 ## Itens abertos
 
@@ -476,6 +477,13 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Por que importa aqui.** `web/play.src` escreve à mão o que o gerador já sabe. Um erro nosso foi desse tipo: cabeçalhos em `[["Content-Type", "..."]]` onde `web_fetch` pede `[{key, val}]`. O `lume check` aceitou e a página parou ao apertar o botão (comentado também na [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34)).
 - **O que pedimos.** (1) `lume new client ... --target web`: cada função recebe também `fn(T ! ApiError) => msg` e dá um comando para `web_do`; ou (2) os tipos e a leitura num arquivo e as chamadas em outro, para a página usar a primeira metade.
 - **Pronto quando:** `study/w4.src`, ou a sua forma com mensagem, compila para `wasm32-web-dom` e mostra o nome vindo do serviço.
+
+### 41. `lume prove`: uma promessa falsa para todo texto fica sem decisão, embora a promessa contrária seja provada — [#53](https://github.com/OmegaSoftDLL/LumeForge/issues/53)
+
+- **O que vimos (rodamos, `study/v2.src`).** `fn vx_text(s: str) -> int` com `ensures result > 4` e corpo que só dá 0 ou 1: `runtime_checked`, sem contraexemplo, status 0. Com `result <= 4` o mesmo provador diz `proven`. A mesma função sobre `int` é recusada com V0001 e `n = 0`.
+- **De onde veio.** Negamos, um por vez, os 19 contratos de `core/rules.src` e dos exemplos de `lume explain`: 12 recusados com V0001, **nenhum dado como provado**, 7 sem decisão (2 sobre texto, 5 sobre registro com `@model`, exemplos V0020 a V0024).
+- **Por que importa aqui.** Um caso com o comando `prove` passa mesmo quando um contrato deixou de ser provado. Criamos o comando `proven` (`lume prove --strict`), que não deixa passar; falta a recusa com o exemplo.
+- **Pronto quando:** `lume prove study/v2.src` diz `refuted` com um texto que mostra o erro, e o mesmo vale para os cinco `.fixed.src` com a promessa negada.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

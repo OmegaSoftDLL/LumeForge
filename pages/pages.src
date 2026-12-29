@@ -6,6 +6,7 @@ use ../gaps/gaps
 use ../mutate/score
 use ../claims/claims
 use ../metrics/metrics
+use ../play/play
 
 fn pg_css() = "body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1d2330 }} " + "form {{ display: grid; gap: .5rem; margin: 1rem 0 2rem; max-width: 28rem }} input, textarea {{ font: inherit; padding: .4rem }} " + "button {{ font: inherit; padding: .4rem 1rem; width: fit-content }} .item {{ border-top: 1px solid #d0d5de; padding: .5rem 0 }} " + ".say {{ background: #fff4d6; padding: .5rem 1rem }} small {{ color: #5b6475 }} nav form {{ display: inline; margin: 0 }}"
 fn pg_page(title: str, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
@@ -22,7 +23,7 @@ fn pg_home(msg: str) = pg_page("LumeForge", [
     h_p([], [h_text("A regression lab for the Lume language.")]),
     pg_say(msg),
     h_h2([], [h_text("Sign in")]),
-    pg_form("/login", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email"), pg_field("Password", "password", "password")], "Sign in"),
+    pg_form("/login", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email"), pg_field("Password", "password", "password"), pg_free("Code of your second factor, if you turned it on", "code")], "Sign in"),
     h_h2([], [h_text("A new team")]),
     pg_form("/signup", [pg_field("Name of the team", "name", "text"), pg_field("Team address (a-z, 0-9, -)", "slug", "text"),
                         pg_field("Your e-mail", "email", "email"), pg_field("Password (10 characters or more)", "password", "password")], "Create the team")])
@@ -39,7 +40,7 @@ fn pg_panel(w: CoreWho, projects: [StProjectLine], people: [StPerson], msg: str,
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
-    h_p([], [pg_link("/app/gaps", "Gaps")]),
+    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor")]),
     h_h2([], [h_text("Projects")]),
     h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
     html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
@@ -54,7 +55,7 @@ fn pg_link(url: str, text: str) = h_a([h_href(url)], [h_text(text)])
 fn pg_cell(c: str) = h_td([], [h_text(c)])
 fn pg_row(cells: [str]) = h_tr([], html_each(cells, pg_cell))
 fn pg_table(head: [str], rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
-fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/crashes", "Failures"), h_text(" · "), pg_link("/app/deliveries", "Deliveries"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
+fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/crashes", "Failures"), h_text(" · "), pg_link("/app/play", "Play"), h_text(" · "), pg_link("/app/deliveries", "Deliveries"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
 fn pg_run_row(r: StRun) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
 
 fn pg_project_page(w: CoreWho, p: StProject, cases: [StCase], runs: [StRun], msg: str, writer: bool) = pg_page(p.name, [
@@ -92,6 +93,41 @@ fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put
     h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
     h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
     pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
+## the second factor: state "" (none), "asked" (the key is shown until a code of it comes) or "on"
+fn pg_factor_page(w: CoreWho, state: str, key: str, picture: str, msg: str) = pg_page("Second factor", [
+    pg_top(w),
+    h_h1([], [h_text("Second factor")]),
+    pg_say(msg),
+    html_when(state == "", h_section([], [h_p([], [h_text("A program on your phone gives a code that is asked beside the password. It is off.")]), pg_form("/app/factor/ask", Nil, "Turn it on")])),
+    html_when(state == "asked", h_section([], [
+        h_p([], [h_text("Read the picture with the program, or type the key. It is on when you give a code of it.")]),
+        h_p([], [h_img([h_src(picture), h_alt("The key as a QR code")])]),
+        h_p([], [h_text("Key: " + key)]),
+        pg_form("/app/factor/on", [pg_field("Code", "code", "text")], "This is the code"),
+        pg_form("/app/factor/ask", Nil, "Another key")])),
+    html_when(state == "on", h_section([], [h_p([], [h_text("It is on.")]), pg_form("/app/factor/off", [pg_field("Code", "code", "text")], "Turn it off")]))])
+## the playground: a program, the tool and the delivery; when it ran, what it said, and the form that keeps it as a case
+fn pg_opt(v: str) = {value: v, text: v}
+fn pg_play_said(p: Play) = h_section([], [
+    h_h2([], [h_text(if not p.done then "Waiting for a runner of " + p.delivery + "…" else if p.passed then "It ended well, in " + str(p.ms) + " ms" else "It did not end well, in " + str(p.ms) + " ms")]),
+    html_when(p.done, h_pre([], [h_text(p.log)]))])
+fn pg_play_keep(p: Play, projects: [StProjectLine]) = pg_form("/app/play/" + str(p.run) + "/keep", [
+    h_h2([], [h_text("Keep it as a case")]),
+    h_label([], [h_text("Project"), h_select([h_name("project")], html_each(projects, fn(x) => {value: str(x.number), text: x.name}), "")]),
+    h_label([], [h_text("It should"), h_select([h_name("expect")], [pg_opt("pass"), pg_opt("fail")], if p.passed then "pass" else "fail")]),
+    pg_free("Code of the error", "code"), pg_free("A piece of the message", "text")], "Keep it")
+## the page web/play.src draws in; the script is the loader `lume build` writes beside the module
+fn pg_web() -> str = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Playground</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><div id=\"app\"></div><script type=\"module\">import {{ boot } from \"/play/lume.js\"; boot(\"/play/app.wasm\");</script></body></html>\n"
+fn pg_play_page(w: CoreWho, p: Play, projects: [StProjectLine], msg: str) = pg_page("Playground", [
+    pg_top(w),
+    h_h1([], [h_text("Playground")]),
+    pg_say(msg),
+    pg_form("/app/play", [
+        h_label([], [h_text("Program"), h_textarea([h_name("source"), h_attr("rows", "16"), h_attr("cols", "100"), h_attr("spellcheck", "false"), h_attr("required", "")], p.source)]),
+        h_label([], [h_text("Command"), h_select([h_name("command")], html_each(["run", "check", "test", "prove", "proven", "build", "same"], pg_opt), if p.command == "" then "run" else p.command)]),
+        h_label([], [h_text("Delivery"), h_input([h_name("delivery"), h_type("text"), h_attr("required", ""), h_attr("value", p.delivery)])])], "Run it"),
+    html_when(p.run > 0, pg_play_said(p)),
+    html_when(p.done and projects != Nil, pg_play_keep(p, projects))])
 fn pg_measured(ns: [StNumber]) -> str = match ns
     Nil        => ""
     Cons(n, t) => n.system + " " + n.name + " " + str(n.value) + (if t == Nil then "" else ", " + pg_measured(t))

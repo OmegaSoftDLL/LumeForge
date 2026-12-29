@@ -7,7 +7,12 @@
 ##   swap    a parameter of a function that is called in the file is said to be str where it is int, or int where it is str
 ##   result  a function is said to give str where it gives int, or int where it gives str
 ##
-##   mut_kinds() -> [str]
+## and for a program whose contracts are all proven (the command `proven`: `lume prove --strict`):
+##
+##   contract   what a function promises (`ensures`) is said not to be so
+##
+##   mut_kinds() -> [str]                   the kinds a `check` can refuse
+##   mut_for(command, source, max) -> [MutOne]     the mutants of a program that passes `check` or `proven`, at most max; none for another
 ##   mut_all(source) -> [MutOne]            every mutant of a program, line by line
 ##   mut_pick(all, max) -> [MutOne]         at most max of them, as many of each kind as of the others, spread over the file
 ##
@@ -136,6 +141,35 @@ fn mut_pick_of(all: [MutOne], kinds: [str], max: int, left: int) -> [MutOne] = m
 ## a kind that has fewer than its share leaves the rest to the kinds after it
 fn mut_pick(all: [MutOne], max: int) -> [MutOne] = if max < 1 then Nil else mut_pick_of(all, mut_kinds(), max, 5)
 
+## an `ensures` that is whole in its line: what follows is another clause or the body
+fn mut_clause(line: str) -> bool =
+    let s = str_trim(line) in
+    slice(s, 0, 1) == "=" or slice(s, 0, 9) == "requires " or slice(s, 0, 8) == "ensures " or slice(s, 0, 10) == "decreases "
+fn mut_broken(line: str) -> str =
+    let k = str_find(line, "ensures ", 0) in
+    if k < 1 or str_trim(slice(line, 0, k)) != "" then
+        ""
+    else
+        slice(line, 0, k + 8) + "not (" + str_trim(slice(line, k + 8, count(line))) + ")"
+fn mut_contracts(before: [str], lines: [str], n: int) -> [MutOne] = match lines
+    Nil        => Nil
+    Cons(l, t) => let rest = mut_contracts(Cons(l, before), t, n + 1) in let now = mut_broken(l) in match t
+        Cons(next, _) => if now != "" and mut_clause(next) then
+                Cons({kind: "contract", line: n, source: mut_text(before, now, t), was: l, now: now}, rest)
+            else
+                rest
+        Nil           => rest
+fn mut_for(command: str, source: str, max: int) -> [MutOne] =
+    if max < 1 then
+        Nil
+    else if command == "proven" then
+        let all = mut_contracts(Nil, str_lines(source), 1) in
+        mut_spread(all, mut_len(all), max, 0)
+    else if command == "check" then
+        mut_pick(mut_all(source), max)
+    else
+        Nil
+
 fn mt_show(xs: [MutOne]) -> str = match xs
     Nil        => ""
     Cons(h, t) => h.kind + str(h.line) + " " + h.now + "\n" + mt_show(t)
@@ -156,3 +190,6 @@ fn mt_names(xs: [MutOne]) -> str = match xs
 fn test_a_few_of_them_are_of_every_kind() =
     let all = mut_all(mt_program()) in
     mt_is(mt_names(mut_pick(all, 5)), "name4 arity4 type3 swap2 result3 ") and mt_is(str(mut_len(mut_pick(all, 100))) + " " + str(mut_len(mut_pick(all, 0))) + " " + str(mut_len(mut_pick(all, 2))), "9 0 2")
+fn test_a_promise_is_broken() =
+    let p = "## ensures nothing\nfn mt_up(n: int) -> int\n  requires n >= 0\n  ensures result > n\n  ensures result >= 1 and\n    result > 0\n= n + 1\n" in
+    mt_is(mt_show(mut_for("proven", p, 9)), "contract4   ensures not (result > n)\n") and mt_is(mt_show(mut_for("run", p, 9)) + mt_show(mut_for("proven", p, 0)), "")

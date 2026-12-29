@@ -22,6 +22,9 @@ use std/uikit
 use std/apiclient
 use std/oaclient
 use std/hash
+use std/websocket
+use std/totp
+use std/encoding
 use app
 
 fn ok_is(got: str, want: str) =
@@ -589,6 +592,23 @@ fn ok_mutants(p: int) =
     ok_is(str(same.status) + " " + str(many.status) + " " + str(theirs.status) + " " + str(made.status) + " " + str(json_int(ok_sj(made, "made"))) + " " + str(did) + " " + str(json_int(ok_sj(s, "refused")) + json_int(ok_sj(s, "accepted"))) + " " +
           str(json_int(ok_sj(s, "not_judged"))) + " " + str(page.status), "422 422 404 201 5 7 5 0 200") and ok_has(s.body, "fn dbl(n: str) -> int = n * 2") and ok_has(page.body, "fn dbl(n: str) -&gt; int = n * 2") and ok_hasnt(no.body, "dbl")
 
+## a promise broken in a program whose promises are all proven: refused of a number, and of a text left undecided by 2026.52.8 (issue 53),
+## which is not judged and never told as proven
+fn ok_contracts(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let new = ok_project(p, cb, "promises") in
+    let new2 = ok_project(p, cb, "promises broken") in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let from = str(json_int(json_get(json_at(ps, json_len(ps) - 2), "number"))) in
+    let into = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let c = ok_rcase(p, cb, from, "fn up(n: int) -> int\n  requires n >= 0\n  ensures result > n\n= n + 1\nfn few(s: str) -> int\n  ensures result <= 4\n= if s == \"a\" then 1 else 0\nprint up(1) + few(\"a\")\n", "proven", "pass", "", "") in
+    let cfg = ok_cfg(p) in
+    let made = ok_go(p, "POST", "/api/cases/" + str(json_int(ok_sj(c, "number"))) + "/mutants", cb, [ok_kv("project", into), ok_kv("max", "9")]) in
+    let run = str(json_int(ok_sj(ok_run(p, cb, into, cfg.delivery), "run"))) in
+    let did = ok_runs(cfg, 3) in
+    let s = ok_go(p, "GET", "/api/runs/" + run + "/soundness", cb, Nil) in
+    ok_is(str(json_int(ok_sj(made, "made"))) + " " + str(did) + " " + str(json_int(ok_sj(s, "accepted"))), "2 3 0") and ok_has(s.body, "\"now\":\"  ensures not (result > n)\",\"verdict\":\"refused\"")
+
 ## a document of Lume sent by the command line: what is true of it is told true by the real runner, and a line made up (6 * 7 prints 43) is
 ## listed first
 fn ok_claims(p: int) =
@@ -640,6 +660,81 @@ fn ok_fuzz(p: int) =
     ok_has(found.out, "\"name\":\"fuzz_one\"") and ok_has(found.out, "\"state\":\"open\"") and ok_has(found.out, "\"times\":1}]") and ok_has(again.out, "\"state\":\"open\"") and ok_has(again.out, "\"times\":2}]") and
     ok_is(str(d1) + str(d2) + str(d3) + " " + str(off.status) + str(put.status) + " " + str(json_int(ok_sj(r2, "jobs"))) + str(json_int(ok_sj(r3, "jobs"))), "122 00 22") and ok_has(closed.out, "\"state\":\"closed\"") and ok_has(closed.out, "\"times\":2}]") and ok_has(page.body, "fuzz_one")
 
+## the playground by its page and by the API: a program runs in the box of the real runner, is seen, and becomes a case
+fn ok_play(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let ca = ok_cookie(ok_login(p, "acme", "ana@example.com", "a long pass 1")) in
+    let cfg = ok_cfg(p) in
+    let a = ok_go(p, "POST", "/app/play", cb, [ok_kv("source", "print str(6 * 7) + \" <b>\"\n"), ok_kv("command", "run"), ok_kv("delivery", cfg.delivery)]) in
+    let at = http_header(a, "location") in
+    let n = str_after(at, "/app/play/") in
+    let waits = ok_go(p, "GET", at, cb, Nil) in
+    let d = ok_runs(cfg, 1) in
+    let seen = ok_go(p, "GET", at, cb, Nil) in
+    let api = ok_go(p, "GET", "/api/plays/" + n, cb, Nil) in
+    let theirs = ok_go(p, "GET", "/api/plays/" + n, ca, Nil) in
+    let odd = ok_go(p, "POST", "/api/plays", cb, [ok_kv("source", "x"), ok_kv("command", "fuzz"), ok_kv("delivery", cfg.delivery)]) in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = str(json_int(json_get(json_at(ps, 0), "number"))) in
+    let kept = ok_go(p, "POST", "/api/plays/" + n + "/keep", cb, [ok_kv("project", project), ok_kv("expect", "pass")]) in
+    let wasm = ok_go(p, "GET", "/play/app.wasm", "", Nil) in
+    ok_is(wasm.body + http_header(wasm, "content-type"), "the moduleapplication/wasm") and ok_has(ok_go(p, "GET", "/play/", "", Nil).body, "/play/lume.js") and
+    ok_is(str(a.status) + " " + str(d) + " " + str(theirs.status) + " " + str(odd.status) + " " + str(kept.status), "303 1 404 422 201") and ok_has(waits.body, "Waiting for a runner") and ok_is(http_header(waits, "refresh") + http_header(seen, "refresh"), "2") and
+    ok_has(ok_live(p, n, cb), "\"left\":0,\"result\":") and ok_has(ok_live(p, n, cb), " close") and ok_is(ok_live(p, n, ca), "refused 404") and ok_is(ok_live(p, n, ""), "refused 401") and
+    ok_has(seen.body, "42 &lt;b&gt;") and ok_has(api.body, "\"done\":true,\"passed\":true") and ok_has(api.body, "\"log\":\"42 <b>")
+
+## what a socket brings until it closes: a result, how many are left, and the end
+fn ok_ws_read(fd: int, w, got: str, tries: int) =
+    if tries == 0 then
+        got + " none"
+    else
+        let s = net_recv_str(fd, 65536) in
+        if s == "" then
+            got + " gone"
+        else
+            let e = websocket_feed(w, s) in
+            ok_ws_more(fd, e.w, e.events, got, tries)
+fn ok_ws_more(fd: int, w, evs, got: str, tries: int) = match evs
+    Nil        => ok_ws_read(fd, w, got, tries - 1)
+    Cons(e, t) => if e.kind == "close" then
+            got + " close"
+        else
+            ok_ws_more(fd, w, t, if e.kind == "text" then got + e.data else got, tries)
+fn ok_live(p: int, run: str, cookie: str) =
+    let key = "0123456789abcdef" in
+    let fd = net_tcp_connect(p) in
+    let z = net_send_str(fd, str_replace(websocket_request("127.0.0.1:" + str(p), "/api/runs/" + run + "/live", key), "\r\n\r\n", "\r\nCookie: " + cookie + "\r\n\r\n")) in
+    let head = net_recv_str(fd, 65536) in
+    let i = str_find(head, "\r\n\r\n", 0) in
+    let r = if i < 0 or not websocket_agrees(slice(head, 0, i + 4), key) then "refused " + slice(head, 9, 12) else let e = websocket_feed(websocket_client(1000000), slice(head, i + 4, count(head))) in ok_ws_more(fd, e.w, e.events, "", 50) in
+    let y = net_close(fd) in
+    r
+
+## the second factor: off until a code of its key comes; then the password alone does not enter, a code enters once, and it goes with who leaves
+fn ok_factor(p: int, dir: str) =
+    let ca = ok_cookie(ok_go(p, "POST", "/signup", "", [ok_kv("slug", "duo"), ok_kv("name", "Two of us"), ok_kv("email", "olga@example.com"), ok_kv("password", "a long pass 1")])) in
+    let m = ok_member(p, ca, "duo@example.com", "a long pass 2", "member") in
+    let alone = fn(u) => (ok_login(p, "duo", "duo@example.com", "a long pass 2")).status in
+    let coded = fn(code) => (ok_go(p, "POST", "/login", "", [ok_kv("slug", "duo"), ok_kv("email", "duo@example.com"), ok_kv("password", "a long pass 2"), ok_kv("code", code)])).status in
+    let cd = ok_cookie(ok_login(p, "duo", "duo@example.com", "a long pass 2")) in
+    let a = ok_go(p, "POST", "/app/factor/ask", cd, Nil) in
+    let shown = ok_go(p, "GET", "/app/factor", cd, Nil) in
+    let key = (base32_decode(slice(str_after(shown.body, "Key: "), 0, 32))).bytes in
+    let asked = alone(0) in
+    let now = os_unix_time() in
+    let bad = ok_go(p, "POST", "/app/factor/on", cd, [ok_kv("code", "12345")]) in
+    let on = ok_go(p, "POST", "/app/factor/on", cd, [ok_kv("code", totp_code(key, now - 30, 30, 6))]) in
+    let without = alone(0) in
+    let first = coded(totp_code(key, now, 30, 6)) in
+    let twice = coded(totp_code(key, now, 30, 6)) in
+    let again = ok_go(p, "POST", "/app/factor/ask", cd, Nil) in
+    let hidden = ok_go(p, "GET", "/app/factor", cd, Nil) in
+    let out = ok_go(p, "POST", "/app/members/remove", ca, [ok_kv("email", "duo@example.com")]) in
+    let db = fdb_open(dir) in
+    let left = (st_factor(fdb_tenant(db, (st_tenant(db, "duo")).number), "duo@example.com")).state in
+    ok_is(str(m.status) + " " + str(a.status) + " " + str(asked) + " " + str(bad.status) + " " + str(on.status) + " " + str(without) + " " + str(first) + " " + str(twice) + " " + str(again.status) + " " + str(out.status) + " [" + left + "]", "303 303 303 422 303 401 303 401 409 303 []") and
+    ok_has(shown.body, "data:image/svg+xml;base64,") and ok_has(hidden.body, "It is on.") and ok_hasnt(hidden.body, "Key: ")
+
 ## two deliveries: a made one, and this one with one real module. What went away is told, and if the notes say so; a runner alone may send
 fn ok_deliveries(p: int) =
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -686,8 +781,8 @@ fn ok_guessing(p: int, dir: str) =
     let db = fdb_open(dir) in
     let h = fdb_tenant(db, (st_tenant(db, "beta")).number) in
     let rows = str((st_signin(h, "bia@example.com")).fails) + " " + str((st_signin(h, "nobody@example.com")).fails) in
-    let soon = auth_login(db, "beta", "bia@example.com", "a long pass 1", os_unix_time() + 800) in
-    let later = auth_login(db, "beta", "bia@example.com", "a long pass 1", os_unix_time() + 901) in
+    let soon = auth_login(db, "beta", "bia@example.com", "a long pass 1", "", os_unix_time() + 800) in
+    let later = auth_login(db, "beta", "bia@example.com", "a long pass 1", "", os_unix_time() + 901) in
     let again = ok_login(p, "beta", "bia@example.com", "a long pass 1") in
     ok_is(five + "| " + str(waits.status) + " " + str(other.status) + " | " + rows + " | " + str(soon.ok) + " " + str(later.ok) + " " + str((st_signin(h, "bia@example.com")).fails) + " " + str(again.status), "401 401 401 401 401 | 401 303 | 5 0 | 0 1 0 303") and ok_has(waits.body, "waits 15 minutes")
 
@@ -761,9 +856,9 @@ fn test_two_teams_over_http() =
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
     if pid == 0 then
-        (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
+        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module"})) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

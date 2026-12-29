@@ -30,7 +30,8 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 
 | Table | Holds |
 |---|---|
-| `member` | E-mail, Argon2id hash, role (`owner`, `admin`, `member`, `viewer`), TOTP secret, passkeys |
+| `member` | E-mail, Argon2id hash, role (`owner`, `admin`, `member`, `viewer`); passkeys later |
+| `factor` | The TOTP key of a member in base32, `asked` or `on`, and the step of the last code taken |
 | `api_token` | Hash of the token, scopes, expiry, last use |
 | `project` | Name, source (archive or git address and revision), the commands that judge it |
 | `corpus_case` | A file tree by its hash, the command, the expectation (kind, code, file, line, text), the project or gap it belongs to |
@@ -44,6 +45,7 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `cause` | A regressed case: the smallest program that still fails, the delivery and the commit where it began |
 | `evidence_block` | A link of the chain: the hash of the one before, the verdicts it covers, and for the head its signature |
 | `mutant`, `soundness` | The program, the error put in, what the compiler said; the count per delivery and kind of error |
+| `play` | The run of a playground and its case. The case and the run are of project 0; plays are counted apart from the cases of the plan, ten for each |
 | `library`, `number` | Shared: the functions each module of a delivery offers, with the notes of the delivery under `*`; the numbers measured on a system |
 | `crash` | A failure `lume fuzz` found, once for each function and reason, and the case that runs its input again |
 | `claim` | A sentence of a document of Lume, the case that tests it, true or false per delivery |

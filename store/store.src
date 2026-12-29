@@ -50,7 +50,7 @@ fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_
 ## for forgedb's backup
 fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -262,9 +262,20 @@ fn st_cases(h: FdbTeam, project: int) -> [StCase] =
         Nil
     else
         st_cases_of(persist_rows(t), str(project))
+## a case of project 0 is a play (play/play.src): counted apart, ten for each case the plan holds
+fn st_plays_in(rows: FdbRows) -> int = match rows
+    Nil        => 0
+    Cons(r, t) => match r
+        [_, "0", _, _, _, _, _, _, _] => 1 + st_plays_in(t)
+        _                             => st_plays_in(t)
+fn st_case_room(rows: FdbRows, plan: str, row: [str]) -> bool =
+    let plays = st_plays_in(rows) in
+    match row
+        ["0", _, _, _, _, _, _, _] => core_may_add(plays, 10 * core_plan_cases(plan))
+        _                          => core_may_add(list_len(rows) - plays, core_plan_cases(plan))
 fn st_case_add_in(d: FdbTable, plan: str, row: [str]) =
     let n = list_len(persist_rows(d)) in
-    if core_may_add(n, core_plan_cases(plan)) then
+    if st_case_room(persist_rows(d), plan, row) then
         persist_put(d, Cons(str(n + 1), row))
     else
         persist_refuse(d, "full")
@@ -274,6 +285,21 @@ fn st_case_add(h: FdbTeam, plan: str, project: int, tree: str, command: str, exp
     if t.ok != 1 then {err: "the data: " + t.err, number: 0}
     else let c = persist_change(t, fn(d) => st_case_add_in(d, plan, [str(project), tree, command, expect, code, text, "active", str(os_unix_time())])) in
         if c.ok == 1 then {err: "", number: list_len(persist_rows(c))} else {err: (if c.err == "full" then c.err else "the data: " + c.err), number: 0}
+
+## the case a play runs: a run of project 0 has one
+fn st_play_def() -> FdbDef = fdb_def("play", [st_col("run", "int"), st_col("item", "int")], 1)
+fn st_play_add(h: FdbTeam, run: int, item: int) -> bool =
+    let t = fdb_table(h, st_play_def()) in
+    t.ok == 1 and persist_set(t, [str(run), str(item)]).ok == 1
+fn st_play_row(t: FdbTable, run: int) -> int = match persist_get(t, [str(run)])
+    {ok: 1, row: [_, item]} => toint(item)
+    _                       => 0
+fn st_play(h: FdbTeam, run: int) -> int =
+    let t = fdb_table(h, st_play_def()) in
+    if t.ok != 1 then
+        0
+    else
+        st_play_row(t, run)
 
 ## a run: a project judged with one delivery of Lume. Its number, 0 when it could not be written
 fn st_run_add(h: FdbTeam, project: int, delivery: str, by: int) -> int =
@@ -676,6 +702,36 @@ fn st_signin_failed(h: FdbTeam, email: str, now: int) -> bool =
     t.ok == 1 and persist_change(t, fn(d) => st_signin_failed_in(d, email, now)).ok == 1
 fn st_signin_clear(h: FdbTeam, email: str) -> bool =
     let t = fdb_table(h, st_signin_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_del(d, [email])).ok == 1
+
+## --- the second factor of a member (TOTP): its key in base32, "asked" until a code of it was shown and "on" from then on; last: the step
+## of the last code taken, so that no code is taken twice. state "" is none, and "?" a table that could not be read: nobody enters by that
+type StFactor = {state: str, key: str, last: int}
+fn st_factor_def() -> FdbDef = fdb_def("factor", [st_col("email", "str"), st_col("key", "str"), st_col("state", "str"), st_col("last", "int")], 1)
+fn st_factor(h: FdbTeam, email: str) -> StFactor =
+    let t = fdb_table(h, st_factor_def()) in
+    if t.ok != 1 then {state: "?", key: "", last: 0}
+    else match persist_get(t, [email])
+        {ok: 1, row: [_, key, state, last]} => {state: state, key: key, last: toint(last)}
+        _                                   => {state: "", key: "", last: 0}
+fn st_factor_ask_in(d: FdbTable, email: str, key: str) = match persist_get(d, [email])
+    {ok: 1, row: [_, _, "on", _]} => persist_refuse(d, "on")
+    _                             => persist_put(d, [email, key, "asked", "0"])
+fn st_factor_ask(h: FdbTeam, email: str, key: str) -> bool =
+    let t = fdb_table(h, st_factor_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_factor_ask_in(d, email, key)).ok == 1
+fn st_factor_take_in(d: FdbTable, email: str, key: str, step: int) = match persist_get(d, [email])
+    {ok: 1, row: [_, k, _, last]} => if k == key and step > toint(last) then
+            persist_put(d, [email, k, "on", str(step)])
+        else
+            persist_refuse(d, "used")
+    _                             => persist_refuse(d, "none")
+## a code of that key was shown: false when it was taken before, by this request or by another at the same time
+fn st_factor_take(h: FdbTeam, email: str, key: str, step: int) -> bool =
+    let t = fdb_table(h, st_factor_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_factor_take_in(d, email, key, step)).ok == 1
+fn st_factor_off(h: FdbTeam, email: str) -> bool =
+    let t = fdb_table(h, st_factor_def()) in
     t.ok == 1 and persist_change(t, fn(d) => persist_del(d, [email])).ok == 1
 
 fn so_vs(vs: [StVerdict]) = match vs
