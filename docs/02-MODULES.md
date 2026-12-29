@@ -25,20 +25,20 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `hooks` | Telling a team, at an https address of its own, that a run ended or two runs were compared: signed, sent by another program, tried again later | `core`, `store` | `http` (policy `"https+public"`), `hash` (`hmac_sha256`), `session`, `json` | 11 |
 | `answers` | From an error message to its gap | `core`, `store`, `gaps` | `regex`, `table` | 8 |
 | `targets` | A case run as a native program and as a WebAssembly module, answers compared (command `same`) | `runner/given` | `confine`, `wasmrun`; `build --target wasm32-wasi` | 9 |
-| `aiscore` | The tasks, the calls to a model, the score | `core`, `queue`, `store`, `secrets` | `http`, `sse`, `json` | 13 |
-| `shadow` | A second instance on the new delivery; answers compared with production | `api`, `compare` | `http` | 14 |
+| `aiscore` | The tasks, the calls to a model, the score; a program by itself (`forgescore`) | `runner/given` | `confine`, `http`, `json`; command `manual ai` | 13 |
+| `shadow` | The same questions to two instances, answers compared (`forge shadow`) | the API only | `http`, `json` | 14 |
 | `web` | The playground as an application of the page | the API only (by hand: issue 52) | `web`, `json` (target `wasm32-web-dom`) | 8 |
 | `play` | The playground: a program as a case of no project, kept as a case of one when asked | `store`, `corpus`, `queue` | `httpd` (WebSocket for the live run) | 8 |
 | `metrics` | What the library of a delivery offers, what changed from one to the next, and times and sizes of fixed programs | `forgedb`, `store`, `runner/given` | `confine`, `text`; command `exports` | 9 |
 | `fuzzing` | What a campaign found, kept once for each kind of failure; the campaign on the readers of the library | `core`, `store`, `corpus` | command `fuzz` | 10 |
 | `vectors` | A program that runs Wycheproof files (ACVP: planned) | nothing of LumeForge | `json`, `lcrypto_tls`, `encoding` | 10 |
-| `billing` | Plans, the Stripe webhook, invoices | `core`, `store` | `webhook`, `decimal`, `http` | 11 |
-| `notify` | Mail and webhooks out | `core`, `store`, `queue` | `smtp`, `http`, `webhook` | 11 |
+| `billing` | The plan a team pays for, by the signed messages of Stripe; payment and invoices are pages of Stripe | `store` | `webhook`, `json` | 11 |
+| `notify` | The mail of a forgotten password | `store`, `hooks` | `smtp`, `session`, `hash` | 11 |
 | `secrets` | Where keys come from | — | `config`, `vault`, `kms`, `keychain` | 11 |
 | `cli` | The `lumeforge` command | the API only | `lume new client` (`apiclient`), `keychain`, `sh` | 12 |
 | `mcp` | MCP tools over the API | the API only | command `lume mcp` | 12 |
 | `desk` | Desktop client | the API only | `uikit`, `winsys`, `cocoa` | 12 |
-| `plugins` | Custom checks of a tenant, as WebAssembly with limits | `runner` | `wasmrun` | 16 |
+| `plugins` | The check a team writes itself, as WebAssembly with limits | nothing of LumeForge | `wasmrun` | 16 |
 | `pkgs` | A package registry for Lume | `store`, `blob` | commands `pkg`, `registry` | 16 |
 
 ## Rules

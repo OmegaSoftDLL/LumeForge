@@ -24,6 +24,7 @@ fn pg_home(msg: str) = pg_page("LumeForge", [
     pg_say(msg),
     h_h2([], [h_text("Sign in")]),
     pg_form("/login", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email"), pg_field("Password", "password", "password"), pg_free("Code of your second factor, if you turned it on", "code")], "Sign in"),
+    h_p([], [pg_link("/forgot", "I forgot my password")]),
     h_h2([], [h_text("A new team")]),
     pg_form("/signup", [pg_field("Name of the team", "name", "text"), pg_field("Team address (a-z, 0-9, -)", "slug", "text"),
                         pg_field("Your e-mail", "email", "email"), pg_field("Password (10 characters or more)", "password", "password")], "Create the team")])
@@ -40,7 +41,7 @@ fn pg_panel(w: CoreWho, projects: [StProjectLine], people: [StPerson], msg: str,
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
-    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor")]),
+    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor"), h_text(" · "), pg_link("/app/password", "Password"), h_text(" · "), pg_link("/app/plan", "Plan")]),
     h_h2([], [h_text("Projects")]),
     h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
     html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
@@ -93,6 +94,31 @@ fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put
     h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
     h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
     pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
+## a password: who forgot it asks for a mail, the mail brings a code to the page that takes the new one, and who is signed in changes it
+fn pg_forgot_page(msg: str, can: bool) = pg_page("A forgotten password", [
+    h_h1([], [h_text("A forgotten password")]),
+    pg_say(msg),
+    html_when(can, pg_form("/forgot", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email")], "Send me a mail")),
+    h_p([], [pg_link("/", "The first page")])])
+fn pg_reset_page(code: str, msg: str) = pg_page("A new password", [
+    h_h1([], [h_text("A new password")]),
+    pg_say(msg),
+    pg_form("/reset", [h_input([h_name("code"), h_type("hidden"), h_attr("value", code)]), pg_field("New password (10 characters or more)", "password", "password")], "This is my password"),
+    h_p([], [pg_link("/forgot", "Ask for another mail")])])
+fn pg_password_page(w: CoreWho, msg: str) = pg_page("Password", [
+    pg_top(w),
+    h_h1([], [h_text("Password")]),
+    pg_say(msg),
+    pg_form("/app/password", [pg_field("Password of now", "old", "password"), pg_field("New password (10 characters or more)", "password", "password")], "Change it"),
+    h_p([], [h_text("Every other session of yours ends when it changes.")])])
+## the plan and what it holds; pay and stop: where the owner goes to pay or to stop paying, "" when there is nowhere to go
+fn pg_plan_row(plan: str) = pg_row([plan, str(core_plan_members(plan)), str(core_plan_projects(plan)), str(core_plan_cases(plan))])
+fn pg_plan_page(w: CoreWho, pay: str, stop: str) = pg_page("Plan", [
+    pg_top(w),
+    h_h1([], [h_text("Plan: " + w.plan)]),
+    pg_table(["Plan", "Members", "Projects", "Cases"], html_each(["free", "pro"], pg_plan_row)),
+    html_when(pay != "", h_p([], [pg_link(pay, "Pay for the plan pro"), h_text(" (a page of Stripe; the plan changes when Stripe says it is paid)")])),
+    html_when(stop != "", h_p([], [pg_link(stop, "Change or stop the payment")]))])
 ## the second factor: state "" (none), "asked" (the key is shown until a code of it comes) or "on"
 fn pg_factor_page(w: CoreWho, state: str, key: str, picture: str, msg: str) = pg_page("Second factor", [
     pg_top(w),

@@ -53,9 +53,10 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `ai_task`, `ai_attempt` | The task and its tests; model, delivery, the program it wrote, compiled or not, passed or not |
 | `shadow_diff` | A request answered differently by the shadow instance |
 | `fuzz_campaign`, `fuzz_crash` | Target function, seed, runs; signature, smallest input, first and last delivery where it reproduced |
-| `subscription`, `invoice` | Plan, Stripe ids, period; amounts as `decimal` |
+| `subscription` | Shared: the id of a subscription at Stripe, the team, the plan it gives now, when Stripe said so. The amounts stay at Stripe |
+| `reset` | Shared: who forgot a password; `asked` or `sent`, the hash of the code, until when it is good, the tries |
 | `audit_event` | Who did what, when, from where. Only ever added to |
-| `outbox` | Mail and webhooks to send, so that sending is retried and never lost |
+| `hook_out` | Shared: the webhooks to send, so that sending is retried and never lost (the mails are in `reset`) |
 
 ## Rules
 

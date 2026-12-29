@@ -33,7 +33,7 @@ fn pl_source(h: FdbTeam, tree: str) -> str = match corpus_tree(h, tree)
 fn pl_one(h: FdbTeam, run: int) -> Play =
     let r = st_run(h, run) in
     let c = st_case(h, st_play(h, run)) in
-    if not r.ok or not c.ok or r.project != 0 then pl_none()
+    if not r.ok or not c.ok then pl_none()
     else
         let p = {ok: true, run: run, delivery: r.delivery, command: c.command, source: pl_source(h, c.tree), done: false, passed: false, ms: 0, log: ""} in
         match st_results(h, run)
@@ -41,7 +41,7 @@ fn pl_one(h: FdbTeam, run: int) -> Play =
             Nil        => p
 fn pl_keep(h: FdbTeam, plan: str, run: int, project: int, expect: str, code: str, text: str) -> {err: str, number: int} =
     let c = st_case(h, st_play(h, run)) in
-    if not c.ok or (st_run(h, run)).project != 0 then {err: "play", number: 0}
+    if not c.ok then {err: "play", number: 0}
     else if not (st_project(h, project)).ok then {err: "project", number: 0}
     else if not core_expect_ok(expect) then {err: "expect", number: 0}
     else if count(code) > 20 or count(text) > 500 then {err: "text", number: 0}

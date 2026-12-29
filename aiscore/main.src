@@ -1,0 +1,27 @@
+## main.src -- the program `forgescore`: lume build aiscore/main.src -o forgescore. The work is in aiscore.src.
+##   forgescore           the fixed tasks, asked of a model that gets `lume manual ai` and nothing else; one line for each task, then the score
+##   forgescore 3         three times: how much the score moves by itself is the margin of a comparison
+## Settings: FORGE_MODEL_URL (a service that speaks /v1/chat/completions, as http://127.0.0.1:11434 of Ollama; not on this machine, only
+## https), FORGE_MODEL (the name of the model), FORGE_MODEL_KEY (when the service wants one), FORGE_LUME and FORGE_LUME_HOME.
+## The window of the model must hold the sheet, some 90 KB: a smaller one cuts it in silence and the score is then of the window.
+use std/confine
+use ../runner/given
+use tasks
+use aiscore
+
+fn as_times(n: int, i: int, sheet: str, url: str, key: str, model: str, lume: str, give: str) -> int =
+    if i > n then
+        0
+    else
+        let s = ai_score(ai_tasks(), sheet, fn(ts) => ai_chat(url, key, model, ts), fn(tests, a) => ai_judge(lume, give, tests, a)) in
+        let z = os_fd_write(1, ai_say(s) + "\n") in
+        s.silent + as_times(n, i + 1, sheet, url, key, model, lume, give)
+fn as_go(url: str, model: str, lume: str, home: str, n: int) -> int =
+    if url == "" or model == "" or lume == "" or home == "" then os_fd_write(2, "forgescore: FORGE_MODEL_URL, FORGE_MODEL, FORGE_LUME and FORGE_LUME_HOME, please\n") * 0 + 1
+    else
+        let sheet = confine_run(lume, ["manual", "ai"], "", given_limits(60000, home)) in
+        if sheet.ok != 1 or sheet.out == "" then os_fd_write(2, "forgescore: `lume manual ai` did not answer: " + sheet.err + "\n") * 0 + 1
+        else as_times(n, 1, sheet.out, url, os_getenv("FORGE_MODEL_KEY"), model, lume, given_home(lume, home))
+let times = (if os_arg_count() > 1 then toint(os_arg_at(1)) else 1)
+let bad = as_go(os_getenv("FORGE_MODEL_URL"), os_getenv("FORGE_MODEL"), os_getenv("FORGE_LUME"), os_getenv("FORGE_LUME_HOME"), if times < 1 then 1 else times)
+let z = (if bad > 0 then os_exit(1) else 0)

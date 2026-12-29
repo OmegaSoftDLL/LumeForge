@@ -12,6 +12,10 @@
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
 ## FORGE_PORT (8080), FORGE_WORKERS (0: one for each processor), FORGE_PLAIN (true only for http on a test machine),
 ## FORGE_WEB (the folder `lume build web/play.src --target wasm32-web-dom -o FOLDER/` wrote: the playground at /play/),
+## FORGE_PAY_LINK (the Payment Link of Stripe for the plan pro), FORGE_PAY_PORTAL (where a payment is stopped) and FORGE_STRIPE_KEYS (what
+## signs the messages of Stripe, whsec_..; "new,old" to change it), all three of billing/billing.src,
+## FORGE_SITE (the address people type, https://..), FORGE_MAIL_HOST, FORGE_MAIL_PORT (465), FORGE_MAIL_HOW (tls, or starttls, or plain to this
+## machine only), FORGE_MAIL_USER, FORGE_MAIL_KEY and FORGE_MAIL_FROM: the mail of who forgot a password. `--send-hooks` sends it too,
 ## FORGE_TLS_CERT and FORGE_TLS_KEY (PEM files; without them the server speaks http, for a proxy in front that speaks https).
 use std/httpd
 use std/session
@@ -22,15 +26,19 @@ use ../schema/schema
 use ../store/store
 use ../evidence/evidence
 use ../openapi/openapi
+use ../notify/notify
 use ../hooks/hooks
 use std/text
 use app
 
 ## the settings of the server, read once from the environment (std/config)
-type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str, web: str}
+type FmMail = {host: str, port: int, how: str, user: str, key: str, from: str}
+type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str, web: str, pay: str, portal: str, stripe: str, site: str, mail: FmMail}
 fn fm_settings(c) -> FmSettings = {data: config_text(c, "data", ["data"]), keys: config_secret(c, "session.keys", [""]), port: config_port(c, "port", [8080]),
                      workers: config_int(c, "workers", 0, 256, [0]), plain: config_bool(c, "plain", [false]),
-                     sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""]), web: config_text(c, "web", [""])}
+                     sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""]), web: config_text(c, "web", [""]), pay: config_text(c, "pay.link", [""]), portal: config_text(c, "pay.portal", [""]), stripe: config_secret(c, "stripe.keys", [""]),
+                     site: config_text(c, "site", [""]), mail: {host: config_text(c, "mail.host", [""]), port: config_port(c, "mail.port", [465]), how: config_text(c, "mail.how", ["tls"]),
+                                                               user: config_text(c, "mail.user", [""]), key: config_secret(c, "mail.key", [""]), from: config_text(c, "mail.from", [""])}}
 fn fm_migrate(st: FmSettings) =
     let r = schema_up(fdb_open(st.data)) in
     if r.ok == 1 then
@@ -38,14 +46,23 @@ fn fm_migrate(st: FmSettings) =
     else
         "the change of layout failed: " + r.err
 fn fm_hooks_said(r: HkCount) -> str = "hooks: sent " + str(r.sent) + ", later " + str(r.later) + ", failed " + str(r.failed)
+fn fm_mails(st: FmSettings) -> bool = st.mail.host != "" and st.mail.from != "" and st.site != ""
+## the mails that wait (notify): how many went out
+fn fm_mail(st: FmSettings) -> int =
+    if fm_mails(st) then
+        nt_drain(fdb_open(st.data), st.site, os_unix_time(), nt_send(st.mail.host, st.mail.port, st.mail.how, st.mail.user, st.mail.key, st.mail.from))
+    else
+        0
 fn fm_hooks_loop(st: FmSettings) =
+    let m = fm_mail(st) in
     let r = hk_drain(fdb_open(st.data), os_unix_time(), hk_post) in
     let z = if r.sent + r.later + r.failed > 0 then os_fd_write(1, "lumeforge: " + fm_hooks_said(r) + "\n") else 0 in
     let w = os_sleep_ms(5000) in
     fm_hooks_loop(st)
 fn fm_hooks(st: FmSettings, how: str) -> str =
     if how == "once" then
-        fm_hooks_said(hk_drain(fdb_open(st.data), os_unix_time(), hk_post))
+        let m = fm_mail(st) in
+        fm_hooks_said(hk_drain(fdb_open(st.data), os_unix_time(), hk_post)) + "; mails: sent " + str(m)
     else
         fm_hooks_loop(st)
 fn fm_backup(st: FmSettings, to: str) =
@@ -105,13 +122,15 @@ fn fm_run(st: FmSettings) =
     if st.keys == "" then "FORGE_SESSION_KEYS is not set"
     else if why != "" then why
     else if not st_repair(db) then "the table of tenants cannot be read"
+    else if st.pay != "" and st.stripe == "" then "FORGE_PAY_LINK without FORGE_STRIPE_KEYS: who paid would keep the plan free"
+    else if st.mail.host != "" and not fm_mails(st) then "FORGE_MAIL_HOST wants FORGE_MAIL_FROM and FORGE_SITE too"
     else if st.web != "" and (fa_web(st.web)).wasm == "" then "FORGE_WEB names a folder without lume.js and app.wasm"
     else if st.sign != "" and fm_sign(st.sign).sk == "" then "FORGE_SIGN_KEY names a file that holds no key"
     else
         let s = {session_new("lumeforge", session_keys(st.keys)) with plain: st.plain} in
         let o = {httpd_options("0.0.0.0", st.port) with workers: st.workers, setup: fn(k) => fdb_open(st.data),
                  tls: if st.cert == "" then Nil else [httpd_cert(st.cert, st.key)]} in
-        httpd_run(o, forge_app(s, fm_sign(st.sign), fa_web(st.web)))
+        httpd_run(o, forge_app(s, fm_sign(st.sign), fa_web(st.web), {link: st.pay, portal: st.portal, keys: if st.stripe == "" then Nil else str_split(st.stripe, ","), mail: fm_mails(st)}))
 
 let st = config_load([config_env("FORGE_")], fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")

@@ -1,0 +1,66 @@
+## notify.src -- the mail LumeForge sends: the way back in for who forgot a password. The page only writes that it was asked; the program
+## that sends (`lumeforge --send-hooks`, beside the server) makes the code when the mail goes out, so the code is never kept, only its hash,
+## and how long the page takes says nothing of who is a member.
+##
+##   nt_ask(db, slug, email, now) -> bool         written, or nothing to write (no such member, or asked less than ten minutes ago)
+##   nt_drain(db, base, now, send) -> int         how many went out; base: the address of the service as people type it, never read from a
+##                                                request; send(to, subject, text) -> bool. Five tries at most, as the hooks
+##   nt_take(db, code, pass, now) -> bool         the code is good (half an hour, once): the member has that new password hash
+##   nt_send(host, port, how, user, key, from)    -> send, by std/smtp
+use std/session
+use std/hash
+use std/smtp
+use std/text
+use ../forgedb/forgedb
+use ../store/store
+use ../hooks/hooks
+
+fn nt_ask(db: FdbData, slug: str, email: str, now: int) -> bool =
+    let t = st_tenant(db, slug) in
+    not t.ok or not (st_member(fdb_tenant(db, t.number), email)).ok or st_reset_ask(db, slug, email, now)
+fn nt_text(base: str, slug: str, code: str) -> str = "Somebody asked for a new password for this address in the team " + slug + " of LumeForge.\n\nTo choose it, within 30 minutes: " + base + "/reset?code=" + code + "\n\nIf it was not you, there is nothing to do: the password stays as it is.\n"
+fn nt_one(db: FdbData, base: str, now: int, send: fn(str, str, str) -> bool, r: StReset) -> int =
+    let code = session_key() in
+    if code == "" or not st_reset_put(db, {r with hash: sha256(code), state: "sent", until: now + 1800}) then 0
+    else if send(r.email, "A new password for LumeForge", nt_text(base, r.slug, code)) then 1
+    else let z = if r.tries >= 4 then st_reset_drop(db, r) else st_reset_put(db, {r with hash: "", state: "asked", tries: r.tries + 1, until: now + hk_wait(r.tries + 1)}) in 0
+fn nt_all(db: FdbData, base: str, now: int, send: fn(str, str, str) -> bool, rs: [StReset]) -> int = match rs
+    Nil        => 0
+    Cons(r, t) => (if r.state == "asked" and r.until <= now then nt_one(db, base, now, send, r) else 0) + nt_all(db, base, now, send, t)
+fn nt_drain(db: FdbData, base: str, now: int, send: fn(str, str, str) -> bool) -> int = nt_all(db, base, now, send, st_resets(db))
+fn nt_take(db: FdbData, code: str, pass: str, now: int) -> bool =
+    let r = if code == "" or pass == "" then st_no_reset() else st_reset_take(db, sha256(code), now) in
+    let t = st_tenant(db, r.slug) in
+    let h = fdb_tenant(db, t.number) in
+    r.email != "" and t.ok and st_pass_set(h, r.email, pass) and st_signin_clear(h, r.email)
+fn nt_send(host: str, port: int, how: str, user: str, key: str, from: str) = fn(to, subject, text) =>
+    let r = smtp_send(smtp_server(host, port, how, user, key), mail_new(from, [to], subject, text)) in
+    let z = if r.ok == 1 then 0 else os_fd_write(2, "lumeforge: the mail was not taken: " + r.err + "\n") in
+    r.ok == 1
+
+fn ntt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn test_a_forgotten_password() =
+    let dir = "notify_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let r = st_reserve(db, "acme", "Acme") in
+    let a = st_activate(db, "acme") in
+    let h = fdb_tenant(db, r.number) in
+    let m = st_member_add(h, "free", "ana@example.com", "old", "owner") in
+    let seen = dir + ".txt" in
+    let good = fn(to, subject, text) => fs_write_sync(seen, to + "\n" + text) == 1 in
+    let asks = str(nt_ask(db, "acme", "nobody@example.com", 100)) + str(nt_ask(db, "none", "ana@example.com", 100)) + str(list_len(st_resets(db))) + str(nt_ask(db, "acme", "ana@example.com", 100)) + str(nt_ask(db, "acme", "ana@example.com", 200)) + str(list_len(st_resets(db))) in
+    let fails = str(nt_drain(db, "https://forge.example", 100, fn(to, subject, text) => false)) + str(nt_drain(db, "https://forge.example", 130, good)) in
+    let goes = str(nt_drain(db, "https://forge.example", 200, good)) + str(nt_ask(db, "acme", "ana@example.com", 500)) + str(nt_drain(db, "https://forge.example", 900, good)) in
+    let mail = fs_read_file(seen) in
+    let code = str_between(mail, "/reset?code=", "\n") in
+    let pass = fn(u) => (st_member(h, "ana@example.com")).pass in
+    let wrong = str(nt_take(db, "x", "new", 300)) + str(nt_take(db, "", "new", 300)) + str(nt_take(db, code, "new", 2001)) + pass(0) in
+    let right = str(nt_take(db, code, "new", 300)) + pass(0) + str(nt_take(db, code, "newer", 301)) + pass(0) in
+    let z = fs_remove(seen) in
+    let y = fdb_drop(dir) in
+    ntt_is(asks + " " + fails + " " + goes + " " + wrong + " " + right, "110111 00 110 000old 1new0new") and contains(mail, "ana@example.com\n") and contains(mail, "https://forge.example/reset?code=")

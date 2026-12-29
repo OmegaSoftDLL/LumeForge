@@ -1,10 +1,13 @@
 ## app_ok.src -- the service over HTTP, two server processes, the data in a folder: two teams use it and neither sees nor removes
 ## what the other wrote; roles and the plan hold; a cookie that was changed is nobody.
 ##   lume test api/app_ok.src
+use std/confine
 use std/httpd
 use std/http
 use std/session
 use std/text
+use ../corpus/corpus
+use ../plugins/plugin
 use ../forgedb/forgedb
 use ../schema/schema
 use ../store/store
@@ -23,6 +26,7 @@ use std/apiclient
 use std/oaclient
 use std/hash
 use std/websocket
+use std/webhook
 use std/totp
 use std/encoding
 use app
@@ -336,9 +340,11 @@ fn ok_cli(p: int) =
     let odd = cli_run(u, ta, ["results", "2/../../audit"]) in
     let help = cli_run(u, ta, ["dance"]) in
     let down = cli_run("http://127.0.0.1:9", ta, ["me"]) in
+    let twin = cli_run(u, ta, ["shadow", u, "3"]) in
+    let none = cli_run(u, ta, ["shadow", "http://127.0.0.1:9", "1"]) in
     ok_is(str(viewer.status) + " " + str(me.status) + str(gaps.status) + str(gap.status) + str(after.status) + str(run.status) + str(rep.status) + " " + str(vgap.status) + str(bad.status) + str(help.status) + str(down.status) + " " +
           slice(vgap.out, 0, 13) + " " + slice(bad.out, 0, 13) + " " + down.out, "303 000000 1111 refused (403) refused (401) no answer from the service") and
-    ok_has(me.out, "ana@example.com") and ok_has(gaps.out, "lume inside the box") and ok_has(after.out, "typed at a terminal & more") and ok_has(after.out, "it = done") and ok_has(run.out, "\"jobs\":2") and
+    ok_is(str(twin.status) + str(none.status), "01") and ok_has(twin.out, " 0 differ") and ok_has(none.out, " 0 answered by both") and ok_has(me.out, "ana@example.com") and ok_has(gaps.out, "lume inside the box") and ok_has(after.out, "typed at a terminal & more") and ok_has(after.out, "it = done") and ok_has(run.out, "\"jobs\":2") and
     ok_has(rep.out, "lumeforge-report-v1") and ok_has(odd.out, "\"case\":1") and ok_hasnt(odd.out, "\"who\"")
 
 ## an agent asks over MCP with a token: it gets the gaps of that member's team, and nothing without a token
@@ -735,6 +741,72 @@ fn ok_factor(p: int, dir: str) =
     ok_is(str(m.status) + " " + str(a.status) + " " + str(asked) + " " + str(bad.status) + " " + str(on.status) + " " + str(without) + " " + str(first) + " " + str(twice) + " " + str(again.status) + " " + str(out.status) + " [" + left + "]", "303 303 303 422 303 401 303 401 409 303 []") and
     ok_has(shown.body, "data:image/svg+xml;base64,") and ok_has(hidden.body, "It is on.") and ok_hasnt(hidden.body, "Key: ")
 
+## a check of the team, written in Lume and built for WebAssembly: it reads what the program wrote, and its word is the one that counts, for a
+## program that ended with 3 and wrote 42 and for one that ended well and wrote 41
+fn ok_plugin(p: int, dir: str) =
+    let cb = ok_cookie(ok_signup(p, "plug", "Our check", "pia@example.com", "a long pass 1")) in
+    let new = ok_project(p, cb, "a check of ours") in
+    let ps = json_parse(ok_go(p, "GET", "/api/projects", cb, Nil).body).value in
+    let project = json_int(json_get(json_at(ps, json_len(ps) - 1), "number")) in
+    let cfg = ok_cfg(p) in
+    let source = "fn rd(acc) = let b = io_read_byte() in if b < 0 then strb_text(acc) else rd(strb_add(acc, chr(b)))\nlet s = rd(strb_new())\nprint \"read \" + str(count(s)) + \" of \" + os_arg_at(1) + \" \" + os_arg_at(2)\nlet z = os_exit(if slice(s, 0, 2) == \"42\" then 0 else 7)\n" in
+    let box = confine_box() in
+    let w = fs_write_sync(box.dir + "/c.src", source) in
+    let b = confine_run_in(box, cfg.lume, ["build", "--target", "wasm32-wasi", "c.src", "-o", "c.wasm"], "", given_limits(120000, cfg.home)) in
+    let wasm = corpus_file(plug_name(), fs_read_file(box.dir + "/c.wasm")) in
+    let z = confine_box_close(box) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, (st_tenant(db, "plug")).number) in
+    let good = corpus_add_case(h, "free", project, [corpus_file("main.src", "print 42\nlet z = os_exit(3)\n"), wasm], "run", "pass", "", "") in
+    let bad = corpus_add_case(h, "free", project, [corpus_file("main.src", "print 41\n"), wasm], "run", "pass", "", "") in
+    let run = str(json_int(ok_sj(ok_run(p, cb, str(project), cfg.delivery), "run"))) in
+    let did = ok_runs(cfg, 2) in
+    let res = json_parse(ok_go(p, "GET", "/api/runs/" + run + "/results", cb, Nil).body).value in
+    let log = fn(i) => (ok_go(p, "GET", "/api/logs/" + json_str(json_get(json_at(res, i), "log")), cb, Nil)).body in
+    ok_is(str(new.status) + " " + str(b.ok) + " " + good.err + bad.err + " " + str(did) + " " + json_str(json_get(json_at(res, 0), "outcome")) + " " + json_str(json_get(json_at(res, 1), "outcome")), "303 1  2 pass fail") and
+    ok_has(log(0), "lumeforge.wasm ended with 0") and ok_has(log(0), "of run 3") and ok_has(log(1), "lumeforge.wasm ended with 7")
+
+## who forgot a password gets a mail and chooses another; the sessions of before end, and so they do when a member changes it
+fn ok_forgot(p: int, dir: str) =
+    let one = ok_cookie(ok_signup(p, "forgot", "Who forgets", "eva@example.com", "a long pass 1")) in
+    let seen = dir + ".mail" in
+    let ask = fn(slug) => ok_go(p, "POST", "/forgot", "", [ok_kv("slug", slug), ok_kv("email", "Eva@Example.com")]) in
+    let a = ask("forgot") in
+    let b = ask("nobody") in
+    let n = nt_drain(fdb_open(dir), "https://forge.example", os_unix_time(), fn(to, subject, text) => fs_write_sync(seen, text) == 1) in
+    let code = str_between(fs_read_file(seen), "/reset?code=", "\n") in
+    let page = ok_go(p, "GET", "/reset?code=" + code, "", Nil) in
+    let take = fn(pw) => (ok_go(p, "POST", "/reset", "", [ok_kv("code", code), ok_kv("password", pw)])).status in
+    let short = take("short") in
+    let done = take("a long pass 2") in
+    let twice = take("a long pass 3") in
+    let into = fn(pw) => (ok_login(p, "forgot", "eva@example.com", pw)).status in
+    let before = (ok_go(p, "GET", "/app/plan", one, Nil)).status in
+    let old = into("a long pass 1") in
+    let two = ok_cookie(ok_login(p, "forgot", "eva@example.com", "a long pass 2")) in
+    let change = fn(from) => ok_go(p, "POST", "/app/password", two, [ok_kv("old", from), ok_kv("password", "a long pass 4")]) in
+    let no = change("a long pass 1") in
+    let yes = change("a long pass 2") in
+    let ends = (ok_go(p, "GET", "/app/plan", two, Nil)).status in
+    let stays = (ok_go(p, "GET", "/app/plan", ok_cookie(yes), Nil)).status in
+    let z = fs_remove(seen) in
+    ok_is(str(a.status) + " " + str(a.body == b.body) + " " + str(n) + " " + str(page.status) + " | " + str(short) + " " + str(done) + " " + str(twice) + " " + str(before) + " " + str(old) + " | " + str(no.status) + " " + str(yes.status) + " " + str(ends) + " " + str(stays) + " " + str(into("a long pass 4")),
+          "200 1 1 200 | 422 200 410 303 401 | 403 200 303 200 303") and ok_has(page.body, code)
+
+## the plan pro is there when Stripe says it is paid, and not by a message somebody else signed
+fn ok_plan(p: int) =
+    let co = ok_cookie(ok_signup(p, "payer", "Who pays", "rui@example.com", "a long pass 1")) in
+    let page = fn(u) => (ok_go(p, "GET", "/app/plan", co, Nil)).body in
+    let free = page(0) in
+    let body = bt_paid("payer", "sub_1", "pro", "paid", 100) in
+    let send = fn(key) => ht_go("POST", "http://127.0.0.1:" + str(p) + "/stripe/webhook", [ok_kv("Content-Type", "application/json"), ok_kv("Stripe-Signature", webhook_stripe_sign(key, os_unix_time(), body))], body, http_policy(10000, 0, "any"), 0) in
+    let forged = send("whsec_other") in
+    let still = page(0) in
+    let paid = send("whsec_test") in
+    let pro = page(0) in
+    ok_is(str(forged.status) + " " + str(paid.status), "400 200") and ok_has(free, "Plan: free") and ok_has(free, "https://buy.example/lumeforge?client_reference_id=payer") and ok_has(still, "Plan: free") and
+    ok_has(pro, "Plan: pro") and ok_has(pro, "https://portal.example") and ok_hasnt(pro, "buy.example")
+
 ## two deliveries: a made one, and this one with one real module. What went away is told, and if the notes say so; a runner alone may send
 fn ok_deliveries(p: int) =
     let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
@@ -856,9 +928,9 @@ fn test_two_teams_over_http() =
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
     if pid == 0 then
-        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module"})) in let e = os_exit(0) in false)
+        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module"}, {link: "https://buy.example/lumeforge", portal: "https://portal.example", keys: ["whsec_test"], mail: true})) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_plugin(p, dir) and ok_forgot(p, dir) and ok_plan(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

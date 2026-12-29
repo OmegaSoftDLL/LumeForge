@@ -1,0 +1,31 @@
+## plugin.src -- a check a team writes itself: a WebAssembly module (wasm32-wasi) named lumeforge.wasm among the files of a case. When the
+## tool has run, the runner runs the module with what the tool wrote on its standard input and the command and the status of the tool as
+## arguments; the case then passes the tool when the module ends with 0, whatever the tool said. The module has three streams and nothing
+## else: no file, no network, no variable of the machine, and limits of time and memory.
+##
+##   lume build check.src --target wasm32-wasi -o lumeforge.wasm        in Lume, or in any language that has that target
+##   plug_name() -> str
+##   plug_judge(wasm, command, status, output) -> PlugSaid        {ok, said}; a module that is refused or stopped is not ok, and says why
+use std/wasmrun
+use std/text
+
+type PlugSaid = {ok: bool, said: str}
+fn plug_name() -> str = "lumeforge.wasm"
+fn plug_no(why: str) -> PlugSaid = {ok: false, said: "\n--- " + plug_name() + ": " + why + "\n"}
+fn plug_judge(wasm: str, command: str, status: int, output: str) -> PlugSaid =
+    let m = wasm_load(buf_from_str(wasm)) in
+    if not m.ok then
+        plug_no("refused: " + m.err)
+    else
+        let w = wasi_run(m.mod, {wasi_options() with args: [plug_name(), command, str(status)], stdin: output}, {wasm_limits() with ms: 10000, depth: 60000}) in
+        if not w.ok then plug_no("stopped (" + w.kind + "): " + w.err) else {ok: w.code == 0, said: "\n--- " + plug_name() + " ended with " + str(w.code) + "\n" + slice(w.out, 0, 16384) + slice(w.errs, 0, 16384)}
+
+## the smallest modules there are, written byte by byte: one whose _start does nothing, and one whose _start stops (unreachable)
+fn plt_module(body: str) -> str = "\0asm\x01\0\0\0" + "\x01\x04\x01\x60\0\0" + "\x03\x02\x01\0" + "\x05\x03\x01\0\x01" + "\x07\x13\x02\x06_start\0\0\x06memory\x02\0" + "\x0a" + chr(count(body) + 4) + "\x01" + chr(count(body) + 2) + "\0" + body + "\x0b"
+fn test_a_module_judges() =
+    let good = plug_judge(plt_module(""), "run", 0, "x") in
+    let stops = plug_judge(plt_module("\0"), "run", 0, "x") in
+    let bad = plug_judge("no module", "run", 0, "x") in
+    let r = good.ok and contains(good.said, "ended with 0") and not stops.ok and contains(stops.said, "stopped (") and not bad.ok and contains(bad.said, "refused: ") in
+    let z = if r then 0 else os_fd_write(2, good.said + stops.said + bad.said) in
+    r

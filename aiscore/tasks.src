@@ -1,0 +1,29 @@
+## tasks.src -- the fixed tasks of the score: what a model is asked to write in Lume, and the tests that judge it, which it does not see.
+## `good` is an answer of ours: the test of this module runs it, so a task nobody can pass is found here and not in a score.
+## A task that is changed gets another name: a score is compared only with a score over the same tasks.
+type AiTask = {name: str, ask: str, tests: str, good: str}
+fn ai_tasks() -> [AiTask] = [
+    {name: "sum-even", ask: "fn sum_even(xs: [int]) -> int : the sum of the even numbers of xs, 0 for an empty list.",
+     tests: "fn test_lf_a() = sum_even([1, 2, 3, 4]) == 6 and sum_even([]) == 0 and sum_even([-2, 5]) == -2",
+     good: "fn sum_even(xs: [int]) -> int = match xs\n    Nil        => 0\n    Cons(h, t) => (if h % 2 == 0 then h else 0) + sum_even(t)\n"},
+    {name: "palindrome", ask: "fn palindrome(s: str) -> bool : true when s reads the same backwards, looking only at the letters a-z and A-Z and taking capital and small ones as the same.",
+     tests: "fn test_lf_a() = palindrome(\"Never odd, or even\") and palindrome(\"\") and not palindrome(\"ab\") and palindrome(\"a1Ba\") and palindrome(\"a1A\")",
+     good: "fn pl_low(c: int) -> int = if c >= 65 and c <= 90 then c + 32 else c\nfn pl_keep(s: str, i: int) -> str = if i >= count(s) then \"\" else let c = pl_low(ord_at(s, i)) in (if c >= 97 and c <= 122 then chr(c) else \"\") + pl_keep(s, i + 1)\nfn pl_same(s: str, i: int, j: int) -> bool = i >= j or at(s, i) == at(s, j) and pl_same(s, i + 1, j - 1)\nfn palindrome(s: str) -> bool = let k = pl_keep(s, 0) in pl_same(k, 0, count(k) - 1)\n"},
+    {name: "fizz", ask: "fn fizz(n: int) -> str : the numbers 1 to n with one space between them, with Fizz in place of a multiple of 3, Buzz of 5, and FizzBuzz of both; \"\" for n below 1.",
+     tests: "fn test_lf_a() = fizz(5) == \"1 2 Fizz 4 Buzz\" and fizz(0) == \"\" and slice(fizz(15), 40, 60) == slice(\"1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz\", 40, 60) and fizz(1) == \"1\"",
+     good: "fn fz(i: int) -> str = if i % 15 == 0 then \"FizzBuzz\" else if i % 3 == 0 then \"Fizz\" else if i % 5 == 0 then \"Buzz\" else str(i)\nfn fizz(n: int) -> str = if n < 1 then \"\" else if n == 1 then \"1\" else fizz(n - 1) + \" \" + fz(n)\n"},
+    {name: "roman", ask: "fn roman(n: int) -> str : n, from 1 to 3999, in Roman numerals (1994 is MCMXCIV).",
+     tests: "fn test_lf_a() = roman(1994) == \"MCMXCIV\" and roman(4) == \"IV\" and roman(3999) == \"MMMCMXCIX\" and roman(58) == \"LVIII\"",
+     good: "fn ro(n: int, vs: [{v: int, s: str}]) -> str = match vs\n    Nil        => \"\"\n    Cons(h, t) => if n >= h.v then h.s + ro(n - h.v, vs) else ro(n, t)\nfn roman(n: int) -> str = ro(n, [{v: 1000, s: \"M\"}, {v: 900, s: \"CM\"}, {v: 500, s: \"D\"}, {v: 400, s: \"CD\"}, {v: 100, s: \"C\"}, {v: 90, s: \"XC\"}, {v: 50, s: \"L\"}, {v: 40, s: \"XL\"}, {v: 10, s: \"X\"}, {v: 9, s: \"IX\"}, {v: 5, s: \"V\"}, {v: 4, s: \"IV\"}, {v: 1, s: \"I\"}])\n"},
+    {name: "runs", ask: "fn runs(s: str) -> str : each run of the same byte of s as the byte and how many there are (aaab is a3b1).",
+     tests: "fn test_lf_a() = runs(\"aaab\") == \"a3b1\" and runs(\"\") == \"\" and runs(\"abba\") == \"a1b2a1\"",
+     good: "fn rn(s: str, i: int, n: int) -> str = if i >= count(s) then \"\" else if i + 1 < count(s) and at(s, i) == at(s, i + 1) then rn(s, i + 1, n + 1) else at(s, i) + str(n) + rn(s, i + 1, 1)\nfn runs(s: str) -> str = rn(s, 0, 1)\n"},
+    {name: "json-total", ask: "fn total(text: str) -> int : text is a JSON array of objects; the sum of their integer member \"price\"; -1 when text is not JSON. Use std/json.",
+     tests: "fn test_lf_a() = total(\"[{{\\\"price\\\": 5}, {{\\\"price\\\": 7, \\\"a\\\": 1}]\") == 12 and total(\"[]\") == 0 and total(\"[1\") == -1",
+     good: "use std/json\nfn tl(v, i: int) -> int = if i >= json_len(v) then 0 else json_int(json_get(json_at(v, i), \"price\")) + tl(v, i + 1)\nfn total(text: str) -> int = let j = json_parse(text) in if j.ok then tl(j.value, 0) else -1\n"},
+    {name: "shapes", ask: "type Shape = enum Square(int) | Rect(int, int) | Empty, and fn area(s: Shape) -> int : the area of a shape, 0 for Empty.",
+     tests: "fn test_lf_a() = area(Square(3)) == 9 and area(Rect(2, 5)) == 10 and area(Empty) == 0",
+     good: "type Shape = enum Square(int) | Rect(int, int) | Empty\nfn area(s: Shape) -> int = match s\n    Square(a)  => a * a\n    Rect(a, b) => a * b\n    Empty      => 0\n"},
+    {name: "longest-word", ask: "fn longest(s: str) -> str : the longest word of s, words being parted by one space or more; the first one of them when there are several, \"\" when there is none.",
+     tests: "fn test_lf_a() = longest(\"a  bbb cc ddd\") == \"bbb\" and longest(\"\") == \"\" and longest(\"  \") == \"\" and longest(\"one\") == \"one\"",
+     good: "use std/text\nfn lw(ws: [str], best: str) -> str = match ws\n    Nil        => best\n    Cons(h, t) => lw(t, if count(h) > count(best) then h else best)\nfn longest(s: str) -> str = lw(str_split(s, \" \"), \"\")\n"}]

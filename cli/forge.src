@@ -30,6 +30,7 @@
 ##        a project as a tar archive, kept as a case; ENTRY: the file the tool is run on; CODE and TEXT: the failure expected
 use std/http
 use std/text
+use ../shadow/shadow
 
 fn cli_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
 ## a form as a browser sends it
@@ -63,7 +64,7 @@ fn cli_part(s: str, i: int) -> str =
     else
         (let c = ord_at(s, i) in if c >= 48 and c <= 57 or c == 46 then slice(s, i, i + 1) else "") + cli_part(s, i + 1)
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | play DELIVERY COMMAND FILE | played N | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | play DELIVERY COMMAND FILE | played N | shadow OTHER-URL NUMBERS | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -91,12 +92,20 @@ fn cli_mcp(url: str, token: str) =
         {status: 0, out: ""}
     else
         cli_mcp(url, token)
+## the same token at both servers: their data is the same
+fn cli_ask(url: str, token: str, path: str) -> ShAnswer =
+    let r = ht_go("GET", url + path, [cli_kv("Authorization", "Bearer " + token)], "", http_policy(60000, 0, "any"), 5) in
+    {status: r.status, body: r.body}
+fn cli_shadow(url: str, token: str, other: str, ids: int) =
+    let s = sh_look(sh_paths((cli_ask(url, token, "/api/openapi.json")).body, ids), fn(p) => cli_ask(url, token, p), fn(p) => cli_ask(other, token, p)) in
+    {status: if s.found > 0 and s.differ == Nil then 0 else 1, out: sh_say(s)}
 fn cli_run(url: str, token: str, args: [str]) =
     if url == "" or token == "" then cli_help()
     else match args
         ["mcp"]                              => cli_mcp(url, token)
         ["explain", message]                 => cli_post(url, token, "/api/answers", [cli_kv("message", message)])
         ["signature", gap, code, text]       => cli_post(url, token, "/api/gaps/" + cli_n(gap) + "/signatures", [cli_kv("code", code), cli_kv("text", text)])
+        ["shadow", other, ids]               => cli_shadow(url, token, other, toint(ids))
         ["me"]                               => cli_get(url, token, "/api/me")
         ["projects"]                         => cli_get(url, token, "/api/projects")
         ["runs"]                             => cli_get(url, token, "/api/runs")

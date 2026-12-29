@@ -1,0 +1,66 @@
+## billing.src -- the plan a team pays for. The payment itself is a page of Stripe (a Payment Link with a subscription); no card and no key of
+## the account ever reach this service. Stripe tells what happened by a signed message, and that message is the only thing that changes a plan.
+##
+##   at Stripe: a Payment Link whose metadata has lumeforge = pro, and a webhook to /stripe/webhook with the events
+##   checkout.session.completed, checkout.session.async_payment_succeeded, customer.subscription.updated and customer.subscription.deleted
+##
+##   bil_link(link, slug) -> str                      the address where that team pays: Stripe gives the slug back in the message
+##   bil_event(db, keys, header, body, now) -> str    "" done, or nothing of ours; "signature: ..." when the message is not Stripe's; else a
+##                                                    failure of ours, and Stripe sends it again
+use std/json
+use std/webhook
+use std/text
+use ../forgedb/forgedb
+use ../store/store
+
+fn bil_link(link: str, slug: str) -> str = link + (if contains(link, "?") then "&" else "?") + "client_reference_id=" + slug
+fn bil_paid(status: str) -> bool = status == "paid" or status == "no_payment_required"
+fn bil_open(status: str) -> bool = status == "active" or status == "trialing" or status == "past_due"
+fn bil_set(db: FdbData, id: str, slug: str, plan: str, at: int) -> str =
+    if st_paid_set(db, id, slug, plan, at) then
+        ""
+    else
+        "the subscription was not written"
+fn bil_does(db: FdbData, kind: str, o, at: int) -> str =
+    if kind == "checkout.session.completed" or kind == "checkout.session.async_payment_succeeded" then
+        let slug = json_str(json_get(o, "client_reference_id")) in
+        let id = json_str(json_get(o, "subscription")) in
+        if json_str(json_get(json_get(o, "metadata"), "lumeforge")) != "pro" or id == "" or not bil_paid(json_str(json_get(o, "payment_status"))) or not (st_tenant(db, slug)).ok then "" else bil_set(db, id, slug, "pro", at)
+    else if kind == "customer.subscription.updated" or kind == "customer.subscription.deleted" then
+        let id = json_str(json_get(o, "id")) in
+        let slug = st_paid_by(db, id) in
+        if slug == "" then "" else bil_set(db, id, slug, if kind == "customer.subscription.updated" and bil_open(json_str(json_get(o, "status"))) then "pro" else "free", at)
+    else
+        ""
+fn bil_event(db: FdbData, keys: [str], header: str, body: str, now: int) -> str =
+    let s = webhook_stripe(header, body, keys, now, 300) in
+    let j = json_parse(body) in
+    if keys == Nil then "signature: this server has no key"
+    else if s.ok != 1 then "signature: " + s.err
+    else if not j.ok then "signature: the message is not JSON"
+    else bil_does(db, json_str(json_get(j.value, "type")), json_get(json_get(j.value, "data"), "object"), json_int(json_get(j.value, "created")))
+
+fn bt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn bt_event(kind: str, at: int, fields) -> str = json_write(jv_obj([jv_field("type", jv_str(kind)), jv_field("created", jv_int(at)), jv_field("data", jv_obj([jv_field("object", jv_obj(fields))]))]))
+fn bt_paid(slug: str, id: str, mark: str, status: str, at: int) -> str = bt_event("checkout.session.completed", at, [jv_field("client_reference_id", jv_str(slug)), jv_field("subscription", jv_str(id)), jv_field("payment_status", jv_str(status)), jv_field("metadata", jv_obj([jv_field("lumeforge", jv_str(mark))]))])
+fn bt_sub(kind: str, id: str, status: str, at: int) -> str = bt_event("customer.subscription." + kind, at, [jv_field("id", jv_str(id)), jv_field("status", jv_str(status))])
+fn test_a_plan_is_what_stripe_says() =
+    let dir = "bill_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let r = st_reserve(db, "acme", "Acme") in
+    let a = st_activate(db, "acme") in
+    let send = fn(body) => bil_event(db, ["whsec_t"], webhook_stripe_sign("whsec_t", 5000, body), body, 5010) + "/" + (st_tenant(db, "acme")).plan + " " in
+    let forged = bil_event(db, ["whsec_t"], webhook_stripe_sign("whsec_x", 5000, bt_paid("acme", "sub_1", "pro", "paid", 100)), bt_paid("acme", "sub_1", "pro", "paid", 100), 5010) in
+    let old = bil_event(db, ["whsec_t"], webhook_stripe_sign("whsec_t", 5000, bt_paid("acme", "sub_1", "pro", "paid", 100)), bt_paid("acme", "sub_1", "pro", "paid", 100), 9000) in
+    let none = bil_event(db, Nil, "", "{{}", 1) in
+    let before = (st_tenant(db, "acme")).plan in
+    let others = send(bt_paid("acme", "sub_9", "", "paid", 100)) + send(bt_paid("acme", "sub_9", "pro", "unpaid", 100)) + send(bt_paid("nobody", "sub_9", "pro", "paid", 100)) + send(bt_sub("deleted", "sub_9", "canceled", 100)) in
+    let path = send(bt_paid("acme", "sub_1", "pro", "paid", 100)) + send(bt_sub("updated", "sub_1", "past_due", 110)) + send(bt_sub("deleted", "sub_1", "canceled", 120)) + send(bt_paid("acme", "sub_1", "pro", "paid", 100)) + send(bt_paid("acme", "sub_2", "pro", "paid", 130)) + send(bt_sub("updated", "sub_1", "unpaid", 140)) + send(bt_sub("updated", "sub_2", "unpaid", 150)) in
+    let z = fdb_drop(dir) in
+    bt_is(forged + " | " + old + " | " + none + " | " + before, "signature: the signature does not match | signature: the message is older than the tolerance | signature: this server has no key | free") and bt_is(others, "/free /free /free /free ") and
+    bt_is(path, "/pro /pro /free /free /pro /pro /free ") and bil_link("https://buy.example/x?a=1", "acme") == "https://buy.example/x?a=1&client_reference_id=acme"

@@ -25,6 +25,8 @@ use ../fuzzing/fuzzing
 use ../metrics/metrics
 use ../metrics/measure
 use ../play/play
+use ../billing/billing
+use ../notify/notify
 use ../openapi/openapi
 use ../pages/pages
 
@@ -124,6 +126,36 @@ fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
     else if not core_may_give(w.role, m.role) then fa_no()
     else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then (let z = st_factor_off(auth_handle(q.env, w), email) in fa_back()) else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
 
+## the plan: link is where a team pays (a Payment Link of Stripe), portal where it stops paying, keys what signs the messages of Stripe
+## mail: this server sends mail (notify)
+type FaPay = {link: str, portal: str, keys: [str], mail: bool}
+fn fa_plan(q: AuthAsked, w: CoreWho, pay: FaPay) =
+    let may = w.role == "owner" in
+    httpd_html(200, pg_plan_page(w, if may and pay.link != "" and w.plan == "free" then bil_link(pay.link, w.slug) else "", if may and w.plan != "free" then pay.portal else ""))
+## a forgotten password. The answer is one, whoever the address is of
+fn fa_forgot(q: AuthAsked, pay: FaPay) =
+    if not pay.mail then httpd_html(503, pg_forgot_page("This server sends no mail. Ask who runs it.", false))
+    else if nt_ask(q.env, str_trim(httpd_form(q, "slug")), core_email_norm(httpd_form(q, "email")), os_unix_time()) then httpd_html(200, pg_forgot_page("If that is a member of that team, a mail is on its way. Its link is good for 30 minutes.", false))
+    else fa_fail("a forgotten password was not written")
+fn fa_reset(q: AuthAsked) =
+    let pw = httpd_form(q, "password") in
+    let code = httpd_form(q, "code") in
+    if not core_password_ok(pw) then httpd_html(422, pg_reset_page(code, "The password takes 10 to 200 characters."))
+    else if nt_take(q.env, code, password_hash(pw), os_unix_time()) then fa_home(200, "The password is changed. Sign in with the new one.")
+    else httpd_html(410, pg_reset_page("", "This link is not good any more: it is used, or older than 30 minutes."))
+fn fa_password(s, q: AuthAsked, w: CoreWho) =
+    let pw = httpd_form(q, "password") in
+    if not core_password_ok(pw) then httpd_html(422, pg_password_page(w, "The password takes 10 to 200 characters."))
+    else if auth_password(q.env, w, httpd_form(q, "old"), password_hash(pw), os_unix_time()) then auth_start(s, q, httpd_html(200, pg_password_page(w, "The password is changed.")), w)
+    else httpd_html(403, pg_password_page(w, "The password of now is not right. After five wrong ones in a row an account waits 15 minutes."))
+fn fa_stripe(q: AuthAsked, pay: FaPay) =
+    let e = bil_event(q.env, pay.keys, httpd_header(q, "stripe-signature"), q.body, os_unix_time()) in
+    if e == "" then
+        httpd_text(200, "")
+    else if slice(e, 0, 10) == "signature:" then
+        fa_err(400, e)
+    else
+        fa_down(e)
 ## the second factor of who is signed in: a new key, the code that turns it on, and the code that turns it off. A wrong code counts as a
 ## wrong password does, so nobody tries them all from a session left open
 fn fa_factor_page(q: AuthAsked, w: CoreWho, msg: str, status: int) =
@@ -696,7 +728,7 @@ fn fa_web(dir: str) -> FaWeb =
     else
         {js: fs_read_file(dir + "/lume.js"), wasm: fs_read_file(dir + "/app.wasm")}
 fn fa_web_file(kind: str, data: str) = if data == "" then fa_none() else httpd_answer(200, kind, data)
-fn forge_app(s, sign: EvKey, web: FaWeb) = httpd_app([
+fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
@@ -724,6 +756,14 @@ fn forge_app(s, sign: EvKey, web: FaWeb) = httpd_app([
     httpd_route("GET", "/play/", fn(q) => if web.wasm == "" then fa_none() else httpd_html(200, pg_web())),
     httpd_route("GET", "/play/lume.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", web.js)),
     httpd_route("GET", "/play/app.wasm", fn(q) => fa_web_file("application/wasm", web.wasm)),
+    httpd_route("GET", "/app/plan", fn(q) => fa_in(s, q, fn(w) => fa_plan(q, w, pay))),
+    httpd_route("GET", "/forgot", fn(q) => httpd_html(200, pg_forgot_page("", true))),
+    httpd_route("POST", "/forgot", fn(q) => fa_forgot(q, pay)),
+    httpd_route("GET", "/reset", fn(q) => httpd_html(200, pg_reset_page(httpd_query(q, "code"), ""))),
+    httpd_route("POST", "/reset", fa_reset),
+    httpd_route("GET", "/app/password", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_password_page(w, "")))),
+    httpd_route("POST", "/app/password", fn(q) => fa_in(s, q, fn(w) => fa_password(s, q, w))),
+    httpd_route("POST", "/stripe/webhook", fn(q) => fa_stripe(q, pay)),
     httpd_route("GET", "/app/factor", fn(q) => fa_in(s, q, fn(w) => fa_factor_page(q, w, "", 200))),
     httpd_route("POST", "/app/factor/ask", fn(q) => fa_in(s, q, fn(w) => fa_factor_ask(q, w))),
     httpd_route("POST", "/app/factor/on", fn(q) => fa_in(s, q, fn(w) => fa_factor_on(q, w))),

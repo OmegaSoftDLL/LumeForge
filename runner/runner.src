@@ -16,6 +16,7 @@ use std/confine
 use std/http
 use std/json
 use std/text
+use ../plugins/plugin
 use ../core/rules
 use ../reduce/reduce
 use ../targets/targets
@@ -172,15 +173,18 @@ fn run_job(cfg: RunCfg, j) -> RunDone =
         if box.ok != 1 then run_no("no box: " + box.err, job) else
             let e = run_files(cfg, box, job, claim, files, 0) in
             let source = if e == "" and command == "fuzz" then fs_read_file(box.dir + "/" + entry) else "" in
+            let check = if e == "" and fs_path_exists(box.dir + "/" + plug_name()) == 1 then fs_read_file(box.dir + "/" + plug_name()) else "" in
             let t0 = os_monotonic_ns() in
             let r = if e == "" and command == "same" then tg_same(box, cfg.lume, cfg.home, entry, cfg.ms)
                     else if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry, run_fuzz_time(source, cfg.fuzz), job, run_modules(str_lines(source), "")), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
             let ms = (os_monotonic_ns() - t0) / 1000000 in
             let kept = if command == "fuzz" and e == "" then run_kept(box.dir, str_replace(r.out, "\r", ""), 0) else Nil in
             let z = confine_box_close(box) in
+            let ran = r.status >= 0 and r.timed_out != 1 in
+            let judged = if check == "" or not ran then {ok: r.ok == 1 and r.status == 0 and ran, said: ""} else plug_judge(check, command, r.status / 256, run_said(r)) in
             if e != "" then run_no(e, job) else
                 let a = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/done",
-                                run_both([run_kv("claim", claim), run_kv("ok", if r.ok == 1 and r.status == 0 and r.timed_out != 1 then "1" else "0"), run_kv("output", run_said(r)), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)], kept)) in
+                                run_both([run_kv("claim", claim), run_kv("ok", if judged.ok then "1" else "0"), run_kv("output", run_said(r) + judged.said), run_kv("ms", str(ms)), run_kv("delivery", cfg.delivery)], kept)) in
                 if a.ok and a.status == 200 then {did: true, err: "", job: job, outcome: json_str(json_get(json_parse(a.body).value, "outcome"))}
                 else run_no("the answer was not taken: " + (if a.ok then "status " + str(a.status) else a.err), job)
 fn run_once(cfg: RunCfg) -> RunDone =

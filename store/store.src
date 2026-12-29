@@ -48,7 +48,7 @@ fn st_tenant_def() -> FdbDef = fdb_def("tenant", [st_col("slug", "str"), st_col(
 fn st_member_def() -> FdbDef = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
+fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
 fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
@@ -629,6 +629,88 @@ fn st_plan_of(db: FdbData, number: int) -> str =
         "free"
     else
         st_plan_in(persist_rows(t), str(number))
+
+## --- who forgot a password (notify): one row for each member who asked. "asked": a mail is to go out, not before until; "sent": the hash of
+## the code that went, good up to until. at: when it was asked
+type StReset = {slug: str, email: str, state: str, hash: str, until: int, tries: int, at: int}
+fn st_reset_def() -> FdbDef = fdb_def("reset", [st_col("slug", "str"), st_col("email", "str"), st_col("state", "str"), st_col("hash", "str"), st_col("until", "int"), st_col("tries", "int"), st_col("at", "int")], 2)
+fn st_no_reset() -> StReset = {slug: "", email: "", state: "", hash: "", until: 0, tries: 0, at: 0}
+fn st_reset_ask_in(d: FdbTable, slug: str, email: str, now: int) =
+    let row = [slug, email, "asked", "", str(now), "0", str(now)] in
+    match persist_get(d, [slug, email])
+        {ok: 1, row: [_, _, _, _, _, _, at]} => if now - toint(at) < 600 then d else persist_put(d, row)
+        _                                    => persist_put(d, row)
+fn st_reset_ask(db: FdbData, slug: str, email: str, now: int) -> bool =
+    let t = fdb_shared(db, st_reset_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_reset_ask_in(d, slug, email, now)).ok == 1
+fn st_resets_of(rows: FdbRows) -> [StReset] = match rows
+    Nil        => Nil
+    Cons(r, t) => match r
+        [slug, email, state, hash, until, tries, at] => Cons({slug: slug, email: email, state: state, hash: hash, until: toint(until), tries: toint(tries), at: toint(at)}, st_resets_of(t))
+        _                                            => st_resets_of(t)
+fn st_resets(db: FdbData) -> [StReset] =
+    let t = fdb_shared(db, st_reset_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_resets_of(persist_rows(t))
+fn st_reset_put(db: FdbData, r: StReset) -> bool = persist_set(fdb_shared(db, st_reset_def()), [r.slug, r.email, r.state, r.hash, str(r.until), str(r.tries), str(r.at)]).ok == 1
+fn st_reset_drop(db: FdbData, r: StReset) -> bool =
+    let t = fdb_shared(db, st_reset_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_del(d, [r.slug, r.email])).ok == 1
+fn st_reset_find(rs: [StReset], hash: str, now: int) -> StReset = match rs
+    Nil        => st_no_reset()
+    Cons(r, t) => if r.state == "sent" and r.hash == hash and r.until >= now then r else st_reset_find(t, hash, now)
+fn st_reset_take_in(d: FdbTable, r: StReset) = match persist_get(d, [r.slug, r.email])
+    {ok: 1, row: [_, _, "sent", hash, _, _, _]} => if hash == r.hash then
+            persist_del(d, [r.slug, r.email])
+        else
+            persist_refuse(d, "used")
+    _                                           => persist_refuse(d, "used")
+## the request a code answers, taken away in the same change: two at once cannot both have it
+fn st_reset_take(db: FdbData, hash: str, now: int) -> StReset =
+    let t = fdb_shared(db, st_reset_def()) in
+    let r = if t.ok != 1 then st_no_reset() else st_reset_find(st_resets_of(persist_rows(t)), hash, now) in
+    if r.email != "" and persist_change(t, fn(d) => st_reset_take_in(d, r)).ok == 1 then r else st_no_reset()
+fn st_pass_set_in(d: FdbTable, email: str, pass: str) = match persist_get(d, [email])
+    {ok: 1, row: [_, _, _, "removed"]} => persist_refuse(d, "none")
+    {ok: 1, row: [_, n, _, role]}      => persist_put(d, [email, n, pass, role])
+    _                                  => persist_refuse(d, "none")
+fn st_pass_set(h: FdbTeam, email: str, pass: str) -> bool =
+    let t = fdb_table(h, st_member_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_pass_set_in(d, email, pass)).ok == 1
+
+## --- what is paid for (billing): a subscription at Stripe, the team, the plan it gives now, and when that was said there. What was said
+## before the last word does not count: the messages may come in any order. A team has the best plan of its subscriptions
+fn st_paid_def() -> FdbDef = fdb_def("subscription", [st_col("id", "str"), st_col("slug", "str"), st_col("plan", "str"), st_col("said", "int")], 1)
+fn st_paid_in(d: FdbTable, id: str, slug: str, plan: str, at: int) = match persist_get(d, [id])
+    {ok: 1, row: [_, _, _, said]} => if toint(said) > at then d else persist_put(d, [id, slug, plan, str(at)])
+    _                             => persist_put(d, [id, slug, plan, str(at)])
+fn st_paid_any(rows: FdbRows, slug: str) -> bool = match rows
+    Nil        => false
+    Cons(r, t) => match r
+        [_, s, "pro", _] => s == slug or st_paid_any(t, slug)
+        _                => st_paid_any(t, slug)
+fn st_plan_put_in(d: FdbTable, slug: str, plan: str) = match persist_get(d, [slug])
+    {ok: 1, row: [_, n, name, _, "active", created]} => persist_put(d, [slug, n, name, plan, "active", created])
+    _                                                => persist_refuse(d, "no such tenant")
+fn st_plan_put(db: FdbData, slug: str, plan: str) -> bool =
+    let t = fdb_shared(db, st_tenant_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_plan_put_in(d, slug, plan)).ok == 1
+fn st_paid_set(db: FdbData, id: str, slug: str, plan: str, at: int) -> bool =
+    let t = fdb_shared(db, st_paid_def()) in
+    if t.ok != 1 or persist_change(t, fn(d) => st_paid_in(d, id, slug, plan, at)).ok != 1 then
+        false
+    else
+        let now = fdb_shared(db, st_paid_def()) in
+        now.ok == 1 and st_plan_put(db, slug, if st_paid_any(persist_rows(now), slug) then "pro" else "free")
+## the team of a subscription, "" when it is not of ours
+fn st_paid_by(db: FdbData, id: str) -> str =
+    let t = fdb_shared(db, st_paid_def()) in
+    if t.ok != 1 then ""
+    else match persist_get(t, [id])
+        {ok: 1, row: [_, slug, _, _]} => slug
+        _                             => ""
 
 ## --- what fuzz campaigns found (fuzzing). found: the delivery it was first seen on; last: the latest one that judged it
 fn st_crash_def() -> FdbDef = fdb_def("crash", [st_col("number", "int"), st_col("project", "int"), st_col("name", "str"), st_col("why", "str"), st_col("input", "str"), st_col("item", "int"), st_col("state", "str"), st_col("found", "str"), st_col("last", "str"), st_col("times", "int")], 1)

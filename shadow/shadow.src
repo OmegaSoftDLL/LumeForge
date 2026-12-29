@@ -1,0 +1,96 @@
+## shadow.src -- the same questions to two servers, and where the answers are not the same: the one in use, and its shadow, built with a new
+## delivery of Lume over a copy of the data. A delivery that changes one answer is caught before it is installed.
+##
+##   lumeforge --backup FOLDER      with FORGE_DATA=FOLDER the server built with the new delivery is started on another port;
+##   forge shadow http://127.0.0.1:8081 20      then asks both, with the token of a member: every route of the description that only reads, with
+##                                              the numbers 1 to 20 where it takes one. Status 1 when something differs or nothing was compared
+##
+##   sh_paths(description, ids) -> [str]        the addresses to ask; the ones that take something else than a number are left out
+##   sh_look(paths, one, other) -> ShSeen       {asked, found, differ}: one and other are fn(path) -> {status, body}; found: both had it (200)
+##   sh_say(seen) -> str
+## shortcut: only what reads is asked, so what a new delivery would write is not seen; the test of the service judges that.
+use std/json
+use std/text
+
+type ShAnswer = {status: int, body: str}
+type ShDiff = {path: str, why: str}
+type ShSeen = {asked: int, found: int, differ: [ShDiff]}
+fn sh_numbers(before: str, after: str, i: int, ids: int, rest: [str]) -> [str] =
+    if i > ids then
+        rest
+    else
+        Cons(before + str(i) + after, sh_numbers(before, after, i + 1, ids, rest))
+fn sh_path(path: str, ids: int, rest: [str]) -> [str] =
+    let k = str_find(path, "{{id}", 0) in
+    let bare = str_replace(path, "{{id}", "") in
+    if str_find(bare, "{{", 0) >= 0 then
+        rest
+    else if k < 0 then
+        Cons(path, rest)
+    else
+        sh_numbers(slice(path, 0, k), slice(path, k + 4, count(path)), 1, ids, rest)
+fn sh_paths_of(paths, names: [str], ids: int) -> [str] = match names
+    Nil        => Nil
+    Cons(n, t) => let rest = sh_paths_of(paths, t, ids) in
+        if json_has(json_get(paths, n), "get") then
+            sh_path(n, ids, rest)
+        else
+            rest
+fn sh_paths(description: str, ids: int) -> [str] =
+    let j = json_parse(description) in
+    if not j.ok then
+        Nil
+    else
+        let paths = json_get(j.value, "paths") in
+        sh_paths_of(paths, json_keys(paths), ids)
+## the place where two texts part, with a little of each
+fn sh_part(a: str, b: str, i: int) -> int =
+    if i < count(a) and i < count(b) and ord_at(a, i) == ord_at(b, i) then
+        sh_part(a, b, i + 1)
+    else
+        i
+fn sh_why(a: ShAnswer, b: ShAnswer) -> str =
+    if a.status != b.status then
+        "status " + str(a.status) + " and " + str(b.status)
+    else if a.body == b.body then
+        ""
+    else
+        let i = sh_part(a.body, b.body, 0) in
+        let from = if i > 20 then i - 20 else 0 in
+        "at " + str(i) + ": " + slice(a.body, from, i + 60) + " | " + slice(b.body, from, i + 60)
+fn sh_look(paths: [str], one: fn(str) -> ShAnswer, other: fn(str) -> ShAnswer) -> ShSeen = match paths
+    Nil        => {asked: 0, found: 0, differ: Nil}
+    Cons(p, t) => let a = one(p) in
+        let b = other(p) in
+        let why = sh_why(a, b) in
+        let s = sh_look(t, one, other) in
+        {asked: s.asked + 1, found: s.found + (if a.status == 200 and b.status == 200 then 1 else 0), differ: if why == "" then s.differ else Cons({path: p, why: why}, s.differ)}
+fn sh_lines(ds: [ShDiff]) -> str = match ds
+    Nil        => ""
+    Cons(d, t) => d.path + "  " + d.why + "\n" + sh_lines(t)
+fn sh_say(s: ShSeen) -> str = sh_lines(s.differ) + str(s.asked) + " asked, " + str(s.found) + " answered by both, " + str(count(s.differ)) + " differ"
+
+fn sh_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn sh_fake(p: str) -> ShAnswer =
+    if p == "/api/runs/2" then
+        {status: 404, body: "no"}
+    else
+        {status: 200, body: "the answer of " + p}
+fn sh_changed(p: str) -> ShAnswer =
+    if p == "/api/me" then
+        {status: 200, body: "the answer of /api/mE"}
+    else if p == "/api/runs/2" then
+        {status: 200, body: "yes"}
+    else
+        sh_fake(p)
+fn test_what_is_asked_and_what_differs() =
+    let does = fn(m) => jv_obj([jv_field(m, jv_obj(Nil))]) in
+    let paths = [jv_field("/api/me", does("get")), jv_field("/api/runs/{{id}/x", does("get")), jv_field("/api/runs/{{id}", does("get")), jv_field("/api/logs/{{hash}", does("get")), jv_field("/api/plays", does("post"))] in
+    let d = json_write(jv_obj([jv_field("paths", jv_obj(paths))])) in
+    let ps = sh_paths(d, 2) in
+    sh_is(str_join(ps, " "), "/api/me /api/runs/1/x /api/runs/2/x /api/runs/1 /api/runs/2") and sh_is(sh_say(sh_look(ps, sh_fake, sh_fake)), "5 asked, 4 answered by both, 0 differ") and sh_is(sh_say(sh_look(ps, sh_fake, sh_changed)), "/api/me  at 20: the answer of /api/me | the answer of /api/mE\n/api/runs/2  status 404 and 200\n5 asked, 4 answered by both, 2 differ")

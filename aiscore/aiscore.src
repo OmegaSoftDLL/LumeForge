@@ -1,0 +1,123 @@
+## aiscore.src -- how well a model writes Lume when all it has is `lume manual ai`: fixed tasks (tasks.src), each answered once, judged by
+## the real `lume` in a box, and answered once more after the model read what the tools said. The model is what is measured; it judges nothing.
+##
+##   ai_score(tasks, ask, judge) -> AiScore       ask(messages) -> text of the model, "" when it did not answer; judge(program) -> AiSaid
+##   ai_judge(lume, give, tests, answer) -> AiSaid    {checked, passed, said}: `lume check`, then `lume test`, with the tests added
+##   ai_chat(url, key, model, messages) -> str    one answer of a service that speaks POST /v1/chat/completions, as Ollama does
+##   ai_code(text) -> str                         the program of an answer: its first block between ``` lines, or all of it
+##   ai_say(score) -> str
+## AiScore: of `tasks`, how many the compiler took at the first try, how many passed their tests at the first try, and how many had passed
+## after the second. silent: tasks the model did not answer; a score with one of them says nothing of the language.
+use std/confine
+use std/http
+use std/json
+use std/text
+use ../runner/given
+use tasks
+
+type AiSaid = {checked: bool, passed: bool, said: str}
+type AiTurn = {role: str, text: str}
+type AiScore = {tasks: int, checked: int, passed: int, after: int, silent: int, lines: [str]}
+fn ai_block(ls: [str], inside: bool) -> [str] = match ls
+    Nil        => Nil
+    Cons(l, t) => if slice(str_trim(l), 0, 3) == "```" then
+            (if inside then Nil else ai_block(t, true))
+        else if inside then
+            Cons(l, ai_block(t, true))
+        else
+            ai_block(t, false)
+fn ai_code(text: str) -> str =
+    let t = str_replace(text, "\r", "") in
+    let b = ai_block(str_lines(t), false) in
+    if b == Nil then
+        t
+    else
+        str_join(b, "\n") + "\n"
+fn ai_judge(lume: str, give: str, tests: str, answer: str) -> AiSaid =
+    let box = confine_box() in
+    let w = if box.ok == 1 then fs_write_sync(box.dir + "/a.src", ai_code(answer) + "\n" + tests + "\n") else 0 in
+    let c = if w == 1 then confine_run_in(box, lume, ["check", "a.src"], "", given_limits(60000, give)) else ai_not_run() in
+    let t = if c.ok == 1 then confine_run_in(box, lume, ["test", "a.src"], "", given_limits(60000, give)) else ai_not_run() in
+    let z = if box.ok == 1 then confine_box_close(box) else 0 in
+    {checked: c.ok == 1, passed: t.ok == 1, said: if c.ok == 1 then t.out + t.err else c.out + c.err}
+fn ai_not_run() = {ok: 0, out: "", err: "", status: -1, timed_out: 0}
+
+fn ai_first(sheet: str, ask: str) -> [AiTurn] = [{role: "system", text: "You write programs in the language Lume. This is all you need to know of it:\n\n" + sheet},
+    {role: "user", text: "Write in Lume: " + ask + "\nAnswer with the program only, in one block between ``` lines, without tests and without anything printed."}]
+fn ai_cat(a: [AiTurn], b: [AiTurn]) -> [AiTurn] = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, ai_cat(t, b))
+fn ai_again(before: [AiTurn], answer: str, said: str) -> [AiTurn] = ai_cat(before, [{role: "assistant", text: answer}, {role: "user", text: "The tools of Lume said:\n" + slice(said, 0, 4000) + "\nCorrect the program and answer with all of it, as before."}])
+fn ai_word(s: AiSaid) -> str = if s.passed then "passed" else if s.checked then "compiled" else "refused"
+fn ai_add(name: str, one: AiSaid, two: AiSaid, silent: bool, s: AiScore) -> AiScore = {tasks: s.tasks + 1, checked: s.checked + (if one.checked then 1 else 0), passed: s.passed + (if one.passed then 1 else 0), after: s.after + (if one.passed or two.passed then 1 else 0), silent: s.silent + (if silent then 1 else 0), lines: Cons(name + ": " + (if silent then "no answer" else if one.passed then "passed" else ai_word(one) + ", then " + ai_word(two)), s.lines)}
+fn ai_none() -> AiSaid = {checked: false, passed: false, said: ""}
+fn ai_score(tasks: [AiTask], sheet: str, ask: fn([AiTurn]) -> str, judge: fn(str, str) -> AiSaid) -> AiScore = match tasks
+    Nil        => {tasks: 0, checked: 0, passed: 0, after: 0, silent: 0, lines: Nil}
+    Cons(k, t) =>
+        let turns = ai_first(sheet, k.ask) in
+        let a = ask(turns) in
+        let one = if a == "" then ai_none() else judge(k.tests, a) in
+        let b = if a == "" or one.passed then "" else ask(ai_again(turns, a, one.said)) in
+        let two = if b == "" then ai_none() else judge(k.tests, b) in
+        ai_add(k.name, one, two, a == "", ai_score(t, sheet, ask, judge))
+fn ai_say(s: AiScore) -> str = str_join(s.lines, "\n") + "\n" + str(s.tasks) + " tasks: " + str(s.checked) + " compiled and " + str(s.passed) + " passed at the first try, " + str(s.after) + " after what the tools said" + (if s.silent > 0 then "; " + str(s.silent) + " not answered: this is no score" else "")
+
+fn ai_turns_json(ts: [AiTurn]) = match ts
+    Nil        => Nil
+    Cons(h, t) => Cons(jv_obj([jv_field("role", jv_str(h.role)), jv_field("content", jv_str(h.text))]), ai_turns_json(t))
+fn ai_body(model: str, ts: [AiTurn]) -> str = json_write(jv_obj([jv_field("model", jv_str(model)), jv_field("temperature", jv_int(0)), jv_field("seed", jv_int(1)), jv_field("stream", jv_bool(false)), jv_field("messages", jv_arr(ai_turns_json(ts)))]))
+fn ai_read(body: str) -> str =
+    let j = json_parse(body) in
+    if j.ok then
+        json_str(json_get(json_get(json_at(json_get(j.value, "choices"), 0), "message"), "content"))
+    else
+        ""
+fn ai_chat(url: str, key: str, model: str, ts: [AiTurn]) -> str =
+    let head = [{k: "Content-Type", v: "application/json"}] in
+    let r = ht_go("POST", url + "/v1/chat/completions", if key == "" then head else Cons({k: "Authorization", v: "Bearer " + key}, head), ai_body(model, ts), http_policy(600000, 0, "https+loopback"), 0) in
+    if r.status == 200 then ai_read(r.body) else ""
+
+fn ait_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn ait_judge(tests: str, answer: str) -> AiSaid = {checked: answer != "bad", passed: answer == "good", said: "E1"}
+fn ait_ask(ts: [AiTurn]) -> str = match ts
+    [_, q]          => if contains(q.text, " first ") then "good" else if contains(q.text, " never ") then "" else "bad"
+    [_, _, _, said] => if contains(said.text, "E1") then "good" else "bad"
+    _               => ""
+fn ait_task(name: str, ask: str) -> AiTask = {name: name, ask: ask, tests: "", good: ""}
+fn test_the_score_of_a_model() = ait_is(ai_say(ai_score([ait_task("a", "at first go"), ait_task("b", "later"), ait_task("c", "is never told")], "sheet", ait_ask, ait_judge)),
+    "a: passed\nb: refused, then passed\nc: no answer\n3 tasks: 1 compiled and 1 passed at the first try, 2 after what the tools said; 1 not answered: this is no score")
+fn test_the_program_of_an_answer() = ai_code("Here:\n```lume\r\nprint 1\n```\nand\n```\nno\n```") == "print 1\n" and ai_code("print 2\n") == "print 2\n"
+fn test_what_goes_and_comes() = ait_is(ai_body("m", [{role: "user", text: "a \"b\""}]), "{{\"model\":\"m\",\"temperature\":0,\"seed\":1,\"stream\":false,\"messages\":[{{\"role\":\"user\",\"content\":\"a \\\"b\\\"\"}]}") and
+    ai_read("{{\"choices\":[{{\"message\":{{\"role\":\"assistant\",\"content\":\"hi\"} }]}") == "hi" and ai_read("no") == ""
+## every task can be done: our own answer passes with the real tools, and an empty program does not
+fn ait_all(ts: [AiTask], lume: str, give: str) -> str = match ts
+    Nil        => ""
+    Cons(k, t) => let g = ai_judge(lume, give, k.tests, "```\n" + k.good + "```") in
+        let e = ai_judge(lume, give, k.tests, "print 1\n") in
+        (if g.passed and not e.passed then "" else k.name + ": " + g.said + "\n") + ait_all(t, lume, give)
+fn ait_lume() -> str =
+    let l = os_getenv("FORGE_LUME") in
+    if l != "" then
+        l
+    else if fs_path_exists("C:/Lume/bin/lume.exe") == 1 then
+        "C:/Lume/bin/lume.exe"
+    else
+        os_getenv("HOME") + "/.lume/bin/lume"
+fn ait_home() -> str =
+    let h = os_getenv("FORGE_LUME_HOME") in
+    if h != "" then
+        h
+    else if fs_path_exists("C:/Lume/bin/lume.exe") == 1 then
+        "C:/Lume"
+    else
+        os_getenv("HOME") + "/.lume"
+fn test_every_task_can_be_done() = ait_is(ait_all(ai_tasks(), ait_lume(), given_home(ait_lume(), ait_home())), "")
+## an answer the compiler takes and that does the wrong thing is compiled and not passed
+fn test_a_wrong_answer_that_compiles() =
+    let a = ai_judge(ait_lume(), given_home(ait_lume(), ait_home()), "fn test_lf_a() = twice(5) == 10", "fn twice(x: int) -> int = x + 2") in
+    a.checked and not a.passed
