@@ -1,0 +1,152 @@
+## metrics.src -- what a delivery of Lume offers, and what changed from one to the next: the functions of each module of the library, as
+## `lume exports` tells them, and a few numbers measured on fixed programs. A runner sends them once for each delivery (measure.src).
+##
+## Kept of a module: one line for each function. "+name(params)" when the head of the module tells of it, so that a program may count on
+## it; "-name(params)" for the others, which are kept to be seen and are not compared.
+##
+##   met_lines(exports, source) -> str            the lines of a module: what `lume exports` wrote, and the source of the module
+##   met_sum(mods) -> MetSum                      {modules, functions, offered, untyped, any}: untyped: offered functions with a
+##                                                parameter of no type; any: offered functions that say `any`
+##   met_diff(before, after, told) -> [MetChange]     offered functions that went away or have another form; told: the notes of the
+##                                                delivery (what-may-break.md) have the name of the function
+##   met_deliveries(db) -> [MetDelivery]          the deliveries there are, the oldest first
+##   met_between(db, before, after) -> {ok, changes}      ok is false when one of them is not there
+##   met_last(db) -> {ok, changes}                the newest against the one before it
+use std/text
+use ../forgedb/forgedb
+use ../store/store
+
+type MetSum = {modules: int, functions: int, offered: int, untyped: int, any: int}
+type MetDelivery = {delivery: str, sum: MetSum, numbers: [StNumber]}
+type MetChange = {module: str, name: str, kind: str, before: str, after: str, told: bool}
+fn met_name(sig: str) -> str = str_before(sig, "(")
+fn met_name_char(c: int) -> bool = c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 95
+## the name as a word of its own: "csv_parse" is not in "csv_parse_sep"
+fn met_word(text: str, name: str, i: int) -> bool =
+    let k = str_find(text, name, i) in
+    if k < 0 or name == "" then false
+    else if (k == 0 or not met_name_char(ord_at(text, k - 1))) and not met_name_char(ord_at(text, k + count(name))) then true
+    else met_word(text, name, k + 1)
+fn met_head(ls: [str]) -> [str] = match ls
+    Nil        => Nil
+    Cons(l, t) => if slice(l, 0, 2) == "##" then Cons(l, met_head(t)) else Nil
+fn met_lines_of(ls: [str], head: str) -> [str] = match ls
+    Nil        => Nil
+    Cons(l, t) => if slice(l, 0, 3) != "fn " or slice(l, 3, 8) == "test_" then
+            met_lines_of(t, head)
+        else
+            let sig = str_trim(slice(l, 3, count(l))) in
+            Cons((if met_word(head, met_name(sig), 0) then "+" else "-") + sig, met_lines_of(t, head))
+fn met_lines(exports: str, source: str) -> str = str_join(met_lines_of(str_lines(str_replace(exports, "\r", "")), str_join(met_head(str_lines(str_replace(source, "\r", ""))), "\n")), "\n")
+
+## a parameter of no type: a part between commas, outside of any bracket, without ":"
+fn met_untyped(s: str, i: int, depth: int, typed: bool, empty: bool) -> bool =
+    if i >= count(s) then false
+    else let c = slice(s, i, i + 1) in
+        if depth == 1 and (c == "," or c == ")") then (not typed and not empty) or (c == "," and met_untyped(s, i + 1, 1, false, true))
+        else if c == "(" or c == "[" or c == "{{" then met_untyped(s, i + 1, depth + 1, typed, empty and depth == 0)
+        else if c == ")" or c == "]" or c == "}" then met_untyped(s, i + 1, depth - 1, typed, empty)
+        else met_untyped(s, i + 1, depth, typed or (depth == 1 and c == ":"), empty and (depth == 0 or c == " "))
+fn met_add(ls: [str], s: MetSum) -> MetSum = match ls
+    Nil        => s
+    Cons(l, t) => let k = slice(l, 0, 1) in
+        if k == "+" then met_add(t, {s with functions: s.functions + 1, offered: s.offered + 1, untyped: s.untyped + (if met_untyped(l, 0, 0, false, true) then 1 else 0), any: s.any + (if met_word(slice(l, str_find(l, "(", 0), count(l)), "any", 0) then 1 else 0)})
+        else met_add(t, {s with functions: s.functions + (if k == "-" then 1 else 0)})
+fn met_sum_of(ms: [StModule], s: MetSum) -> MetSum = match ms
+    Nil        => s
+    Cons(m, t) => met_sum_of(t, met_add(str_lines(m.text), {s with modules: s.modules + 1}))
+fn met_sum(ms: [StModule]) -> MetSum = met_sum_of(ms, {modules: 0, functions: 0, offered: 0, untyped: 0, any: 0})
+
+fn met_module(ms: [StModule], name: str) -> [StModule] = match ms
+    Nil        => Nil
+    Cons(m, t) => if m.module == name then [m] else met_module(t, name)
+## the form of a function by its name, offered or not: a function that is still there and left the head of its module did not go away
+fn met_sig(ls: [str], name: str) -> str = match ls
+    Nil        => ""
+    Cons(l, t) => let s = slice(l, 1, count(l)) in if met_name(s) == name then s else met_sig(t, name)
+fn met_changes(module: str, ls: [str], now: [str], told: str) -> [MetChange] = match ls
+    Nil        => Nil
+    Cons(l, t) => let rest = met_changes(module, t, now, told) in
+        let was = slice(l, 1, count(l)) in
+        let name = met_name(was) in
+        let is = if slice(l, 0, 1) == "+" then met_sig(now, name) else was in
+        if is == was then
+            rest
+        else
+            Cons({module: module, name: name, kind: if is == "" then "gone" else "changed", before: was, after: is, told: met_word(told, name, 0)}, rest)
+fn met_cat(a: [MetChange], b: [MetChange]) -> [MetChange] = match a
+    Nil        => b
+    Cons(h, t) => Cons(h, met_cat(t, b))
+fn met_offers(ls: [str]) -> bool = match ls
+    Nil        => false
+    Cons(l, t) => slice(l, 0, 1) == "+" or met_offers(t)
+## a module that offered nothing (a test of the library, a part of the compiler) may go away in silence
+fn met_diff(before: [StModule], after: [StModule], told: str) -> [MetChange] = match before
+    Nil        => Nil
+    Cons(m, t) => match met_module(after, m.module)
+        Cons(n, _) => met_cat(if n.text == m.text then Nil else met_changes(m.module, str_lines(m.text), str_lines(n.text), told), met_diff(t, after, told))
+        Nil        => if not met_offers(str_lines(m.text)) then
+                met_diff(t, after, told)
+            else
+                Cons({module: m.module, name: "", kind: "gone", before: "", after: "", told: met_word(told, m.module, 0)}, met_diff(t, after, told))
+
+## 2026.52.10 is after 2026.52.9: the numbers of a version, one by one
+fn met_before(a: [str], b: [str]) -> bool = match a
+    Nil        => b != Nil
+    Cons(x, t) => match b
+        Nil        => false
+        Cons(y, u) => if toint(x) != toint(y) then toint(x) < toint(y) else met_before(t, u)
+fn met_put(d: str, ds: [str]) -> [str] = match ds
+    Nil        => [d]
+    Cons(x, t) => if x == d then
+            ds
+        else if met_before(str_split(d, "."), str_split(x, ".")) then
+            Cons(d, ds)
+        else
+            Cons(x, met_put(d, t))
+fn met_names(rows: FdbRows, ds: [str]) -> [str] = match rows
+    Nil        => ds
+    Cons(r, t) => match r
+        [d, "*", _] => met_names(t, met_put(d, ds))
+        _           => met_names(t, ds)
+fn met_versions(db: FdbData) -> [str] =
+    let t = fdb_shared(db, st_library_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        met_names(persist_rows(t), Nil)
+fn met_real(ms: [StModule]) -> [StModule] = match ms
+    Nil        => Nil
+    Cons(m, t) => if m.module == "*" then met_real(t) else Cons(m, met_real(t))
+fn met_numbers(ns: [StNumber], d: str) -> [StNumber] = match ns
+    Nil        => Nil
+    Cons(n, t) => if n.delivery == d then Cons(n, met_numbers(t, d)) else met_numbers(t, d)
+fn met_each(db: FdbData, ds: [str], ns: [StNumber]) -> [MetDelivery] = match ds
+    Nil        => Nil
+    Cons(d, t) => Cons({delivery: d, sum: met_sum(met_real(st_library(db, d))), numbers: met_numbers(ns, d)}, met_each(db, t, ns))
+fn met_deliveries(db: FdbData) -> [MetDelivery] = met_each(db, met_versions(db), st_numbers(db))
+fn met_notes(ms: [StModule]) -> str = match met_module(ms, "*")
+    Cons(m, _) => m.text
+    Nil        => ""
+fn met_between(db: FdbData, before: str, after: str) -> {ok: bool, changes: [MetChange]} =
+    let a = st_library(db, before) in
+    let b = st_library(db, after) in
+    if a == Nil or b == Nil then {ok: false, changes: Nil} else {ok: true, changes: met_diff(met_real(a), met_real(b), met_notes(b))}
+fn met_last_of(db: FdbData, ds: [str]) -> {ok: bool, changes: [MetChange]} = match ds
+    [a, b]     => met_between(db, a, b)
+    Cons(_, t) => met_last_of(db, t)
+    Nil        => {ok: false, changes: Nil}
+fn met_last(db: FdbData) -> {ok: bool, changes: [MetChange]} = met_last_of(db, met_versions(db))
+
+fn test_the_versions_in_order() = met_put("2026.52.10", met_put("2026.9.1", met_put("2026.52.9", ["2026.52.9"]))) == ["2026.9.1", "2026.52.9", "2026.52.10"]
+fn mt_text() -> str = met_lines("# x.src: 5 functions\nfn a_get(t, k: str) -> any\n    ## what\nfn a_put(t: [int], f: fn(int, any) -> int)\nfn a_no()\nfn a_get_all(t: str)\nfn test_a()\n", "## a_get(t, k) and a_put(t, f), a_no()\n##   more\nfn x() = 1\n## a_get_all\n")
+fn test_the_functions_a_module_offers() =
+    let s = met_sum([{module: "a", text: mt_text()}]) in
+    mt_text() == "+a_get(t, k: str) -> any\n+a_put(t: [int], f: fn(int, any) -> int)\n+a_no()\n-a_get_all(t: str)" and s == {modules: 1, functions: 4, offered: 3, untyped: 1, any: 2}
+fn mt_say(cs: [MetChange]) -> str = match cs
+    Nil        => ""
+    Cons(c, t) => c.module + "." + c.name + " " + c.kind + (if c.told then " told" else "") + ";" + mt_say(t)
+fn test_what_changed_and_was_not_told() =
+    let before = [{module: "a", text: mt_text()}, {module: "b", text: "+b_x()"}, {module: "c", text: "+c_x()\n-c_y()"}, {module: "b_ok", text: "-b_t()"}] in
+    let after = [{module: "a", text: "+a_get(t, k: str, d) -> any\n-a_no()"}, {module: "c", text: "+c_x()"}, {module: "d", text: "+d()"}] in
+    mt_say(met_diff(before, after, "- `a_put` is a method now; a_get_all")) == "a.a_get changed;a.a_put gone told;b. gone;" and met_diff(after, after, "") == Nil

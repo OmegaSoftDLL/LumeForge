@@ -44,6 +44,7 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `cause` | A regressed case: the smallest program that still fails, the delivery and the commit where it began |
 | `evidence_block` | A link of the chain: the hash of the one before, the verdicts it covers, and for the head its signature |
 | `mutant`, `soundness` | The program, the error put in, what the compiler said; the count per delivery and kind of error |
+| `library`, `number` | Shared: the functions each module of a delivery offers, with the notes of the delivery under `*`; the numbers measured on a system |
 | `crash` | A failure `lume fuzz` found, once for each function and reason, and the case that runs its input again |
 | `claim` | A sentence of a document of Lume, the case that tests it, true or false per delivery |
 | `target_answer` | Case, target, the answer; the pairs that differ |

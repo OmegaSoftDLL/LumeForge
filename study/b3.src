@@ -1,0 +1,7 @@
+## b3.src -- on Windows a box is given a folder (`read`), and the program that owns the box ends before the box closes: the row in the access
+## list of the folder stays for ever, one more each time. Run it as: ./b3 FOLDER close (nothing stays), ./b3 FOLDER no; then icacls FOLDER
+use std/confine
+let box = confine_box()
+let r = confine_run_in(box, os_getenv("SystemRoot") + "/System32/cmd.exe", ["/c", "exit 0"], "", {confine_limits(20000) with read: [os_arg_at(1)]})
+print "status " + str(r.status) + " " + r.err
+let z = (if os_arg_at(2) == "close" then confine_box_close(box) else os_exit(9))

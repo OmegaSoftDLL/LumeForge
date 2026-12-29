@@ -24,14 +24,14 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `claims` | Turning what a document of Lume says (examples, `lume explain CODE`, the list of modules) into cases, and telling which are false | `corpus` | `json`; commands `manual --json`, `help --json`, `explain` | 7 |
 | `hooks` | Telling a team, at an https address of its own, that a run ended or two runs were compared: signed, sent by another program, tried again later | `core`, `store` | `http` (policy `"https+public"`), `hash` (`hmac_sha256`), `session`, `json` | 11 |
 | `answers` | From an error message to its gap | `core`, `store`, `gaps` | `regex`, `table` | 8 |
-| `targets` | One program on several targets, answers compared | `core`, `queue`, `runner` | `wasmrun`; `build --target` | 9 |
+| `targets` | A case run as a native program and as a WebAssembly module, answers compared (command `same`) | `runner/given` | `confine`, `wasmrun`; `build --target wasm32-wasi` | 9 |
 | `aiscore` | The tasks, the calls to a model, the score | `core`, `queue`, `store`, `secrets` | `http`, `sse`, `json` | 13 |
 | `shadow` | A second instance on the new delivery; answers compared with production | `api`, `compare` | `http` | 14 |
 | `web` | The browser application | the API only, through the typed client | `web` (target `wasm32-web-dom`, `lume serve`) | 8 |
 | `play` | The playground: a snippet as a short-lived case | `queue`, `runner` | `httpd` (WebSocket) | 8 |
-| `metrics` | Compile time, size, `any` count, API diff | `core`, `store`, `runner` | `table`; commands `exports`, `doc --json`, `diff-semver` | 9 |
-| `fuzzing` | Campaigns, crash dedup, re-check | `core`, `queue`, `runner` | command `fuzz` | 10 |
-| `vectors` | Wycheproof / ACVP files turned into cases | `corpus` | `json`, `hash`, `lcrypto_tls`, `encoding` | 10 |
+| `metrics` | What the library of a delivery offers, what changed from one to the next, and times and sizes of fixed programs | `forgedb`, `store`, `runner/given` | `confine`, `text`; command `exports` | 9 |
+| `fuzzing` | What a campaign found, kept once for each kind of failure; the campaign on the readers of the library | `core`, `store`, `corpus` | command `fuzz` | 10 |
+| `vectors` | A program that runs Wycheproof files (ACVP: planned) | nothing of LumeForge | `json`, `lcrypto_tls`, `encoding` | 10 |
 | `billing` | Plans, the Stripe webhook, invoices | `core`, `store` | `webhook`, `decimal`, `http` | 11 |
 | `notify` | Mail and webhooks out | `core`, `store`, `queue` | `smtp`, `http`, `webhook` | 11 |
 | `secrets` | Where keys come from | — | `config`, `vault`, `kms`, `keychain` | 11 |

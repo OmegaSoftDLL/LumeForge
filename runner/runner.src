@@ -18,6 +18,8 @@ use std/json
 use std/text
 use ../core/rules
 use ../reduce/reduce
+use ../targets/targets
+use given
 
 ## what a runner is started with: the service and its key, the lume it runs, the delivery it says, the time one run may take
 type RunCfg = {url: str, key: str, lume: str, home: str, delivery: str, ms: int, cache: str, fuzz: int}
@@ -36,11 +38,11 @@ fn run_ms(set: str) -> int =
         else
             0
 fn test_the_time_limit_comes_from_the_setting() = run_ms("") == 120000 and run_ms("300000") == 300000 and run_ms("540001") == 0 and run_ms("999") == 0 and run_ms("soon") == 0 and run_ms("-5") == 0
-fn run_limits(cfg: RunCfg, ms: int) = {confine_limits(ms) with read: [cfg.home]}
+fn run_limits(cfg: RunCfg, ms: int) = given_limits(ms, cfg.home)
 
 ## "delivery 2026.52.4 (6a89dc4c)" in what `lume --version` writes
 fn run_delivery(lume: str, home: str) -> str =
-    let r = confine_run(lume, ["--version"], "", {confine_limits(30000) with read: [home]}) in
+    let r = confine_run(lume, ["--version"], "", given_limits(30000, home)) in
     let t = r.out + r.err in
     let i = str_find(t, "delivery ", 0) in
     if i < 0 then "" else
@@ -66,6 +68,10 @@ fn run_ask(cfg: RunCfg, method: str, path: str, kvs: [{k: str, v: str}]) =
                         http_policy(30000, 8388608, "https+loopback"))
 
 ## the folders of a path, made one by one inside the box
+## what a delivery offers (metrics/measure.src) goes to the service: "" or what stopped it
+fn run_library(cfg: RunCfg, body: str) -> str =
+    let a = http_request_policy("PUT", cfg.url + "/runner/library", [run_kv("Authorization", "Bearer " + cfg.key), run_kv("Content-Type", "application/json")], body, http_policy(60000, 65536, "https+loopback")) in
+    if a.ok and a.status == 201 then "" else "the service did not take it: " + (if a.ok then "status " + str(a.status) + " " + a.body else a.err)
 fn run_dirs(base: str, parts: [str], at: str) -> bool = match parts
     Nil        => true
     Cons(p, t) => if t == Nil then
@@ -166,7 +172,8 @@ fn run_job(cfg: RunCfg, j) -> RunDone =
             let e = run_files(cfg, box, job, claim, files, 0) in
             let source = if e == "" and command == "fuzz" then fs_read_file(box.dir + "/" + entry) else "" in
             let t0 = os_monotonic_ns() in
-            let r = if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry, run_fuzz_time(source, cfg.fuzz), job, run_modules(str_lines(source), "")), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
+            let r = if e == "" and command == "same" then tg_same(box, cfg.lume, cfg.home, entry, cfg.ms)
+                    else if e == "" then confine_run_in(box, cfg.lume, run_args(command, entry, run_fuzz_time(source, cfg.fuzz), job, run_modules(str_lines(source), "")), "", run_limits(cfg, cfg.ms)) else {ok: 0, status: 0, out: "", err: "", timed_out: 0} in
             let ms = (os_monotonic_ns() - t0) / 1000000 in
             let kept = if command == "fuzz" and e == "" then run_kept(box.dir, str_replace(r.out, "\r", ""), 0) else Nil in
             let z = confine_box_close(box) in

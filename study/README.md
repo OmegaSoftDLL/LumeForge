@@ -38,6 +38,10 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `y3.src` | Issue 42: the first `lume check` of a program that uses `std/embed_c` takes minutes |
 | `f1.src` | Issue 43: `lume fuzz` finds a condition written as nested `if`s and not the same one as a chain of `and` |
 | `l3.src` | Issue 44: a law about `a or b` is proven and its term is not checked |
+| `w3.src` | Issue 48: no random bytes on `wasm32-wasi` |
+| `w4.src` | Issue 52: the client `lume new client` writes, used in a page |
+| `b3.src` | Issue 50: a box that is not closed leaves its row in the access list of the folder (Windows) |
+| `g2.src` | Issue 47: the status of a confined program is its code times 256 |
 | `w2.src` | Issue 46: SHA-512 is refused on the WebAssembly targets, where SHA-256 builds |
 | `g1.src` | Issue 45: `gunzip_str_max` stops the program where its help says it answers `ok 0` |
 | `k1.src` | Issue 29: a `std/persist` table changed by a confined program in its own box; done on Linux, refused at the lock file on Windows |

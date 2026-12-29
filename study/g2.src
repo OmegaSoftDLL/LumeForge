@@ -1,0 +1,8 @@
+## g2.src -- the status of confine_run is the code of the program times 256 (what a system gives who waits for a child), and the help of
+## std/confine and of chameleon_run gives it no meaning: a program that ends with 3 is told as 768. Run it as: ./g2 PATH_OF_LUME
+use std/confine
+let box = confine_box()
+let a = fs_write_sync(box.dir + "/p.src", "let z = os_exit(3)\n")
+let r = confine_run_in(box, os_arg_at(1), ["run", "p.src"], "", {confine_limits(60000) with read: [str_before(os_arg_at(1), "/bin/")]})
+print "status " + str(r.status)
+let z = confine_box_close(box)

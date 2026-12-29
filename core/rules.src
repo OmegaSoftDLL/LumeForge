@@ -91,7 +91,8 @@ fn test_names() = core_name_ok("Acme & Co") and (not core_name_ok("")) and (not 
 fn core_plan_cases(plan: str) -> int = if plan == "pro" then 20000 else 200
 ## the tool of Lume that judges a case, and what is expected of it
 ## fuzz: `lume fuzz` makes inputs for the fuzz_ functions of the program; replay: it runs again the one kept in the file crash.input
-fn core_command_ok(c: str) -> bool = c == "check" or c == "test" or c == "prove" or c == "build" or c == "run" or c == "fuzz" or c == "replay"
+## same: the program gives one answer as a native program and as a WebAssembly module
+fn core_command_ok(c: str) -> bool = c == "check" or c == "test" or c == "prove" or c == "build" or c == "run" or c == "fuzz" or c == "replay" or c == "same"
 fn core_expect_ok(e: str) -> bool = e == "pass" or e == "fail"
 ## the path of a file of a case: relative, of letters, digits, "-", "_", "." and "/", no part that begins with a dot
 fn core_path_char(c: int) -> bool = c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 45 or c == 46 or c == 95 or c == 47
@@ -112,7 +113,7 @@ law core_a_job_before_its_time_is_kept(now: int, lease: int) =
 law core_a_job_past_its_time_is_free(now: int, until: int) =
   if until < now then core_job_free(true, until, now) else 1 == 1
 
-fn test_cases() = core_command_ok("prove") and core_command_ok("replay") and (not core_command_ok("rm")) and core_expect_ok("fail") and (not core_expect_ok("")) and core_path_ok("src/main.src") and core_path_ok("a_b-1.src") and
+fn test_cases() = core_command_ok("prove") and core_command_ok("replay") and core_command_ok("same") and (not core_command_ok("rm")) and core_expect_ok("fail") and (not core_expect_ok("")) and core_path_ok("src/main.src") and core_path_ok("a_b-1.src") and
     (not core_path_ok("/etc/passwd")) and (not core_path_ok("../x")) and (not core_path_ok("a/../x")) and (not core_path_ok(".git/config")) and (not core_path_ok("a/.env")) and
     (not core_path_ok("a//b")) and (not core_path_ok("a b")) and (not core_path_ok("dir/")) and (not core_path_ok("c:\\x")) and (not core_path_ok("")) and
     core_version_ok("2026.52.1") and (not core_version_ok(".1")) and (not core_version_ok("1;rm")) and (not core_version_ok(""))

@@ -15,6 +15,7 @@ use ../cli/forge
 use ../client/lfapi
 use ../desktop/desk
 use ../runner/runner
+use ../runner/given
 use ../hooks/hooks
 use std/json
 use std/uikit
@@ -449,6 +450,9 @@ fn ok_lume_home() =
         "C:\\Lume"
     else
         os_getenv("HOME") + "/.lume"
+fn ok_cfg(p: int) -> RunCfg =
+    let give = given_home(ok_lume(), ok_lume_home()) in
+    run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), give, run_delivery(ok_lume(), ok_lume_home()))
 fn ok_rcase(p: int, cookie: str, project: str, source: str, command: str, expect: str, code: str, text: str) =
     ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", "main.src"), ok_kv("source", source), ok_kv("command", command), ok_kv("expect", expect), ok_kv("code", code), ok_kv("text", text)])
 fn ok_all_jobs(cfg: RunCfg, n: int, acc: str) -> str =
@@ -481,7 +485,7 @@ fn ok_real_runner(p: int) =
     let c3 = ok_rcase(p, cb, project, src3, "run", "pass", "", "net -1 file 0") in
     let cache = "runner_cache_" + str(os_getpid()) in
     let poison = fs_mkdir(cache) + fs_write_sync(cache + "/" + sha256(src3), "print \"net -1 file 0 (not the program of the case)\"\nlet z = os_exit(3)\n") in
-    let cfg = {run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) with cache: cache} in
+    let cfg = {ok_cfg(p) with cache: cache} in
     let run = ok_run(p, cb, project, cfg.delivery) in
     let other = run_once({cfg with delivery: "1.0"}) in
     let did = ok_all_jobs(cfg, 20, "") in
@@ -512,7 +516,7 @@ fn ok_shrinks(p: int) =
     let src = "fn one(x: int) -> int = x + 1\nfn plus(x: int) -> int = x + 2\nfn two(x: int) -> int =\n    let y = x + 2 in\n    y\nprint one(1)\nprint plus(\"ten\")\nprint two(2)\n" in
     let c = ok_rcase(p, cb, project, src, "check", "fail", "T2001", "expects int") in
     let n = str(json_int(ok_sj(c, "number"))) in
-    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let cfg = ok_cfg(p) in
     let bad = ok_go(p, "POST", "/api/cases/" + n + "/shrinks", cb, [ok_kv("delivery", "x y")]) in
     let nocase = ok_go(p, "POST", "/api/cases/999/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
     let s1 = ok_go(p, "POST", "/api/cases/" + n + "/shrinks", cb, [ok_kv("delivery", cfg.delivery)]) in
@@ -571,7 +575,7 @@ fn ok_mutants(p: int) =
     let into = str(json_int(json_get(json_at(ps2, json_len(ps2) - 1), "number"))) in
     let c = ok_rcase(p, cb, from, "fn dbl(n: int) -> int = n * 2\nprint dbl(4)\n", "check", "pass", "", "") in
     let n = str(json_int(ok_sj(c, "number"))) in
-    let cfg = run_cfg("http://127.0.0.1:" + str(p), "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let cfg = ok_cfg(p) in
     let to = "/api/cases/" + n + "/mutants" in
     let same = ok_go(p, "POST", to, cb, [ok_kv("project", from), ok_kv("max", "9")]) in
     let many = ok_go(p, "POST", to, cb, [ok_kv("project", into), ok_kv("max", "101")]) in
@@ -600,7 +604,7 @@ fn ok_claims(p: int) =
     let sent = cli_run(u, tb, ["claim", project, file]) in
     let z = fs_remove(file) in
     let none = ok_put(p, cb, "/api/projects/" + project + "/claims", "only words\n") in
-    let cfg = run_cfg(u, "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) in
+    let cfg = ok_cfg(p) in
     let run = str(json_int(ok_sj(ok_run(p, cb, project, cfg.delivery), "run"))) in
     let did = ok_runs(cfg, 4) in
     let got = cli_run(u, tb, ["claims", run]) in
@@ -618,7 +622,7 @@ fn ok_fuzz(p: int) =
     let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
     let u = "http://127.0.0.1:" + str(p) in
     let tb = str_between(ok_go(p, "POST", "/api/tokens", cb, [ok_kv("name", "fuzz")]).body, "\"token\":\"", "\"") in
-    let cfg = {run_cfg(u, "test-runner-key", ok_lume(), ok_lume_home(), run_delivery(ok_lume(), ok_lume_home())) with fuzz: 2} in
+    let cfg = {ok_cfg(p) with fuzz: 2} in
     let c1 = str(json_int(ok_sj(ok_rcase(p, cb, project, ok_parser("(count(s) - count(s))"), "fuzz", "pass", "", ""), "number"))) in
     let r1 = ok_run(p, cb, project, cfg.delivery) in
     let d1 = ok_runs(cfg, 1) in
@@ -635,6 +639,37 @@ fn ok_fuzz(p: int) =
     let page = ok_go(p, "GET", "/app/crashes", cb, Nil) in
     ok_has(found.out, "\"name\":\"fuzz_one\"") and ok_has(found.out, "\"state\":\"open\"") and ok_has(found.out, "\"times\":1}]") and ok_has(again.out, "\"state\":\"open\"") and ok_has(again.out, "\"times\":2}]") and
     ok_is(str(d1) + str(d2) + str(d3) + " " + str(off.status) + str(put.status) + " " + str(json_int(ok_sj(r2, "jobs"))) + str(json_int(ok_sj(r3, "jobs"))), "122 00 22") and ok_has(closed.out, "\"state\":\"closed\"") and ok_has(closed.out, "\"times\":2}]") and ok_has(page.body, "fuzz_one")
+
+## two deliveries: a made one, and this one with one real module. What went away is told, and if the notes say so; a runner alone may send
+fn ok_deliveries(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let u = "http://127.0.0.1:" + str(p) in
+    let tb = str_between(ok_go(p, "POST", "/api/tokens", cb, [ok_kv("name", "deliveries")]).body, "\"token\":\"", "\"") in
+    let cfg = ok_cfg(p) in
+    let d = cfg.delivery in
+    let old = run_library(cfg, mea_body("1.0", [{module: "csv", text: "+csv_parse(text, sep)\n+csv_lost(a)"}], "", [{name: "hello.bytes", value: 5}])) in
+    let new = run_library(cfg, mea_body(d, mea_modules(cfg.lume, ok_lume_home(), cfg.home, ["csv"]), "- `csv_lost` went away.", [{name: "hello.bytes", value: 7}])) in
+    let other = run_library({cfg with key: tb}, mea_body("9.0", [{module: "a", text: ""}], "", Nil)) in
+    let list = cli_run(u, tb, ["deliveries"]) in
+    let diff = cli_run(u, tb, ["library", "1.0", d]) in
+    let none = ok_go(p, "GET", "/api/library/1.0/3.3", cb, Nil) in
+    let page = ok_go(p, "GET", "/app/deliveries", cb, Nil) in
+    ok_is(old + new, "") and ok_has(other, "status 401") and ok_has(list.out, "[{{\"delivery\":\"1.0\",\"modules\":1,\"functions\":2,\"offered\":2,\"untyped\":2,\"any\":0,\"numbers\":[{{") and ok_has(list.out, "\"delivery\":\"" + d + "\"") and
+    ok_has(diff.out, "\"name\":\"csv_parse\",\"kind\":\"changed\",\"before\":\"csv_parse(text, sep)\",\"after\":\"csv_parse(text)\",\"told\":false}") and ok_has(diff.out, "\"name\":\"csv_lost\",\"kind\":\"gone\",\"before\":\"csv_lost(a)\",\"after\":\"\",\"told\":true}") and ok_is(str(none.status), "404") and ok_has(page.body, "csv_lost")
+
+## one answer on two targets, by the real runner: a program that does the same, and one that asks where it runs
+fn ok_same(p: int) =
+    let cb = ok_cookie(ok_login(p, "beta", "bia@example.com", "a long pass 1")) in
+    let new = ok_project(p, cb, "two targets") in
+    let ps = (json_parse((ok_go(p, "GET", "/api/projects", cb, Nil)).body)).value in
+    let project = str(json_int(json_get(json_at(ps, json_len(ps) - 1), "number"))) in
+    let cfg = ok_cfg(p) in
+    let a = ok_rcase(p, cb, project, "print str(7 / 2)\nlet z = os_exit(3)\n", "same", "pass", "", "") in
+    let b = ok_rcase(p, cb, project, "print os_platform()\n", "same", "fail", "", "line 1 is not the same") in
+    let r = str(json_int(ok_sj(ok_run(p, cb, project, cfg.delivery), "run"))) in
+    let d = ok_runs(cfg, 2) in
+    let got = (ok_go(p, "GET", "/api/runs/" + r + "/results", cb, Nil)).body in
+    ok_is(str(d) + " " + str(str_count_of(got, "\"outcome\":\"pass\"")), "2 2")
 
 ## five wrong passwords in a row and the account waits, whatever is typed; another account does not; an address that is of nobody leaves no row;
 ## after the 15 minutes the right password enters
@@ -729,6 +764,6 @@ fn test_two_teams_over_http() =
         (let r = httpd_run(o, forge_app(s, sign)) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

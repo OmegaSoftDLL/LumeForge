@@ -14,7 +14,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | # | Ponto fraco | O que custa | Item | Issue |
 |:-:|---|---|:-:|---|
 | 1 | Um nome de tipo que ninguém declarou é aceito em silêncio | Uma letra trocada desliga a conferência da função, e nada avisa | 22 | [#35](https://github.com/OmegaSoftDLL/LumeForge/issues/35) |
-| 2 | Não dá para exigir tipo em tudo: o cliente gerado é recusado e a biblioteca não dá nome aos seus valores | `typed = "public"` existe desde a 2026.52.6 (issue #2) e continua desligado: 99 parâmetros sem tipo no LumeForge, 36 do cliente gerado e 63 com valores da biblioteca | 21 | [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34) |
+| 2 | Não dá para exigir tipo em tudo: o cliente gerado é recusado e a biblioteca não dá nome aos seus valores | Na biblioteca, 1.784 das 2.363 funções oferecidas (75%) têm parâmetro sem tipo: `sha256(5)` e `csv_parse(5)` passam no `lume check` e param em execução. `typed = "public"` existe desde a 2026.52.6 (issue #2) e continua desligado: 99 parâmetros sem tipo no LumeForge, 36 do cliente gerado e 63 com valores da biblioteca | 21 | [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34) |
 | 3 | Erro de tipo apontado no lugar errado | Quem corrige abre um arquivo da instalação ou uma declaração que está certa; uma segunda chamada errada nem aparece | 23 | [#36](https://github.com/OmegaSoftDLL/LumeForge/issues/36) |
 | 4 | Dois erros de tipo passam calados com todos os tipos escritos: texto da biblioteca num parâmetro `int`, e `count`, `ord_at` e `slice` sobre um `int` | O programa errado roda (um imprime um número, o outro para em execução) | 25 e 26 | [#37](https://github.com/OmegaSoftDLL/LumeForge/issues/37), [#38](https://github.com/OmegaSoftDLL/LumeForge/issues/38) |
 | 5 | `lume check` explode em tempo com `push` num laço | Um programa certo de 40 linhas não pode ser conferido: morto aos 120 s | 19 | [#32](https://github.com/OmegaSoftDLL/LumeForge/issues/32) |
@@ -30,6 +30,9 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 15 | Uma lei provada sobre `a or b` não passa no `lume certify` | O arquivo inteiro reprova no `lume verify`, e a lei tem de sair | 32 | [#44](https://github.com/OmegaSoftDLL/LumeForge/issues/44) |
 | 16 | `gunzip_str_max` para o programa, e a ajuda diz que responde `ok 0` | É a função que um serviço escolhe para dados de estranhos: um pedido ruim derruba o processo | 33 | [#45](https://github.com/OmegaSoftDLL/LumeForge/issues/45) |
 | 17 | SHA-384, SHA-512 e SHA-3 não compilam para WebAssembly; SHA-256 compila | Uma página ou plugin que confere um desses resumos não pode ser escrito | 34 | [#46](https://github.com/OmegaSoftDLL/LumeForge/issues/46) |
+| 18 | No Windows, uma caixa interrompida deixa sua linha de permissão na pasta para sempre, e dar a pasta da Lume custa uns 7 s por caixa | As linhas se acumulam na instalação (27 na nossa) e cada tarefa fica mais lenta | 37 | [#50](https://github.com/OmegaSoftDLL/LumeForge/issues/50) |
+| 19 | Sem bytes aleatórios em `wasm32-wasi` | Sessões, senhas e JWT param em execução; a construção não avisa | 35 | [#48](https://github.com/OmegaSoftDLL/LumeForge/issues/48) |
+| 20 | O cliente que o `lume new client` escreve não compila para uma página | A página escreve à mão caminhos, campos e leitura do JSON que o gerador já conhece | 40 | [#52](https://github.com/OmegaSoftDLL/LumeForge/issues/52) |
 
 ## Itens abertos
 
@@ -432,6 +435,47 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Aconteceu:** `[T0902]: 'crypto_sha2' is not available in a WebAssembly module`; no SHA-3, `'crypto_shake'`.
 - **O que compila nos dois alvos:** `sha256`, `md5`, `crc32`, AES-256-GCM, ChaCha20-Poly1305, X25519 e Ed25519 (que usa SHA-512 por dentro).
 - **Pronto quando:** as duas rotinas têm forma para WebAssembly, ou a ajuda de `hash` diz quais resumos faltam nesses alvos.
+
+### 35. `std/lcrypto_tls`: sem bytes aleatórios em `wasm32-wasi`, embora o WASI tenha `random_get` — [#48](https://github.com/OmegaSoftDLL/LumeForge/issues/48)
+
+- **Programa:** `study/w3.src`
+- **Comando:** `lume build --target wasm32-wasi study/w3.src -o w3.wasm`, e o módulo rodado por `wasi_run`
+- **Esperado:** `1`, como no programa nativo e em `wasm32-web-dom`.
+- **Aconteceu:** `0`. `session_key()` para com `session: the system gives no random bytes`; a construção não diz nada.
+- **Como chegamos:** os 137 exemplos da instalação rodados em nativo e em WebAssembly; 127 dão a mesma resposta.
+- **Pronto quando:** `w3.src` escreve `1` nesse alvo.
+
+### 36. `lume build`: um arquivo dentro da instalação é montado com os módulos inteiros — [#49](https://github.com/OmegaSoftDLL/LumeForge/issues/49)
+
+- **Programa:** `examples/apps/saas/keys.src` da instalação, e uma cópia dele em outra pasta
+- **Aconteceu:** no lugar original a fonte montada tem 1.221.311 bytes, o programa 373.248, e o alvo WebAssembly é recusado (`[T0902]: 'os_pipe_new'`). A cópia tem 343.431 e 304.128 bytes, e compila.
+- **Pronto quando:** os dois dão o mesmo.
+
+### 37. `std/confine` no Windows: uma caixa que não foi fechada deixa sua linha na lista de acesso da pasta, para sempre — [#50](https://github.com/OmegaSoftDLL/LumeForge/issues/50)
+
+- **Programa:** `study/b3.src`
+- **Aconteceu:** numa pasta de teste: 0 linhas antes, 0 depois de fechar, 1 quando o dono termina antes, 2 na segunda vez. A instalação da Lume nesta máquina tem 27.
+- **O custo ao lado:** a linha é escrita em cada arquivo da pasta e retirada no fim. Com a instalação (10.268 arquivos) em `read`, três caixas levam de 31 a 37 s; sem `read`, 14 s.
+- **No LumeForge:** o corredor só dá a pasta quando a caixa não alcança a Lume sem ela (`runner/given.src`), que é o uso previsto da instalação compartilhada.
+- **Pronto quando:** as linhas de caixas que não existem mais são retiradas, e a ajuda de `read` diz o custo.
+
+### 38. `lume --version` dentro de uma caixa omite a entrega, com status 0 — [#51](https://github.com/OmegaSoftDLL/LumeForge/issues/51)
+
+- **Aconteceu:** só sai `lume 1.3.0 (edition 2026)`. `DELIVERY.txt` e `VERSION.sha256` não são compartilhados com as caixas, e nada avisa.
+- **Pronto quando:** os dois arquivos são compartilhados, ou a resposta diz que não pôde ler a entrega.
+
+### 39. `std/confine`: o `status` é o código do programa vezes 256, e a ajuda não diz — [#47](https://github.com/OmegaSoftDLL/LumeForge/issues/47)
+
+- **Programa:** `study/g2.src`
+- **Aconteceu:** um programa que termina com 3 é contado como `status 768`.
+- **Pronto quando:** a ajuda diz o que `status` guarda, ou há um campo só para o código.
+
+### 40. `lume new client`: o cliente gerado não serve numa página (`wasm32-web-dom`) — [#52](https://github.com/OmegaSoftDLL/LumeForge/issues/52)
+
+- **O que vimos (rodamos, `study/w4.src`).** `lume check` diz OK; `lume build study/w4.src --target wasm32-web-dom -o site/` responde `[T0902]: 'epoll_create_fd' is not available in a WebAssembly module`, chamado em `dns.src:99` e `tls.src:678`. O `std/apiclient` usa o `std/http`, que abre soquete próprio; numa página o caminho é `web_fetch`, que responde depois, com uma mensagem.
+- **Por que importa aqui.** `web/play.src` escreve à mão o que o gerador já sabe. Um erro nosso foi desse tipo: cabeçalhos em `[["Content-Type", "..."]]` onde `web_fetch` pede `[{key, val}]`. O `lume check` aceitou e a página parou ao apertar o botão (comentado também na [#34](https://github.com/OmegaSoftDLL/LumeForge/issues/34)).
+- **O que pedimos.** (1) `lume new client ... --target web`: cada função recebe também `fn(T ! ApiError) => msg` e dá um comando para `web_do`; ou (2) os tipos e a leitura num arquivo e as chamadas em outro, para a página usar a primeira metade.
+- **Pronto quando:** `study/w4.src`, ou a sua forma com mensagem, compila para `wasm32-web-dom` e mostra o nome vindo do serviço.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

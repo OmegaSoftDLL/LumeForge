@@ -3,7 +3,7 @@
 ##
 ##   corpus_file(path, data) -> file
 ##   corpus_add_case(h, plan, project, files, command, expect, code, text) -> {ok, err, number}
-##        command: check, test, prove, build, run, fuzz or replay (of the input in crash.input); expect: pass or fail; code and text: the code and a piece of the message
+##        command: check, test, prove, build, run, same (native and WebAssembly), fuzz or replay (of the input in crash.input); expect: pass or fail; code and text: the code and a piece of the message
 ##        expected of a failure ("" for any). err: "project", "command", "expect", "files" (none, more than 2000, a path that is not
 ##        right or given twice, a file over 1 MiB), "text" (over 500 bytes), "full" (the plan), or a failure of ours
 ##   corpus_add_archive(h, plan, project, data, command, expect, code, text) -> {ok, err, number}

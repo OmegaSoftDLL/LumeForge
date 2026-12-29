@@ -40,12 +40,15 @@ type StClaim = {item: int, project: int, line: int, kind: str, code: str, said: 
 type StCrash = {number: int, project: int, name: str, why: str, input: str, item: int, state: str, found: str, last: str, times: int}
 type StShrink = {ok: bool, number: int, item: int, delivery: str, state: str, before: int, after: int, source: str, note: str}
 type StComparison = {ok: bool, number: int, before: int, after: int, regressed: int, fixed: int, same_pass: int, same_fail: int, flaky: int, broken_before: int, not_judged: int}
+## of a delivery of Lume: the functions of a module of its library (metrics), and a number measured on a system
+type StModule = {module: str, text: str}
+type StNumber = {delivery: str, system: str, name: str, value: int}
 fn st_col(name: str, type: str) -> FdbCol = {name: name, type: type}
 fn st_tenant_def() -> FdbDef = fdb_def("tenant", [st_col("slug", "str"), st_col("number", "int"), st_col("name", "str"), st_col("plan", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 fn st_member_def() -> FdbDef = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def()]
+fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
 fn st_tenant_defs() -> [FdbDef] = [st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
@@ -421,6 +424,53 @@ fn st_runner(db: FdbData, key_hash: str) -> StRunner =
         {ok: false, name: "", system: ""}
     else
         st_runner_row(t, key_hash)
+
+## --- what a delivery of Lume offers, shared by every team. The module "*" holds the notes of the delivery -------------------------------
+fn st_library_def() -> FdbDef = fdb_def("library", [st_col("delivery", "str"), st_col("module", "str"), st_col("text", "str")], 2)
+fn st_number_def() -> FdbDef = fdb_def("number", [st_col("delivery", "str"), st_col("system", "str"), st_col("name", "str"), st_col("value", "int")], 3)
+fn st_library_drop(d: FdbTable, rows: FdbRows, delivery: str) = match rows
+    Nil        => d
+    Cons(r, t) => match r
+        [v, m, _] => st_library_drop(if v == delivery then persist_del(d, [v, m]) else d, t, delivery)
+        _         => st_library_drop(d, t, delivery)
+fn st_library_put(d: FdbTable, delivery: str, ms: [StModule]) = match ms
+    Nil        => d
+    Cons(m, t) => st_library_put(persist_put(d, [delivery, m.module, m.text]), delivery, t)
+## what is sent again takes the place of what was there
+fn st_library_set(db: FdbData, delivery: str, ms: [StModule]) -> bool =
+    let t = fdb_shared(db, st_library_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_library_put(st_library_drop(d, persist_rows(d), delivery), delivery, ms)).ok == 1
+fn st_library_of(rows: FdbRows, delivery: str) -> [StModule] = match rows
+    Nil        => Nil
+    Cons(r, t) => match r
+        [v, m, text] => if v == delivery then
+                Cons({module: m, text: text}, st_library_of(t, delivery))
+            else
+                st_library_of(t, delivery)
+        _            => st_library_of(t, delivery)
+fn st_library(db: FdbData, delivery: str) -> [StModule] =
+    let t = fdb_shared(db, st_library_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_library_of(persist_rows(t), delivery)
+fn st_numbers_put(d: FdbTable, ns: [StNumber]) = match ns
+    Nil        => d
+    Cons(n, t) => st_numbers_put(persist_put(d, [n.delivery, n.system, n.name, str(n.value)]), t)
+fn st_numbers_set(db: FdbData, ns: [StNumber]) -> bool =
+    let t = fdb_shared(db, st_number_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_numbers_put(d, ns)).ok == 1
+fn st_numbers_of(rows: FdbRows) -> [StNumber] = match rows
+    Nil        => Nil
+    Cons(r, t) => match r
+        [v, s, n, x] => Cons({delivery: v, system: s, name: n, value: toint(x)}, st_numbers_of(t))
+        _            => st_numbers_of(t)
+fn st_numbers(db: FdbData) -> [StNumber] =
+    let t = fdb_shared(db, st_number_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_numbers_of(persist_rows(t))
 
 ## --- API tokens: a program speaks as a member of a team. Known by the SHA-256 of the token; the token itself is never kept ---------------
 fn st_token_def() -> FdbDef = fdb_def("api_token", [st_col("key_hash", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("name", "str"), st_col("created", "int")], 1)

@@ -15,6 +15,8 @@
 ##   claims RUN                                     which of them a run found true, and which false
 ##   case-off CASE                                  no run takes that case any more; what it answered stays
 ##   crashes                                        the failures found by the cases with the command fuzz, each kind once
+##   deliveries                                     what the library of each delivery of Lume offers, and the numbers of fixed programs
+##   library BEFORE AFTER                           the functions that went away or changed between two deliveries, and if the notes say so
 ##   crash-program N CASE                           runs the input of a failure on the program of another case (the one with the fix) from now on
 ##   shrunk N                                       that request: asked, done (with the smaller program) or no (and why)
 ##   compare BEFORE AFTER | comparison N            two runs into verdicts; the verdicts of a comparison
@@ -53,8 +55,14 @@ fn cli_send(url: str, token: str, method: str, path: str, type: str, body: str) 
 fn cli_get(url: str, token: str, path: str) = cli_send(url, token, "GET", path, "application/x-www-form-urlencoded", "")
 fn cli_post(url: str, token: str, path: str, kv: [{k: str, v: str}]) = cli_send(url, token, "POST", path, "application/x-www-form-urlencoded", cli_form(kv))
 ## a number typed by a person goes into an address only as a number
+## a version in a path: digits and dots, what else there is stays out
+fn cli_part(s: str, i: int) -> str =
+    if i >= count(s) then
+        ""
+    else
+        (let c = ord_at(s, i) in if c >= 48 and c <= 57 or c == 46 then slice(s, i, i + 1) else "") + cli_part(s, i + 1)
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -109,6 +117,8 @@ fn cli_run(url: str, token: str, args: [str]) =
                 cli_send(url, token, "PUT", "/api/projects/" + cli_n(project) + "/claims", "text/plain", fs_read_file(file))
         ["claims", run]                      => cli_get(url, token, "/api/runs/" + cli_n(run) + "/claims")
         ["case-off", item]                   => cli_post(url, token, "/api/cases/" + cli_n(item) + "/off", Nil)
+        ["deliveries"]                       => cli_get(url, token, "/api/deliveries")
+        ["library", before, after]           => cli_get(url, token, "/api/library/" + cli_part(before, 0) + "/" + cli_part(after, 0))
         ["crashes"]                          => cli_get(url, token, "/api/crashes")
         ["crash-program", n, item]           => cli_post(url, token, "/api/crashes/" + cli_n(n) + "/program", [cli_kv("case", item)])
         ["shrunk", n]                        => cli_get(url, token, "/api/shrinks/" + cli_n(n))

@@ -121,6 +121,34 @@ type LfapiClaims = {
 }
 
 @derive(Serde)
+type LfapiDelivery = {
+    delivery: str,
+    modules: int,
+    functions: int,
+    offered: int,
+    untyped: int,
+    any: int,
+    numbers: [LfapiNumber]
+}
+
+@derive(Serde)
+type LfapiNumber = {
+    system: str,
+    name: str,
+    value: int
+}
+
+@derive(Serde)
+type LfapiChange = {
+    module: str,
+    name: str,
+    kind: str,
+    before: str,
+    after: str,
+    told: bool
+}
+
+@derive(Serde)
 type LfapiCrash = {
     number: int,
     project: int,
@@ -302,6 +330,16 @@ fn lfapi_claims(c, id: int) -> LfapiClaims ! ApiError
 fn lfapi_case_off(c, id: int, payload: any) -> ApiJson ! ApiError
     let a_ = api_send(c, "POST", "/api/cases/" + api_seg(str(id)) + "/off", Nil, Nil, "application/x-www-form-urlencoded", api_form(payload))?
     api_read(a_, fn(p_) => ApiJson.from_value(p_.j))?
+
+# GET /api/deliveries
+fn lfapi_deliveries(c) -> [LfapiDelivery] ! ApiError
+    let a_ = api_send(c, "GET", "/api/deliveries", Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiDelivery.from_value(e0_.j))))?
+
+# GET /api/library/{before}/{after}
+fn lfapi_library(c, before: str, after: str) -> [LfapiChange] ! ApiError
+    let a_ = api_send(c, "GET", "/api/library/" + api_seg(before) + "/" + api_seg(after), Nil, Nil, "", "")?
+    api_read(a_, fn(p_) => sd_glist(p_, fn(e0_) => sd_at(e0_, LfapiChange.from_value(e0_.j))))?
 
 # GET /api/crashes
 fn lfapi_crashes(c) -> [LfapiCrash] ! ApiError

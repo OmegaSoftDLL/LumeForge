@@ -14,6 +14,7 @@
 ##   red_program(source, lume, home, command, code, text, ms) -> the same, for a program of one file
 use std/confine
 use std/text
+use ../runner/given
 
 ## the box of std/confine as far as we read it: the folder the program is run in
 type RedBox = {dir: str}
@@ -70,7 +71,7 @@ fn red_shrink(lines: [str], fails: fn([str]) -> bool) =
 fn red_text(lines: [str]) -> str = str_join(lines, "\n") + "\n"
 fn red_fails_with(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
     fn(lines) => let w = fs_write_sync(box.dir + "/" + path, red_text(lines)) in
-        let r = confine_run_in(box, lume, [command, path], "", {confine_limits(ms) with read: [home]}) in
+        let r = confine_run_in(box, lume, [command, path], "", given_limits(ms, home)) in
         let said = r.out + r.err in
         w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
 ## the file `path` of a box that already holds the program: it alone is made smaller, the other files stay as they are

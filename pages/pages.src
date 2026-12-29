@@ -5,6 +5,7 @@ use ../store/store
 use ../gaps/gaps
 use ../mutate/score
 use ../claims/claims
+use ../metrics/metrics
 
 fn pg_css() = "body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1d2330 }} " + "form {{ display: grid; gap: .5rem; margin: 1rem 0 2rem; max-width: 28rem }} input, textarea {{ font: inherit; padding: .4rem }} " + "button {{ font: inherit; padding: .4rem 1rem; width: fit-content }} .item {{ border-top: 1px solid #d0d5de; padding: .5rem 0 }} " + ".say {{ background: #fff4d6; padding: .5rem 1rem }} small {{ color: #5b6475 }} nav form {{ display: inline; margin: 0 }}"
 fn pg_page(title: str, kids) = html_page({html_head(title) with css: ["/app.css"]}, kids)
@@ -53,7 +54,7 @@ fn pg_link(url: str, text: str) = h_a([h_href(url)], [h_text(text)])
 fn pg_cell(c: str) = h_td([], [h_text(c)])
 fn pg_row(cells: [str]) = h_tr([], html_each(cells, pg_cell))
 fn pg_table(head: [str], rows) = h_table([], [h_thead([], [h_tr([], html_each(head, fn(c) => h_th([], [h_text(c)])))]), h_tbody([], rows)])
-fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/crashes", "Failures"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
+fn pg_top(w: CoreWho) = h_nav([], [pg_link("/app", w.name), h_text(" · "), pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/crashes", "Failures"), h_text(" · "), pg_link("/app/deliveries", "Deliveries"), h_text(" · "), pg_link("/app/hooks", "Hooks"), h_text(" · " + w.email + " (" + w.role + ")")])
 fn pg_run_row(r: StRun) = h_tr([], [h_td([], [pg_link("/app/runs/" + str(r.number), "run " + str(r.number))]), pg_cell(r.delivery)])
 
 fn pg_project_page(w: CoreWho, p: StProject, cases: [StCase], runs: [StRun], msg: str, writer: bool) = pg_page(p.name, [
@@ -91,6 +92,16 @@ fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put
     h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
     h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
     pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
+fn pg_measured(ns: [StNumber]) -> str = match ns
+    Nil        => ""
+    Cons(n, t) => n.system + " " + n.name + " " + str(n.value) + (if t == Nil then "" else ", " + pg_measured(t))
+fn pg_deliveries_page(w: CoreWho, ds: [MetDelivery], cs: [MetChange]) = pg_page("Deliveries of Lume", [
+    pg_top(w),
+    h_h1([], [h_text("Deliveries of Lume")]),
+    pg_table(["Delivery", "Modules", "Functions", "Offered", "With a parameter of no type", "That say any", "Numbers"],
+             html_each(ds, fn(d) => pg_row([d.delivery, str(d.sum.modules), str(d.sum.functions), str(d.sum.offered), str(d.sum.untyped), str(d.sum.any), pg_measured(d.numbers)]))),
+    h_h2([], [h_text("What changed in the last one")]),
+    pg_table(["Module", "Function", "What", "Before", "After", "In the notes"], html_each(cs, fn(c) => pg_row([c.module, c.name, c.kind, c.before, c.after, if c.told then "yes" else "no"])))])
 fn pg_crashes_page(w: CoreWho, cs: [StCrash]) = pg_page("Failures found by fuzzing", [
     pg_top(w),
     h_h1([], [h_text("Failures found by fuzzing")]),

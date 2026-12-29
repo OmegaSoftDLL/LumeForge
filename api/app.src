@@ -20,6 +20,8 @@ use ../hooks/hooks
 use ../mutate/score
 use ../claims/claims
 use ../fuzzing/fuzzing
+use ../metrics/metrics
+use ../metrics/measure
 use ../openapi/openapi
 use ../pages/pages
 
@@ -159,7 +161,7 @@ fn fa_cases(q: AuthAsked, w: CoreWho) =
     if not st_project(h, httpd_int(q, "id")).ok then fa_err(404, "no such project") else httpd_json(200, json_write(jv_arr(fa_map(st_cases(h, httpd_int(q, "id")), fa_case_json))))
 fn fa_case_why(err: str) =
     if err == "command" then
-        "the command is one of: check, test, prove, build, run, fuzz, replay"
+        "the command is one of: check, test, prove, build, run, fuzz, replay, same"
     else if err == "expect" then
         "what is expected is pass or fail"
     else if err == "files" then
@@ -299,6 +301,25 @@ fn fa_shrink_add(q: AuthAsked, w: CoreWho) =
         else if r.err == "delivery" then fa_err(422, "the delivery is a version of Lume, as 2026.52.1")
         else if r.err == "question" then fa_err(422, "the case must expect a failure and say its code or its text: without them any failure would pass for the same")
         else fa_down(r.err)
+## the deliveries of Lume a runner told of (metrics/measure.src): shared by every team, and written by a runner only
+fn fa_library_put(q: AuthAsked, r: StRunner) =
+    let m = mea_read(fs_read_file(q.file), r.system) in
+    if m.err != "" then
+        fa_err(422, m.err)
+    else if st_library_set(q.env, m.delivery, m.modules) and st_numbers_set(q.env, m.numbers) then
+        httpd_json(201, "{{}}")
+    else
+        fa_down("what the delivery offers was not kept")
+fn fa_number_json(n: StNumber) = jv_obj([jv_field("system", jv_str(n.system)), jv_field("name", jv_str(n.name)), jv_field("value", jv_int(n.value))])
+fn fa_delivery_json(d: MetDelivery) = jv_obj([jv_field("delivery", jv_str(d.delivery)), jv_field("modules", jv_int(d.sum.modules)), jv_field("functions", jv_int(d.sum.functions)), jv_field("offered", jv_int(d.sum.offered)), jv_field("untyped", jv_int(d.sum.untyped)),
+    jv_field("any", jv_int(d.sum.any)), jv_field("numbers", jv_arr(fa_map(d.numbers, fa_number_json)))])
+fn fa_change_json(c: MetChange) = jv_obj([jv_field("module", jv_str(c.module)), jv_field("name", jv_str(c.name)), jv_field("kind", jv_str(c.kind)), jv_field("before", jv_str(c.before)), jv_field("after", jv_str(c.after)), jv_field("told", jv_bool(c.told))])
+fn fa_library(q: AuthAsked, w: CoreWho) =
+    let r = met_between(q.env, httpd_param(q, "before"), httpd_param(q, "after")) in
+    if r.ok then
+        httpd_json(200, json_write(jv_arr(fa_map(r.changes, fa_change_json))))
+    else
+        fa_err(404, "no runner told of that delivery")
 ## a case that no run takes any more; what it answered stays
 fn fa_case_off(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_err(403, "your role does not allow this")
@@ -554,6 +575,10 @@ fn forge_app(s, sign: EvKey) = httpd_app([
     httpd_route("GET", "/api/crashes", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(st_crashes(auth_handle(q.env, w)), fa_crash_json)))),
     httpd_route("POST", "/api/crashes/<id:int>/program", fn(q) => fa_api(s, q, fn(w) => fa_crash_program(q, w))),
     httpd_route("GET", "/app/crashes", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_crashes_page(w, st_crashes(auth_handle(q.env, w)))))),
+    httpd_route("GET", "/api/deliveries", fn(q) => fa_json(s, q, fn(w) => jv_arr(fa_map(met_deliveries(q.env), fa_delivery_json)))),
+    httpd_route("GET", "/api/library/<before:str>/<after:str>", fn(q) => fa_api(s, q, fn(w) => fa_library(q, w))),
+    httpd_route("GET", "/app/deliveries", fn(q) => fa_in(s, q, fn(w) => httpd_html(200, pg_deliveries_page(w, met_deliveries(q.env), (met_last(q.env)).changes)))),
+    httpd_upload("PUT", "/runner/library", 8388608, fn(q) => fa_runner(q, fn(r) => fa_library_put(q, r))),
     httpd_route("GET", "/api/runs/<id:int>/claims", fn(q) => fa_api(s, q, fn(w) => fa_claims(q, w))),
     httpd_route("GET", "/app/runs/<id:int>/claims", fn(q) => fa_in(s, q, fn(w) => fa_claims_page(q, w))),
     httpd_upload("PUT", "/api/projects/<id:int>/archive", 8388608, fn(q) => fa_api(s, q, fn(w) => fa_archive(q, w))),

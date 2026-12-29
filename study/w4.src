@@ -1,0 +1,9 @@
+## w4.src -- the client `lume new client` writes is refused in a page: std/apiclient stands on std/http, which opens a socket of its own
+##   lume build study/w4.src --target wasm32-web-dom -o site/
+use std/web
+use ../client/lfapi
+fn wx_update(n: int, m: int) = match lfapi_me(lfapi_client())
+    Ok(p)  => count(p.name)
+    Err(e) => -1
+fn wx_view(n: int) = h_button([h_click(1)], [h_text(str(n))])
+let z = (if os_platform() == "web" then web_app("#app", 0, wx_update, wx_view) else 0)

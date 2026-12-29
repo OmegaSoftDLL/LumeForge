@@ -1,0 +1,17 @@
+## given.src -- what a box may read besides its own folder: the installation of Lume, and only when it has to be told.
+## std/confine lets a box read the installation of the program it starts (Linux), and an installation of Lume lets every box of Windows
+## read it. Giving the folder by name on Windows writes a row in the access list of every file of it, and takes it away at the end: 7
+## seconds for each box, measured on 2026.52.8.
+##   given_limits(ms, home) -> limits             home "": nothing is given
+##   given_home(lume, home) -> str                "" when a program that uses the library runs without it, else home
+use std/confine
+use std/text
+
+fn given_limits(ms: int, home: str) = if home == "" then confine_limits(ms) else {confine_limits(ms) with read: [home]}
+fn given_home(lume: str, home: str) -> str =
+    let box = confine_box() in
+    let w = if box.ok == 1 then fs_write_sync(box.dir + "/a.src", "use std/text\nprint str_trim(\" given \")\n") else 0 in
+    let ok = w == 1 and (let r = confine_run_in(box, lume, ["run", "a.src"], "", confine_limits(60000)) in r.ok == 1 and str_find(r.out, "given", 0) == 0) in
+    let z = if box.ok == 1 then confine_box_close(box) else 0 in
+    if ok then "" else home
+fn test_what_a_box_is_given() = given_limits(5, "") == confine_limits(5) and (given_limits(5, "/x")).read == ["/x"] and given_home("/no/such/lume", "/x") == "/x"

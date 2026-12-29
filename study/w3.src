@@ -1,0 +1,5 @@
+## w3.src -- built for wasm32-wasi the library has no random bytes: this prints 0 there, and 1 as a native program and in a page
+##   lume build --target wasm32-wasi study/w3.src -o w3.wasm
+use std/lcrypto_tls
+let r = lct_os_random(4)
+print str(r.ok)

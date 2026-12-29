@@ -1,0 +1,100 @@
+## measure.src -- what a runner sends once for each delivery it has: the functions of the library and the numbers of three fixed programs.
+## `forgerunner --measure`. The notes of the delivery (docs/what-may-break.md) go along, to tell a change that was said from one that was not.
+##
+##   mea_names(home) -> [name]                    the modules of the library of that installation
+##   mea_modules(lume, home, give, names) -> [StModule] each with its lines (metrics.src); one that `lume exports` refuses has none
+##   mea_numbers(lume, give) -> [{name, value}]       NAME.build_ms and NAME.bytes (`lume build`), NAME.test_ms (`lume test`): the least of
+##                                                three. A program that does not build has no number
+##                                                give: what the box must be given, as given_home answers
+##   mea_body(delivery, mods, notes, numbers) -> str      the JSON of PUT /runner/library
+use std/confine
+use std/json
+use std/text
+use ../core/rules
+use ../store/store
+use ../runner/given
+use metrics
+
+fn mea_names_of(ls: [str]) -> [str] = match ls
+    Nil        => Nil
+    Cons(l, t) => let n = count(l) in
+        if n > 4 and slice(l, n - 4, n) == ".src" and core_path_ok(l) then
+            Cons(slice(l, 0, n - 4), mea_names_of(t))
+        else
+            mea_names_of(t)
+fn mea_dir(home: str) -> str = home + "/compiler/stage1/"
+fn mea_names(home: str) -> [str] = mea_names_of(str_lines(str_replace(fs_read_dir(mea_dir(home)), "\r", "")))
+## one box for all of them: on Windows a box takes longer to open than `lume exports` to answer
+fn mea_modules_in(box: any, lume: str, home: str, give: str, names: [str]) -> [StModule] = match names
+    Nil        => Nil
+    Cons(n, t) =>
+        let f = mea_dir(home) + n + ".src" in
+        let r = confine_run_in(box, lume, ["exports", f], "", given_limits(60000, give)) in
+        Cons({module: n, text: if r.ok == 1 then met_lines(r.out, fs_read_file(f)) else ""}, mea_modules_in(box, lume, home, give, t))
+fn mea_modules(lume: str, home: str, give: str, names: [str]) -> [StModule] =
+    let box = confine_box() in
+    let ms = if box.ok == 1 then mea_modules_in(box, lume, home, give, names) else Nil in
+    let z = if box.ok == 1 then confine_box_close(box) else 0 in
+    ms
+
+type MeaNumber = {name: str, value: int}
+fn mea_programs() = [{name: "hello", source: "print \"hello\"\n"},
+                     {name: "json", source: "use std/json\nfn test_a() = json_parse(\"[1]\").ok\nprint json_write(json_parse(\"[1, 2]\").value)\n"},
+                     {name: "service", source: "use std/httpd\nfn test_a() = httpd_text(200, \"a\").status == 200\nlet a = httpd_app([httpd_route(\"GET\", \"/\", fn(q) => httpd_text(200, \"a\"))])\nprint \"a\"\n"}]
+## the least time of n runs, in ms; -1 when one of them did not end well
+fn mea_least(box: any, lume: str, home: str, args: [str], n: int, least: int) -> int =
+    if n < 1 then least
+    else
+        let t0 = os_monotonic_ns() in
+        let r = confine_run_in(box, lume, args, "", given_limits(120000, home)) in
+        let ms = (os_monotonic_ns() - t0) / 1000000 in
+        if r.ok != 1 then -1 else mea_least(box, lume, home, args, n - 1, if least < 0 or ms < least then ms else least)
+fn mea_some(name: str, value: int, rest: [MeaNumber]) -> [MeaNumber] =
+    if value < 0 then
+        rest
+    else
+        Cons({name: name, value: value}, rest)
+fn mea_numbers_of(ps: [{name: str, source: str}], lume: str, home: str) -> [MeaNumber] = match ps
+    Nil        => Nil
+    Cons(p, t) =>
+        let box = confine_box() in
+        let w = if box.ok == 1 then fs_write_sync(box.dir + "/a.src", p.source) else 0 in
+        let ms = if w == 1 then mea_least(box, lume, home, ["build", "a.src", "-o", "out.bin"], 3, -1) else -1 in
+        let bytes = if ms >= 0 then count(fs_read_file(box.dir + "/out.bin")) else -1 in
+        let tests = if ms >= 0 and str_find(p.source, "fn test_", 0) >= 0 then mea_least(box, lume, home, ["test", "a.src"], 3, -1) else -1 in
+        let z = if box.ok == 1 then confine_box_close(box) else 0 in
+        mea_some(p.name + ".build_ms", ms, mea_some(p.name + ".bytes", if bytes > 0 then bytes else -1, mea_some(p.name + ".test_ms", tests, mea_numbers_of(t, lume, home))))
+fn mea_numbers(lume: str, home: str) -> [MeaNumber] = mea_numbers_of(mea_programs(), lume, home)
+
+fn mea_mod_json(ms: [StModule]) = match ms
+    Nil        => Nil
+    Cons(m, t) => Cons(jv_obj([jv_field("module", jv_str(m.module)), jv_field("text", jv_str(m.text))]), mea_mod_json(t))
+fn mea_num_json(ns: [MeaNumber]) = match ns
+    Nil        => Nil
+    Cons(n, t) => Cons(jv_obj([jv_field("name", jv_str(n.name)), jv_field("value", jv_int(n.value))]), mea_num_json(t))
+fn mea_body(delivery: str, ms: [StModule], notes: str, ns: [MeaNumber]) -> str =
+    json_write(jv_obj([jv_field("delivery", jv_str(delivery)), jv_field("notes", jv_str(notes)), jv_field("modules", jv_arr(mea_mod_json(ms))), jv_field("numbers", jv_arr(mea_num_json(ns)))]))
+## the same read by the service: err is "" or what is wrong with it
+fn mea_mods_of(v: JsonValue, i: int) -> [StModule] =
+    if i >= json_len(v) then
+        Nil
+    else
+        let m = json_at(v, i) in
+        Cons({module: json_str(json_get(m, "module")), text: json_str(json_get(m, "text"))}, mea_mods_of(v, i + 1))
+fn mea_nums_of(v: JsonValue, i: int, delivery: str, system: str) -> [StNumber] =
+    if i >= json_len(v) then
+        Nil
+    else
+        let m = json_at(v, i) in
+        Cons({delivery: delivery, system: system, name: json_str(json_get(m, "name")), value: json_int(json_get(m, "value"))}, mea_nums_of(v, i + 1, delivery, system))
+fn mea_read(text: str, system: str) =
+    let j = json_parse(text) in
+    let d = if j.ok then json_str(json_get(j.value, "delivery")) else "" in
+    let ms = if j.ok then mea_mods_of(json_get(j.value, "modules"), 0) else Nil in
+    let err = if not j.ok then "it is not JSON" else if not core_version_ok(d) then "the delivery is a version of Lume, as 2026.52.1" else if ms == Nil then "it has no module" else "" in
+    {err: err, delivery: d, modules: if err == "" then Cons({module: "*", text: json_str(json_get(j.value, "notes"))}, ms) else Nil, numbers: if err == "" then mea_nums_of(json_get(j.value, "numbers"), 0, d, system) else Nil}
+
+fn test_what_is_sent_is_what_is_read() =
+    let r = mea_read(mea_body("2026.52.8", [{module: "a", text: "+a_b(x)"}], "a_b \"q\"", [{name: "hello.bytes", value: 7}]), "windows") in
+    r.err == "" and r.modules == [{module: "*", text: "a_b \"q\""}, {module: "a", text: "+a_b(x)"}] and r.numbers == [{delivery: "2026.52.8", system: "windows", name: "hello.bytes", value: 7}] and
+    mea_read("{{}}", "").err != "" and mea_read("no", "").err != "" and mea_names_of(["a.src", "b.md", ".x.src", "c_d.src"]) == ["a", "c_d"]

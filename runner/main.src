@@ -1,6 +1,8 @@
 ## main.src -- the program `forgerunner`: lume build runner/main.src -o forgerunner. The work is in runner.src.
 ##   forgerunner          takes jobs one after another; when there is none it waits five seconds
 ##   forgerunner --once   one job, or none, and ends (status 1 when something stopped it)
+##   forgerunner --measure    tells the service what this delivery of Lume offers and the numbers of three fixed programs; once for each
+##                        delivery is enough. It takes some minutes
 ##   forgerunner --shrink FILE COMMAND CODE TEXT    the smallest program that still fails as FILE does under `lume COMMAND`: the code
 ##                        of the error and a piece of its message ('' for any). The program goes to the standard output; it asks for
 ##                        FORGE_LUME and FORGE_LUME_HOME only (reduce.src)
@@ -9,8 +11,10 @@
 ## when set, is a folder that exists where the files of the cases are kept by their hash between jobs. FORGE_RUNNER_MS, when set, is
 ## the time one run of the tool may take, in milliseconds (120000 when not set; the top file of a large project can need more).
 use runner
+use given
 use ../core/rules
 use ../reduce/reduce
+use ../metrics/measure
 
 fn fr_say(r: RunDone) -> int =
     if r.err != "" then
@@ -33,12 +37,22 @@ fn fr_shrink(lume: str, home: str) -> int =
         let z = os_fd_write(2, "forgerunner: " + r.err + "\n") in
         os_exit(1)
 
+fn fr_measure(cfg: RunCfg, home: str) -> int =
+    let notes = home + "/docs/what-may-break.md" in
+    let e = run_library(cfg, mea_body(cfg.delivery, mea_modules(cfg.lume, home, cfg.home, mea_names(home)), if fs_path_exists(notes) == 1 then fs_read_file(notes) else "", mea_numbers(cfg.lume, cfg.home))) in
+    if e == "" then
+        os_fd_write(1, "told\n")
+    else
+        let z = os_fd_write(2, "forgerunner: " + e + "\n") in
+        os_exit(1)
+
 let shrink = os_arg_at(1) == "--shrink"
 let lume = os_getenv("FORGE_LUME")
 let home = os_getenv("FORGE_LUME_HOME")
+let give = (if lume == "" or home == "" then "" else given_home(lume, home))
 let delivery = (if lume == "" or home == "" then "" else run_delivery(lume, home))
 let ms = run_ms(os_getenv("FORGE_RUNNER_MS"))
-let cfg = {run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, home, delivery) with cache: os_getenv("FORGE_RUNNER_CACHE"), ms: (if ms > 0 then ms else 120000)}
+let cfg = {run_cfg(os_getenv("FORGE_URL"), os_getenv("FORGE_RUNNER_KEY"), lume, give, delivery) with cache: os_getenv("FORGE_RUNNER_CACHE"), ms: (if ms > 0 then ms else 120000)}
 let bad = (if shrink and (lume == "" or home == "") then "FORGE_LUME and FORGE_LUME_HOME, please"
            else if shrink and (fs_path_exists(os_arg_at(2)) != 1 or not core_command_ok(os_arg_at(3))) then "a file that exists and one of check, test, prove, build, run: forgerunner --shrink FILE COMMAND CODE TEXT"
            else if (not shrink) and (cfg.url == "" or cfg.key == "" or lume == "" or home == "") then "FORGE_URL, FORGE_RUNNER_KEY, FORGE_LUME and FORGE_LUME_HOME, please"
@@ -46,4 +60,4 @@ let bad = (if shrink and (lume == "" or home == "") then "FORGE_LUME and FORGE_L
            else if confine_supported() != "" then "this system cannot confine a program: " + confine_supported()
            else if delivery == "" then "that installation of Lume does not say its delivery" else "")
 let told = (if bad != "" then os_fd_write(2, "forgerunner: " + bad + "\n") else if shrink then 0 else os_fd_write(1, "forgerunner: Lume " + delivery + "\n"))
-let last = (if bad != "" then os_exit(1) else if shrink then fr_shrink(lume, home) else if os_arg_at(1) == "--once" then (let r = run_once(cfg) in let z = fr_say(r) in if r.err != "" then os_exit(1) else 0) else fr_loop(cfg))
+let last = (if bad != "" then os_exit(1) else if shrink then fr_shrink(lume, give) else if os_arg_at(1) == "--measure" then fr_measure(cfg, home) else if os_arg_at(1) == "--once" then (let r = run_once(cfg) in let z = fr_say(r) in if r.err != "" then os_exit(1) else 0) else fr_loop(cfg))
