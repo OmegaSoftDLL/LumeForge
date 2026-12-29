@@ -48,9 +48,9 @@ fn st_tenant_def() -> FdbDef = fdb_def("tenant", [st_col("slug", "str"), st_col(
 fn st_member_def() -> FdbDef = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_passkey_def(), st_challenge_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
+fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_passkey_def(), st_challenge_def(), st_package_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_provider_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -680,8 +680,58 @@ fn st_pass_set(h: FdbTeam, email: str, pass: str) -> bool =
     let t = fdb_table(h, st_member_def()) in
     t.ok == 1 and persist_change(t, fn(d) => st_pass_set_in(d, email, pass)).ok == 1
 
+## --- the registry of packages (pkgs): a version is written once. A name is of the team, and of the key, of its first version
+type StPackage = {name: str, version: str, team: int, key: str, blob: str, entry: str, at: int}
+fn st_package_def() -> FdbDef = fdb_def("package", [st_col("name", "str"), st_col("version", "str"), st_col("team", "int"), st_col("key", "str"), st_col("blob", "str"), st_col("entry", "str"), st_col("at", "int")], 2)
+fn st_package_of(r: [str]) -> StPackage = match r
+    [name, version, team, key, blob, entry, at] => {name: name, version: version, team: toint(team), key: key, blob: blob, entry: entry, at: toint(at)}
+    _                                           => {name: "", version: "", team: 0, key: "", blob: "", entry: "", at: 0}
+fn st_packages_of(rows: FdbRows) -> [StPackage] = match rows
+    Nil        => Nil
+    Cons(r, t) => Cons(st_package_of(r), st_packages_of(t))
+fn st_packages(db: FdbData) -> [StPackage] =
+    let t = fdb_shared(db, st_package_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_packages_of(persist_rows(t))
+fn st_package(db: FdbData, name: str, version: str) -> StPackage =
+    let t = fdb_shared(db, st_package_def()) in
+    if t.ok != 1 then st_package_of(Nil) else match persist_get(t, [name, version])
+        {ok: 1, row: r} => st_package_of(r)
+        _               => st_package_of(Nil)
+## why the team may not add this one: "" when it may
+fn st_package_why(ps: [StPackage], k: StPackage, mine: int) -> str = match ps
+    Nil        => if mine >= 200 then "the team holds 200 versions, which are the most" else ""
+    Cons(p, t) => if p.name == k.name and p.team != k.team then
+            "the name is of another team"
+        else if p.name == k.name and p.key != k.key then
+            "the version is signed by another key than the ones before it"
+        else if p.name == k.name and p.version == k.version then
+            "that version is here already, and a version is never changed"
+        else
+            st_package_why(t, k, if p.team == k.team then mine + 1 else mine)
+fn st_package_add_in(d: FdbTable, k: StPackage) =
+    let why = st_package_why(st_packages_of(persist_rows(d)), k, 0) in
+    if why != "" then persist_refuse(d, why) else persist_put(d, [k.name, k.version, str(k.team), k.key, k.blob, k.entry, str(k.at)])
+fn st_package_add(db: FdbData, k: StPackage) -> str =
+    let t = fdb_shared(db, st_package_def()) in
+    if t.ok != 1 then t.err else let c = persist_change(t, fn(d) => st_package_add_in(d, k)) in if c.ok == 1 then "" else c.err
+
 ## --- passkeys (passkeys): the public half of a key of a member, by its id, shared because who enters says only the id; and the questions given
 ## to sign, by their hash, each taken once. The old ones go when a new one is written
+## the identity provider of a team (sso): one row, or none. ok: the table was read
+type StProvider = {ok: bool, metadata: str, attribute: str}
+fn st_provider_def() -> FdbDef = fdb_def("provider", [st_col("kind", "str"), st_col("metadata", "str"), st_col("attribute", "str")], 1)
+fn st_provider(h: FdbTeam) -> StProvider =
+    let t = fdb_table(h, st_provider_def()) in
+    if t.ok != 1 then {ok: false, metadata: "", attribute: ""} else match persist_get(t, ["saml"])
+        {ok: 1, row: [_, metadata, attribute]} => {ok: true, metadata: metadata, attribute: attribute}
+        _                                      => {ok: true, metadata: "", attribute: ""}
+fn st_provider_put(h: FdbTeam, metadata: str, attribute: str) -> bool =
+    let t = fdb_table(h, st_provider_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => if metadata == "" then persist_del(d, ["saml"]) else persist_put(d, ["saml", metadata, attribute])).ok == 1
+
 type StPasskey = {id: str, slug: str, email: str, key: str, used: int, name: str, at: int}
 fn st_passkey_def() -> FdbDef = fdb_def("passkey", [st_col("id", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("key", "str"), st_col("used", "int"), st_col("name", "str"), st_col("at", "int")], 1)
 fn st_challenge_def() -> FdbDef = fdb_def("challenge", [st_col("hash", "str"), st_col("until", "int")], 1)

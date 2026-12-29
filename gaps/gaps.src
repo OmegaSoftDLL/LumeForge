@@ -4,15 +4,17 @@
 ##   gaps_add(h, title, text, done_when, issue) -> {ok, err, number}    err: "title", "done when" (a gap says when it is done), or ours
 ##   gaps_link(h, gap, item) -> err                    a case more that shows the gap. "" done, "gap", "case", or a failure of ours
 ##   gaps_judge(h, run) -> n                           the states the results of that run changed, written; under 0 when one was not
-##   gaps_list(h) -> [{number, title, text, done_when, issue, cases, states}]    the gap with the most cases first
+##   gaps_list(h) -> [{number, title, text, done_when, issue, cases, states, projects}]    the gap that holds back the most projects
+##                                                     first, then the one with the most cases
 ##   gaps_import(h, table) -> {added, skipped}     the rows of a table kept by hand, one gap each; skipped: rows of another shape
 ##   gaps_export(h) -> str                             the list in pt-BR, as it goes to the Lume developers
+use std/text
 use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
 
 ## a gap as it is listed: what the store keeps of it, the cases that show it and its state at each delivery
-type GapsGap = {number: int, title: str, text: str, done_when: str, issue: str, cases: [int], states: [StGapState]}
+type GapsGap = {number: int, title: str, text: str, done_when: str, issue: str, cases: [int], states: [StGapState], projects: int}
 fn gaps_no(err: str) = {ok: false, err: err, number: 0}
 fn gaps_add(h: FdbTeam, title: str, text: str, done_when: str, issue: str) =
     if count(title) < 1 or count(title) > 200 then
@@ -63,13 +65,23 @@ fn gaps_judge(h: FdbTeam, run: int) -> int =
     else
         gaps_judge_all(h, st_gaps(h), run, r.delivery, st_results(h, run), 0)
 
+fn gaps_has(xs: [int], x: int) -> bool = match xs
+    Nil        => false
+    Cons(h, t) => h == x or gaps_has(t, x)
+## how many projects the cases of a gap are of
+fn gaps_projects(h: FdbTeam, items: [int], seen: [int]) -> int = match items
+    Nil        => list_len(seen)
+    Cons(i, t) => let p = (st_case(h, i)).project in
+        gaps_projects(h, t, if gaps_has(seen, p) then seen else Cons(p, seen))
+fn gaps_one_full(h: FdbTeam, g: StGap, items: [int]) -> GapsGap = {number: g.number, title: g.title, text: g.text, done_when: g.done_when, issue: g.issue, cases: items, states: st_gap_states(h, g.number), projects: gaps_projects(h, items, Nil)}
 fn gaps_full(h: FdbTeam, gs: [StGap]) -> [GapsGap] = match gs
     Nil        => Nil
-    Cons(g, t) => Cons({number: g.number, title: g.title, text: g.text, done_when: g.done_when, issue: g.issue, cases: st_gap_items(h, g.number), states: st_gap_states(h, g.number)}, gaps_full(h, t))
-## the order: the gap that holds back the most cases first; among equals, the older first
+    Cons(g, t) => Cons(gaps_one_full(h, g, st_gap_items(h, g.number)), gaps_full(h, t))
+## the order: the gap that holds back the most projects first, then the most cases; among equals, the older first
+fn gaps_before(a: GapsGap, b: GapsGap) -> bool = a.projects > b.projects or a.projects == b.projects and list_len(a.cases) > list_len(b.cases)
 fn gaps_into(g: GapsGap, sorted: [GapsGap]) -> [GapsGap] = match sorted
     Nil        => [g]
-    Cons(x, t) => if list_len(g.cases) > list_len(x.cases) then Cons(g, sorted) else Cons(x, gaps_into(g, t))
+    Cons(x, t) => if gaps_before(g, x) then Cons(g, sorted) else Cons(x, gaps_into(g, t))
 fn gaps_sort(gs: [GapsGap], sorted: [GapsGap]) -> [GapsGap] = match gs
     Nil        => sorted
     Cons(g, t) => gaps_sort(t, gaps_into(g, sorted))
@@ -90,11 +102,11 @@ fn gaps_cases_pt(items: [int]) -> str = match items
 fn gaps_states_pt(states: [StGapState]) -> str = match states
     Nil        => "ainda não julgada"
     Cons(s, t) => s.delivery + " " + gaps_pt(s.state) + " (execução " + str(s.run) + ")" + (if t == Nil then "" else "; " + gaps_states_pt(t))
-fn gaps_one_pt(g: GapsGap) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue == "" then "" else " — issue " + g.issue) + "\n\n" + (if g.text == "" then "" else g.text + "\n\n") + "- **Pronto quando:** " + g.done_when + "\n- **Casos:** " + gaps_cases_pt(g.cases) + "\n- **Estado por entrega:** " + gaps_states_pt(g.states) + "\n\n"
+fn gaps_one_pt(g: GapsGap) -> str = "## " + str(g.number) + ". " + g.title + (if g.issue == "" then "" else " — issue " + g.issue) + "\n\n" + (if g.text == "" then "" else g.text + "\n\n") + "- **Pronto quando:** " + g.done_when + "\n- **Casos:** " + gaps_cases_pt(g.cases) + (if g.projects > 1 then " (de " + str(g.projects) + " projetos)" else "") + "\n- **Estado por entrega:** " + gaps_states_pt(g.states) + "\n\n"
 fn gaps_all_pt(gs: [GapsGap]) -> str = match gs
     Nil        => ""
     Cons(g, t) => gaps_one_pt(g) + gaps_all_pt(t)
-fn gaps_export(h: FdbTeam) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais casos vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
+fn gaps_export(h: FdbTeam) -> str = "# Lacunas da Lume\n\nO estado de cada lacuna vem dos resultados dos seus casos em cada entrega; ninguém o escreve à mão. A que segura mais projetos, e depois mais casos, vem primeiro.\n\n" + gaps_all_pt(gaps_list(h))
 
 ## --- import: the table a project keeps by hand, "| number | title | situation | what was run |", one gap a row. The situation written
 ## by hand goes into the text of the gap and is not a state: a state comes from results only. A row of another shape is counted, not guessed
@@ -150,3 +162,17 @@ fn test_a_table_kept_by_hand_is_imported() =
     let out = gaps_export(h) in
     let z = fdb_drop(dir) in
     gt_is(str(r.added) + str(r.skipped) + str(list_len(gs)), "222") and gt_is(str(str_find(out, "## 2. a second `thing` — issue item 7\n\nSituação anotada à mão: Aberto\n\n- **Pronto quando:** The page answers.\n- **Casos:** nenhum\n- **Estado por entrega:** ainda não julgada", 0) > 0), "1")
+
+## two cases of two projects weigh more than three of one
+fn test_the_gap_of_more_projects_comes_first() =
+    let dir = "gaps_t3_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let h = fdb_tenant(db, 1) in
+    let p = st_project_add(h, "free", "one", "", "") + st_project_add(h, "free", "two", "", "") in
+    let c = gt_case(h) + gt_case(h) + gt_case(h) + (st_case_add(h, "free", 2, "0", "run", "pass", "", "")).number in
+    let g = (gaps_add(h, "three of one", "", "x", "")).err + (gaps_add(h, "two of two", "", "x", "")).err in
+    let l = gaps_link(h, 1, 1) + gaps_link(h, 1, 2) + gaps_link(h, 1, 3) + gaps_link(h, 2, 1) + gaps_link(h, 2, 4) in
+    let order = gt_order(gaps_list(h)) in
+    let out = gaps_export(h) in
+    let z = fdb_drop(dir) in
+    gt_is(p + str(c) + g + l + " " + order + " " + str(contains(out, "1, 4 (de 2 projetos)")), "10 21 1")

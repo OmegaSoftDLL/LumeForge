@@ -25,12 +25,14 @@
 ##   gap TITLE DONE_WHEN [ISSUE]                    a gap more
 ##   signature GAP CODE TEXT                        a signature of the error messages of a gap: the code, a piece of the text ('' for none)
 ##   explain MESSAGE                                the gaps whose signature that error message holds
+##   publish FOLDER                                 the packages `lume pkg publish --registry=FOLDER --key=FILE` wrote, to the registry of the service
 ##   mcp                                            an MCP server on the standard input and output (one JSON-RPC request a line)
 ##   push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]
 ##        a project as a tar archive, kept as a case; ENTRY: the file the tool is run on; CODE and TEXT: the failure expected
 use std/http
 use std/text
 use ../shadow/shadow
+use ../pkgs/pkgs
 
 fn cli_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
 ## a form as a browser sends it
@@ -64,7 +66,7 @@ fn cli_part(s: str, i: int) -> str =
     else
         (let c = ord_at(s, i) in if c >= 48 and c <= 57 or c == 46 then slice(s, i, i + 1) else "") + cli_part(s, i + 1)
 fn cli_n(s: str) -> str = str(toint(s))
-fn cli_help() = {status: 1, out: "forge me | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | play DELIVERY COMMAND FILE | played N | shadow OTHER-URL NUMBERS | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
+fn cli_help() = {status: 1, out: "forge me | publish FOLDER | projects | runs | gaps | export | run PROJECT DELIVERY | results RUN | log HASH | hooks | hook ADDRESS | hook-off N | hook-sent N | shrink CASE DELIVERY | shrunk N | mutants CASE PROJECT MAX | soundness RUN | claim PROJECT FILE | claims RUN | case-off CASE | crashes | crash-program N CASE | play DELIVERY COMMAND FILE | played N | shadow OTHER-URL NUMBERS | deliveries | library BEFORE AFTER | compare BEFORE AFTER | comparison N | report N | gap TITLE DONE_WHEN [ISSUE] | signature GAP CODE TEXT | explain MESSAGE | mcp | " + "push PROJECT FILE COMMAND EXPECT [ENTRY [CODE [TEXT]]]\nFORGE_URL is the address of the service, FORGE_TOKEN a token of yours."}
 fn cli_push(url: str, token: str, project: str, file: str, command: str, expect: str, entry: str, code: str, text: str) =
     if fs_path_exists(file) != 1 then
         {status: 1, out: "no such file: " + file}
@@ -99,6 +101,17 @@ fn cli_ask(url: str, token: str, path: str) -> ShAnswer =
 fn cli_shadow(url: str, token: str, other: str, ids: int) =
     let s = sh_look(sh_paths((cli_ask(url, token, "/api/openapi.json")).body, ids), fn(p) => cli_ask(url, token, p), fn(p) => cli_ask(other, token, p)) in
     {status: if s.found > 0 and s.differ == Nil then 0 else 1, out: sh_say(s)}
+## the versions of a registry folder; the same one again is no failure, another under the number of one that is there is
+fn cli_publish_all(url: str, token: str, dir: str, all: [{archive: str, entry: str}], status: int, out: str) = match all
+    Nil        => {status: status, out: out}
+    Cons(p, t) => let r = if fs_path_exists(dir + "/" + p.archive) != 1 then {status: 1, out: "no such file"} else cli_send(url, token, "PUT", "/api/packages?entry=" + cli_esc(p.entry, 0, strb_new()), "application/gzip", fs_read_file(dir + "/" + p.archive)) in
+        cli_publish_all(url, token, dir, t, if r.status == 0 then status else 1, out + p.archive + ": " + (if r.status == 0 then "there" else r.out) + "\n")
+fn cli_publish(url: str, token: str, dir: str) =
+    let x = if fs_path_exists(dir + "/lume-index.toml") == 1 then pkgs_entries(fs_read_file(dir + "/lume-index.toml")) else {ok: false, err: "no lume-index.toml in that folder: lume pkg publish --registry=FOLDER --key=FILE makes it", all: Nil} in
+    if x.ok then
+        cli_publish_all(url, token, dir, x.all, 0, "")
+    else
+        {status: 1, out: x.err}
 fn cli_run(url: str, token: str, args: [str]) =
     if url == "" or token == "" then cli_help()
     else match args
@@ -142,6 +155,7 @@ fn cli_run(url: str, token: str, args: [str]) =
         ["report", n]                        => cli_get(url, token, "/api/comparisons/" + cli_n(n) + "/report")
         ["gap", title, done_when]            => cli_post(url, token, "/api/gaps", [cli_kv("title", title), cli_kv("done_when", done_when)])
         ["gap", title, done_when, issue]     => cli_post(url, token, "/api/gaps", [cli_kv("title", title), cli_kv("done_when", done_when), cli_kv("issue", issue)])
+        ["publish", dir] => cli_publish(url, token, dir)
         ["push", project, file, command, ex] => cli_push(url, token, project, file, command, ex, "", "", "")
         ["push", project, file, command, ex, entry] => cli_push(url, token, project, file, command, ex, entry, "", "")
         ["push", project, file, command, ex, entry, code] => cli_push(url, token, project, file, command, ex, entry, code, "")

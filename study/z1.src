@@ -1,0 +1,17 @@
+## What the browser gives for a new passkey (web_passkey_create) and what the server asks for (webauthn_verify_registration) are not the same bytes.
+use std/webauthn
+use std/ctap
+use std/lcrypto_tls
+
+fn zeros(n) = if n == 0 then "" else "\0" + zeros(n - 1)
+let rp = "forge.example"
+let site = "https://forge.example"
+let asked = lcs_sha256("a question")
+let pub = lcs_p256_public(lcs_sha256("a device"))
+let cose = cbor_encode(CbMap([{k: CbInt(1), v: CbInt(2)}, {k: CbInt(3), v: CbInt(-7)}, {k: CbInt(-1), v: CbInt(1)}, {k: CbInt(-2), v: CbBytes(slice(pub, 1, 33))}, {k: CbInt(-3), v: CbBytes(slice(pub, 33, 65))}]))
+let auth = lcs_sha256(rp) + chr(69) + zeros(4) + zeros(16) + "\0" + chr(6) + "cred-1" + cose
+## the field `data` of the answer of web_passkey_create: response.attestationObject
+let attestation = cbor_encode(CbMap([{k: CbText("fmt"), v: CbText("none")}, {k: CbText("attStmt"), v: CbMap(Nil)}, {k: CbText("authData"), v: CbBytes(auth)}]))
+let client = webauthn_client_data("webauthn.create", asked, site)
+print "what the browser gives:  " + (webauthn_verify_registration(rp, asked, site, attestation, client)).err
+print "what is inside of it:    ok " + str((webauthn_verify_registration(rp, asked, site, auth, client)).ok)

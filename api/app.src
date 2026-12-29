@@ -3,6 +3,7 @@ use std/encoding
 use std/qr
 use std/httpd
 use std/oidc
+use std/saml
 use std/html
 use std/session
 use std/json
@@ -31,6 +32,7 @@ use ../billing/billing
 use ../notify/notify
 use ../sso/sso
 use ../passkeys/passkeys
+use ../pkgs/pkgs
 use ../openapi/openapi
 use ../pages/pages
 
@@ -152,21 +154,81 @@ fn fa_password(s, q: AuthAsked, w: CoreWho) =
     if not core_password_ok(pw) then httpd_html(422, pg_password_page(w, "The password takes 10 to 200 characters."))
     else if auth_password(q.env, w, httpd_form(q, "old"), password_hash(pw), os_unix_time()) then auth_start(s, q, httpd_html(200, pg_password_page(w, "The password is changed.")), w)
     else httpd_html(403, pg_password_page(w, "The password of now is not right. After five wrong ones in a row an account waits 15 minutes."))
-## co: the identity provider of this server (oidc_new), in a list of one or none
+## co: the identity provider of this server (sso_none, sso_oidc, sso_saml)
 fn fa_go(q: AuthAsked) =
     let to = sso_at(str_trim(httpd_query(q, "slug"))) in
     httpd_with(httpd_html(200, pg_enter_page(to)), "Refresh", "0; url=" + to)
-fn fa_back_from(s, q: AuthAsked, o) =
+fn fa_back_oidc(s, q: AuthAsked, o) =
     let r = oidc_back(o, q) in
-    let a = if r.ok then sso_who(q.env, r.claims, r.to) else auth_no(r.err) in
+    oidc_done(r, fa_back_from(s, q, if r.ok then sso_who(q.env, r.claims, r.to) else auth_no(r.err)))
+fn fa_back_saml(s, q: AuthAsked, o, attribute: str) =
+    let r = saml_back(o, q) in
+    saml_done(r, fa_back_from(s, q, if r.ok then sso_who_saml(q.env, r, attribute) else auth_no(r.err)))
+fn fa_back_from(s, q: AuthAsked, a) =
     if a.ok then
-        oidc_done(r, fa_entered(s, q, a.who))
+        fa_entered(s, q, a.who)
     else
         let z = os_fd_write(2, "lumeforge: a sign-in by the identity provider was refused: " + a.err + "\n") in
-        oidc_done(r, fa_home(401, if a.err == "factor" then "You turned a second factor on: sign in with your password and its code." else "That account is no member of that team, or the sign-in did not end well."))
-fn fa_company(co, f) = match co
+        fa_home(401, if a.err == "factor" then "You turned a second factor on: sign in with your password and its code." else "That account is no member of that team, or the sign-in did not end well.")
+fn fa_one(l, f) = match l
     [o] => f(o)
     _   => fa_none()
+fn fa_co(co) -> bool = co.oidc != Nil or co.saml != Nil or co.teams != Nil
+## the provider of the team, set by its owner alone: whoever sets it can sign in as any member without a second factor
+fn fa_provider_page(q: AuthAsked, w: CoreWho, co, msg: str, status: int) =
+    let v = st_provider(auth_handle(q.env, w)) in
+    let me = sso_as(co.teams[0], w.slug, (co.teams[0]).base.idp) in
+    httpd_html(status, pg_provider_page(w, v.metadata != "", me.entity, me.acs, v.attribute, msg))
+fn fa_provider(q: AuthAsked, w: CoreWho, co, f) =
+    if co.teams == Nil then
+        fa_none()
+    else if w.role != "owner" then
+        fa_home(403, "Only the owner of the team sets its identity provider.")
+    else
+        f(0)
+fn fa_provider_put(q: AuthAsked, w: CoreWho, co, metadata: str) =
+    let why = if metadata == "" then "" else sso_why(metadata) in
+    if not auth_confirm(q.env, w, httpd_form(q, "password"), os_unix_time()) then fa_provider_page(q, w, co, "That is not your password. After five wrong ones wait 15 minutes.", 403)
+    else if why != "" then fa_provider_page(q, w, co, "The metadata cannot be used: " + why, 422)
+    else if st_provider_put(auth_handle(q.env, w), metadata, str_trim(httpd_form(q, "attribute"))) then httpd_redirect(303, "/app/provider")
+    else fa_fail("the identity provider of a team was not written")
+## the way back of a team: the team is the one of the address, whatever the answer says
+fn fa_back_own(s, q: AuthAsked, co) =
+    let slug = httpd_param(q, "slug") in
+    let its = sso_own(q.env, co, slug) in
+    fa_one(its.l, fn(o) => let r = saml_back(o, q) in saml_done(r, fa_back_from(s, q, if r.ok then sso_who_saml(q.env, {r with to: sso_at(slug)}, its.attribute) else auth_no(r.err))))
+fn fa_own_path(p: str) -> bool = count(p) > 12 and slice(p, 0, 7) == "/enter/" and slice(p, count(p) - 5, count(p)) == "/back"
+fn fa_leave(q: AuthAsked, co, to: str) =
+    let its = sso_own(q.env, co, httpd_param(q, "slug")) in
+    if its.there then
+        match its.l
+            [o] => saml_login(o, q, to)
+            _   => fa_home(503, "The identity provider of that team cannot be used now: its owner has to set it again.")
+    else if co.saml == Nil and co.oidc == Nil then
+        fa_home(404, "That team has no identity provider.")
+    else if co.saml != Nil then
+        fa_one(co.saml, fn(o) => saml_login(o, q, to))
+    else
+        fa_one(co.oidc, fn(o) => oidc_login(o, q, to))
+## the answers of a provider come from another site by nature: they alone may, and what they say is signed
+fn fa_site(co) =
+    let site = match co.saml
+        [o] => saml_same_site(o)
+        _   => session_same_site(Nil)
+    in fn(q, next) => if co.teams != Nil and q.method == "POST" and fa_own_path(q.path) then next(q) else site(q, next)
+## the registry: who is of a team sends, anybody reads
+fn fa_package(q: AuthAsked, w: CoreWho) =
+    let e = if core_may_write(w.role) then pkgs_add(q.env, auth_handle(q.env, w), httpd_query(q, "entry"), fs_read_file(q.file), os_unix_time()) else "your role does not allow this" in
+    if e == "" then
+        httpd_json(201, "{{}")
+    else
+        fa_err(if core_may_write(w.role) then 422 else 403, e)
+fn fa_package_file(q: AuthAsked) =
+    let a = pkgs_archive(q.env, httpd_param(q, "name"), httpd_param(q, "file")) in
+    if a.ok then
+        httpd_with(httpd_answer(200, "application/gzip", a.bytes), "Cache-Control", "public, max-age=31536000, immutable")
+    else
+        fa_none()
 ## passkeys: what is asked and answered is in base64url, as the page of them (web/key.src) sends it
 fn fa_keys(web: FaWeb, pay: FaPay) -> bool = web.key != "" and pay.site.ok
 fn fa_bytes(q: AuthAsked, name: str) -> str =
@@ -708,7 +770,7 @@ fn fa_answers(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_m
 fn fa_int_json(i: int) = jv_int(i)
 fn fa_state_json(s: StGapState) = jv_obj([jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("run", jv_int(s.run))])
 fn fa_gap_json(g: GapsGap) = jv_obj([jv_field("number", jv_int(g.number)), jv_field("title", jv_str(g.title)), jv_field("text", jv_str(g.text)), jv_field("done_when", jv_str(g.done_when)), jv_field("issue", jv_str(g.issue)),
-                            jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
+                            jv_field("cases", jv_arr(fa_map(g.cases, fa_int_json))), jv_field("projects", jv_int(g.projects)), jv_field("states", jv_arr(fa_map(g.states, fa_state_json)))])
 fn fa_gaps(q: AuthAsked, w: CoreWho) = httpd_json(200, json_write(jv_arr(fa_map(gaps_list(auth_handle(q.env, w)), fa_gap_json))))
 fn fa_gaps_export(q: AuthAsked, w: CoreWho) = httpd_answer(200, "text/markdown; charset=utf-8", gaps_export(auth_handle(q.env, w)))
 
@@ -797,7 +859,7 @@ fn fa_guard(q, next) =
     let csp = str_replace(html_csp(""), "script-src 'self'", if q.path == "/play/" or q.path == "/key/" then "script-src 'self' 'wasm-unsafe-eval'" else "script-src 'self'") in
     httpd_with(httpd_with(httpd_with(next(q), "Content-Security-Policy", csp), "X-Content-Type-Options", "nosniff"), "Referrer-Policy", "no-referrer")
 fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay, co) = httpd_app([
-    httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else httpd_html(200, pg_home_by("", co != Nil, fa_keys(web, pay)))),
+    httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else httpd_html(200, pg_home_by("", fa_co(co), fa_keys(web, pay)))),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
     httpd_route("POST", "/login", fn(q) => fa_login(s, q)),
@@ -826,10 +888,20 @@ fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay, co) = httpd_app([
     httpd_route("GET", "/play/lume.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", web.js)),
     httpd_route("GET", "/play/app.wasm", fn(q) => fa_web_file("application/wasm", web.wasm)),
     httpd_route("GET", "/app/plan", fn(q) => fa_in(s, q, fn(w) => fa_plan(q, w, pay))),
-    httpd_route("GET", "/enter", fn(q) => fa_company(co, fn(o) => httpd_html(200, pg_enter_page("")))),
-    httpd_route("GET", "/enter/go", fn(q) => fa_company(co, fn(o) => fa_go(q))),
-    httpd_route("GET", "/enter/back", fn(q) => fa_company(co, fn(o) => fa_back_from(s, q, o))),
-    httpd_route("GET", "/enter/<slug>", fn(q) => fa_company(co, fn(o) => oidc_login(o, q, sso_at(httpd_param(q, "slug"))))),
+    httpd_route("GET", "/enter", fn(q) => if fa_co(co) then httpd_html(200, pg_enter_page("")) else fa_none()),
+    httpd_route("GET", "/enter/go", fn(q) => if fa_co(co) then fa_go(q) else fa_none()),
+    httpd_route("GET", "/enter/back", fn(q) => fa_one(co.oidc, fn(o) => fa_back_oidc(s, q, o))),
+    httpd_route("POST", "/enter/back", fn(q) => fa_one(co.saml, fn(o) => fa_back_saml(s, q, o, co.attribute))),
+    httpd_route("GET", "/enter/metadata", fn(q) => fa_one(co.saml, saml_metadata_answer)),
+    httpd_route("GET", "/app/provider", fn(q) => fa_in(s, q, fn(w) => fa_provider(q, w, co, fn(z) => fa_provider_page(q, w, co, "", 200)))),
+    httpd_route("POST", "/app/provider", fn(q) => fa_in(s, q, fn(w) => fa_provider(q, w, co, fn(z) => if str_trim(httpd_form(q, "metadata")) == "" then fa_provider_page(q, w, co, "The metadata is empty.", 422) else fa_provider_put(q, w, co, httpd_form(q, "metadata"))))),
+    httpd_route("POST", "/app/provider/off", fn(q) => fa_in(s, q, fn(w) => fa_provider(q, w, co, fn(z) => fa_provider_put(q, w, co, "")))),
+    httpd_route("POST", "/enter/<slug>/back", fn(q) => fa_back_own(s, q, co)),
+    httpd_route("GET", "/enter/<slug>/metadata", fn(q) => if co.teams == Nil then fa_none() else saml_metadata_answer(sso_as(co.teams[0], httpd_param(q, "slug"), (co.teams[0]).base.idp))),
+    httpd_route("GET", "/enter/<slug>", fn(q) => fa_leave(q, co, sso_at(httpd_param(q, "slug")))),
+    httpd_upload("PUT", "/api/packages", 2097152, fn(q) => fa_api(s, q, fn(w) => fa_package(q, w))),
+    httpd_route("GET", "/registry/lume-index.toml", fn(q) => httpd_text(200, pkgs_index(q.env))),
+    httpd_route("GET", "/registry/<name>/<file>", fa_package_file),
     httpd_route("GET", "/key/", fn(q) => if fa_keys(web, pay) then httpd_html(200, pg_key()) else fa_none()),
     httpd_route("GET", "/key/start.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", if fa_keys(web, pay) then pg_key_start() else "")),
     httpd_route("GET", "/key/app.wasm", fn(q) => fa_web_file("application/wasm", web.key)),
@@ -909,4 +981,4 @@ fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay, co) = httpd_app([
     httpd_route("POST", "/app/gaps/<id:int>/cases", fn(q) => fa_in(s, q, fn(w) => fa_gap_case_web(q, w))),
     httpd_health("/health"),
     httpd_ready("/ready", fn(q) => schema_check(q.env))
-  ], [fa_guard, session_same_site(Nil)])
+  ], [fa_guard, fa_site(co)])

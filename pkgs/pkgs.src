@@ -1,0 +1,120 @@
+## pkgs.src -- a registry of packages of Lume, in the format `lume pkg install --registry=ADDRESS` reads: ADDRESS/lume-index.toml and an
+## archive for each version. The rules of the format are the ones of the tool itself (std/lpkgreg), not a copy of them.
+##
+##   lume pkg publish DIR --registry=OUT --key=FILE      on the machine of the author: tests, proofs, archive and signature
+##   forge publish OUT                                   sends what is there; then anybody: lume pkg install --registry=https://SERVER/registry
+##
+##   pkgs_add(db, team, entry, archive, now) -> str      "" kept, or why not. entry: the lines [[package]] of the index. A version is never
+##                                                       changed; a name is of the team that took it first, and of the key that signed it first
+##   pkgs_index(db) -> str                               the whole index
+##   pkgs_archive(db, name, file) -> {ok, bytes}
+##   pkgs_entries(text) -> [str]                         an index as entries, one text each
+use std/lpkg
+use std/lpkgreg
+use std/deflate
+use std/hash
+use std/lcrypto_tls
+use ../forgedb/forgedb
+use ../store/store
+
+fn pkgs_names(files) = match files
+    Nil        => Nil
+    Cons(f, t) => Cons(f.name, pkgs_names(t))
+fn pkgs_data(files, name: str) -> str = match files
+    Nil        => ""
+    Cons(f, t) => if f.name == name then f.data else pkgs_data(t, name)
+## what lpk_hash gives over a folder, over the files of an archive that is in memory
+fn pkgs_hash_text(files, names) -> str = match names
+    Nil        => ""
+    Cons(n, t) => n + "\n" + sha256(pkgs_data(files, n)) + "\n" + pkgs_hash_text(files, t)
+## the archive is opened with a limit before anything is looked at: 8 MiB of files
+fn pkgs_files(archive: str) =
+    let b = buf_from_str(archive) in
+    let r = gunzip_max(b, buf_len(b), 8388608) in
+    if r.ok == 0 then
+        {ok: false, err: "not a gzip archive of 8 MiB at most", files: Nil}
+    else
+        lpr_untar(buf_to_str(r.buf, 0, r.n))
+fn pkgs_why(e, archive: str) -> str =
+    let u = pkgs_files(archive) in
+    if e.archive != e.name + "/" + e.name + "-" + e.ver + ".tar.gz" then "the archive must be NAME/NAME-VERSION.tar.gz"
+    else if e.key == "" then "a version must be signed: lume pkg publish --key=FILE"
+    else if not lpr_sig_ok(e) then "the signature does not match the package"
+    else if sha256(archive) != e.sha256 then "the archive is not the one of the entry (sha256)"
+    else if not u.ok then "the archive: " + u.err
+    else if sha256(pkgs_hash_text(u.files, lpk_pkg_files(pkgs_names(u.files)))) != e.hash then "the files are not the ones of the entry (hash)"
+    else ""
+fn pkgs_one(text: str) =
+    let p = lpr_index_parse("format = 1\n" + text) in
+    match p.entries
+        [e] => {ok: p.ok, err: p.err, l: [e]}
+        _   => {ok: false, err: if p.ok then "one entry at a time" else p.err, l: Nil}
+fn pkgs_add(db: FdbData, team: FdbTeam, entry: str, archive: str, now: int) -> str =
+    let p = pkgs_one(entry) in
+    if not p.ok then "the entry: " + p.err
+    else let e = p.l[0] in
+        let why = pkgs_why(e, archive) in
+        let k = {name: e.name, version: e.ver, team: team.number, key: e.key, blob: sha256(archive), entry: lpr_ix_block(e), at: now} in
+        let old = st_package(db, k.name, k.version) in
+        if why != "" then why
+        else if old.team == k.team and old.entry == k.entry then ""
+        ## asked before the archive is written, so that what is refused leaves nothing on the disk, and again by st_package_add
+        else let no = st_package_why(st_packages(db), k, 0) in
+            if no != "" then no
+            else if fdb_blob_put(team, archive) == "" then "the archive was not written"
+            else st_package_add(db, k)
+fn pkgs_blocks(ps: [StPackage], acc) = match ps
+    Nil        => strb_text(acc)
+    Cons(p, t) => pkgs_blocks(t, strb_add(acc, p.entry))
+## the entries as they were checked when they came in: the reader wants no order of them
+fn pkgs_index(db: FdbData) -> str = "format = 1\n" + pkgs_blocks(st_packages(db), strb_new())
+fn pkgs_archive(db: FdbData, name: str, file: str) =
+    let n = count(name) + 1 in
+    let good = count(file) > n + 7 and slice(file, 0, n) == name + "-" and slice(file, count(file) - 7, count(file)) == ".tar.gz" in
+    let k = st_package(db, name, if good then slice(file, n, count(file) - 7) else "") in
+    if k.blob == "" then
+        {ok: false, bytes: ""}
+    else
+        let b = fdb_blob_get(fdb_tenant(db, k.team), k.blob) in
+        {ok: b.ok, bytes: b.data}
+fn pkgs_texts(es) = match es
+    Nil        => Nil
+    Cons(e, t) => Cons({archive: e.archive, entry: lpr_ix_block(e)}, pkgs_texts(t))
+## for who sends (forge publish): each archive of an index and its entry
+fn pkgs_entries(text: str) =
+    let p = lpr_index_parse(text) in
+    {ok: p.ok, err: p.err, all: if p.ok then pkgs_texts(p.entries) else Nil}
+
+## a package signed by the key of a seed, as `lume pkg publish --key` writes it
+fn pkgt_new(name: str, version: str, seed: str, body: str) =
+    let files = [{name: "a.src", data: body}, {name: "lume.toml", data: "[package]\nname = \"" + name + "\"\nversion = \"" + version + "\"\n"}] in
+    let archive = lpr_archive(files) in
+    let e = {lpr_ix_new(0) with name: name, ver: version, archive: name + "/" + name + "-" + version + ".tar.gz", sha256: sha256(archive), hash: sha256(pkgs_hash_text(files, ["a.src", "lume.toml"]))} in
+    {archive: archive, e: lpr_sig_make(e, lcs_sha256(seed))}
+fn pkgt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn test_a_version_is_kept_once() =
+    let dir = "pkgs_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let one = fdb_tenant(db, 1) in
+    let two = fdb_tenant(db, 2) in
+    let add = fn(team, p) => pkgs_add(db, team, lpr_ix_block(p.e), p.archive, 100) in
+    let a = pkgt_new("notes", "0.1.0", "ana", "fn n() = 1\n") in
+    let good = add(one, a) + "|" + add(one, pkgt_new("notes", "0.2.0", "ana", "fn n() = 2\n")) in
+    let same = add(one, a) in
+    let no = add(one, pkgt_new("notes", "0.1.0", "ana", "fn n() = 9\n")) + "; " + add(two, pkgt_new("notes", "0.3.0", "ana", "x")) + "; " + add(one, pkgt_new("notes", "0.3.0", "eve", "x")) in
+    let b = pkgt_new("other", "1.0.0", "ana", "x") in
+    let bad = add(two, {b with e: {b.e with key: "", sig: ""} }) + "; " + add(two, {b with e: {b.e with ver: "1.0.1", archive: "other/other-1.0.1.tar.gz"} }) + "; " + add(two, {b with archive: a.archive}) + "; " + add(two, {b with e: lpr_sig_make({b.e with hash: a.e.hash}, lcs_sha256("ana"))}) + "; " + pkgs_add(db, two, lpr_ix_block(b.e) + lpr_ix_block(a.e), b.archive, 100) in
+    let x = pkgs_entries(pkgs_index(db)) in
+    let got = pkgs_archive(db, "notes", "notes-0.1.0.tar.gz") in
+    let none = str((pkgs_archive(db, "notes", "notes-0.9.0.tar.gz")).ok) + str((pkgs_archive(db, "notes", "../notes-0.1.0.tar.gz")).ok) in
+    let refused = (fdb_blob_get(one, sha256((pkgt_new("notes", "0.3.0", "eve", "x")).archive))).ok in
+    let z = fdb_drop(dir) in
+    pkgt_is(same + str(refused), "0") and
+    pkgt_is(good + " " + str(count(x.all)) + " " + str(got.ok and got.bytes == a.archive) + none, "| 2 100") and
+    pkgt_is(no, "that version is here already, and a version is never changed; the name is of another team; the version is signed by another key than the ones before it") and
+    pkgt_is(bad, "a version must be signed: lume pkg publish --key=FILE; the signature does not match the package; the archive is not the one of the entry (sha256); the files are not the ones of the entry (hash); the entry: one entry at a time")

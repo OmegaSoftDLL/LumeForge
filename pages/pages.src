@@ -45,7 +45,7 @@ fn pg_panel(w: CoreWho, projects: [StProjectLine], people: [StPerson], msg: str,
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
-    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor"), h_text(" · "), pg_link("/app/password", "Password"), h_text(" · "), pg_link("/key/", "Passkeys"), h_text(" · "), pg_link("/app/plan", "Plan")]),
+    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor"), h_text(" · "), pg_link("/app/password", "Password"), h_text(" · "), pg_link("/key/", "Passkeys"), h_text(" · "), pg_link("/app/plan", "Plan"), html_when(w.role == "owner", h_text(" · ")), html_when(w.role == "owner", pg_link("/app/provider", "Identity provider"))]),
     h_h2([], [h_text("Projects")]),
     h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
     html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
@@ -104,6 +104,20 @@ fn pg_enter_page(to: str) = pg_page("Sign in", [
     html_when(to == "", h_form([h_attr("action", "/enter/go"), h_attr("method", "get")], [pg_field("Team address", "slug", "text"), h_button([h_type("submit")], [h_text("Go on")])])),
     html_when(to != "", h_p([], [pg_link(to, "Go on to the sign-in page of your company")])),
     h_p([], [pg_link("/", "The first page")])])
+## the identity provider of the team: what to tell it, and what it gave
+fn pg_provider_page(w: CoreWho, on: bool, entity: str, back: str, attribute: str, msg: str) = pg_page("Identity provider", [
+    pg_top(w),
+    h_h1([], [h_text("Identity provider")]),
+    pg_say(msg),
+    h_p([], [h_text("The members of the team sign in with the account of the company, by SAML 2.0. Whoever runs that provider can enter as any member who has no second factor here.")]),
+    h_p([], [h_text("Name of this service: "), h_code([], [h_text(entity)])]),
+    h_p([], [h_text("Where the answers go: "), h_code([], [h_text(back)])]),
+    h_p([], [h_text(if on then "A provider is set." else "No provider is set.")]),
+    pg_form("/app/provider", [
+        h_label([], [h_text("Metadata the provider gives (XML)"), h_textarea([h_name("metadata"), h_attr("rows", "10"), h_attr("cols", "100"), h_attr("spellcheck", "false"), h_attr("required", "")], "")]),
+        h_label([], [h_text("Attribute with the e-mail address; empty when it is the name itself"), h_input([h_name("attribute"), h_type("text"), h_attr("value", attribute)])]),
+        pg_field("Your password", "password", "password")], "Set it"),
+    html_when(on, pg_form("/app/provider/off", [pg_field("Your password", "password", "password")], "Take it away"))])
 ## a password: who forgot it asks for a mail, the mail brings a code to the page that takes the new one, and who is signed in changes it
 fn pg_forgot_page(msg: str, can: bool) = pg_page("A forgotten password", [
     h_h1([], [h_text("A forgotten password")]),
@@ -208,7 +222,7 @@ fn pg_gap(g: GapsGap, writer: bool) = h_div([h_class("item")], [
     h_strong([], [h_text(str(g.number) + ". " + g.title)]), h_text(" "), h_small([], [h_text(g.issue)]),
     h_p([], [h_text(g.text)]),
     h_p([], [h_text("Done when: " + g.done_when)]),
-    h_p([], [h_small([], [h_text("Cases: " + pg_numbers(g.cases) + " — " + pg_states(g.states))])]),
+    h_p([], [h_small([], [h_text("Cases: " + pg_numbers(g.cases) + (if g.projects > 1 then " (of " + str(g.projects) + " projects)" else "") + " — " + pg_states(g.states))])]),
     html_when(writer, pg_form("/app/gaps/" + str(g.number) + "/cases", [pg_field("A case that shows it", "case", "number")], "Add the case"))])
 fn pg_gaps_page(w: CoreWho, gaps: [GapsGap], msg: str, writer: bool) = pg_page("Gaps", [
     pg_top(w),

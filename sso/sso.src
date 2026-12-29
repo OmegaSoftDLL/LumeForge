@@ -1,11 +1,16 @@
-## sso.src -- a member signs in at the identity provider of the server (OpenID Connect, std/oidc) in place of a password. The provider says who
+## sso.src -- a member signs in at the identity provider of the server (OpenID Connect by std/oidc, or SAML 2.0 by std/saml) in place of a password. The provider says who
 ## the person is; who is a member of what is said here and nowhere else: nobody becomes a member by signing in.
 ##
 ##   sso_at(slug) -> str                 the local address that goes through the provider and back; it carries the team
+##   sso_none(), sso_oidc(o), sso_saml(o, attribute)      what the server has: attribute is the one that has the e-mail address in SAML, "" for the NameID
+##   sso_teams(co, s, site)              the same, and each team may have a provider of SAML of its own (table provider)
+##   sso_own(db, co, slug) -> {there, l, attribute}      the one of a team: there and l empty when what is written cannot be used (it ran out), and
+##                                       then nobody enters by another provider in its place
 ##   sso_who(db, claims, to) -> auth     the member with the address of the claims in the team of `to`. Refused: an address the provider does
 ##                                       not call verified, one that is no member, and a member who turned a second factor on (their password
 ##                                       and code are asked, or the provider would be a way around the factor)
 use std/json
+use std/saml
 use ../core/rules
 use ../forgedb/forgedb
 use ../store/store
@@ -13,14 +18,32 @@ use ../auth/auth
 
 fn sso_at(slug: str) -> str = "/enter/" + (if core_slug_ok(slug) then slug else "-")
 fn sso_free(factor: str) -> bool = factor == "" or factor == "asked"
-fn sso_who(db: FdbData, claims, to: str) =
+fn sso_none() = {oidc: Nil, saml: Nil, attribute: "", teams: Nil}
+fn sso_oidc(o) = {sso_none() with oidc: [o]}
+fn sso_saml(o, attribute: str) = {sso_none() with saml: [o], attribute: attribute}
+## a provider of SAML vouches for what it signs: there is no word there for an address that was not verified
+fn sso_who_saml(db: FdbData, r, attribute: str) = sso_member(db, if attribute == "" then r.id else saml_attr(r, attribute), true, r.to)
+## saml_new takes shared memory, 1 MiB and more, each time: one is made when the service starts, and the provider of a team goes in a copy of it
+fn sso_teams(co, s, site: str) = {co with teams: [{site: site, base: {saml_new(s, site + "/enter/metadata", site + "/enter/back", {saml_provider("", "", Nil) with ok: true}) with binding: "redirect"}}]}
+fn sso_as(t, slug: str, p) = {t.base with idp: p, entity: t.site + sso_at(slug) + "/metadata", acs: t.site + sso_at(slug) + "/back"}
+## why the metadata cannot be used: "" when it can
+fn sso_why(metadata: str) -> str =
+    let p = saml_provider(metadata, "", Nil) in
+    if count(metadata) > 65536 then "it is larger than 64 KiB" else if not p.ok then p.err else if p.redirect == "" then "no sign-in by redirect in it" else ""
+fn sso_own(db: FdbData, co, slug: str) =
+    let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
+    let v = if t.ok and co.teams != Nil then st_provider(fdb_tenant(db, t.number)) else {ok: t.err == "" or co.teams == Nil, metadata: "", attribute: ""} in
+    if v.ok and v.metadata == "" then {there: false, l: Nil, attribute: ""}
+    else {there: true, l: if v.ok and sso_why(v.metadata) == "" then [sso_as(co.teams[0], slug, saml_provider(v.metadata, "", Nil))] else Nil, attribute: v.attribute}
+fn sso_who(db: FdbData, claims, to: str) = sso_member(db, json_str(json_get(claims, "email")), json_bool(json_get(claims, "email_verified")), to)
+fn sso_member(db: FdbData, address: str, verified: bool, to: str) =
     let slug = if slice(to, 0, 7) == "/enter/" then slice(to, 7, count(to)) else "" in
-    let email = core_email_norm(json_str(json_get(claims, "email"))) in
+    let email = core_email_norm(address) in
     let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
     let h = fdb_tenant(db, t.number) in
     let m = if t.ok then st_member(h, email) else st_no_member("") in
     if t.err != "" or m.err != "" then auth_no(t.err + m.err)
-    else if not json_bool(json_get(claims, "email_verified")) then auth_no("verified")
+    else if not verified then auth_no("verified")
     else if not m.ok then auth_no("member")
     else if not sso_free((st_factor(h, email)).state) then auth_no("factor")
     else {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
@@ -40,3 +63,13 @@ fn test_who_the_provider_says() =
     let last = ask("ana@example.com", true, sso_at("acme")) in
     let z = fdb_drop(dir) in
     if said + " " + asked + " " + last == "acme:owner verified member member member acme:owner factor" then true else let e = os_fd_write(2, said + " " + asked + " " + last + "\n") in false
+
+## with a name of an attribute, the address is that one and never the name the provider gives the person
+fn test_the_address_of_saml_is_the_attribute_asked() =
+    let dir = "sso_t2_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let a = auth_signup(db, "acme", "Acme", "ana@example.com", "a long pass 1") in
+    let said = fn(id, mail, attribute) => let r = sso_who_saml(db, {id: id, attrs: [{name: "mail", friendly: "", values: [mail]}], to: sso_at("acme")}, attribute) in if r.ok then r.who.role else r.err in
+    let got = said("x7", "ana@example.com", "mail") + " " + said("ana@example.com", "eve@example.com", "mail") + " " + said("ana@example.com", "x", "") + " " + said("ana@example.com", "x", "none") in
+    let z = fdb_drop(dir) in
+    if got == "owner member owner member" then true else let e = os_fd_write(2, got + "\n") in false

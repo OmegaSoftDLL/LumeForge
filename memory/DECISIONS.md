@@ -51,3 +51,8 @@ One entry per decision. A decision is changed by a new entry that names the one 
 **Why:** a regression lab alone is what Rust already has. These use what only Lume has (proofs, certificates, post-quantum signatures, the claim of being AI-first, its many targets) and answer the debts Lume lists about itself.
 **How:** each is a new kind of job on the same runner or a new reader of the same results. No new program, no new border.
 **Not known yet:** whether a runner can build Lume from a commit (Q9); the cost of the model (Q10); how well a program can be changed without a parser of Lume as a library (`mutate` and `reduce` start on lines and tokens).
+
+## ADR-013 — The registry reads the format of packages with the module of the tool (2026-12-28)
+**Decision:** `pkgs` uses `std/lpkgreg` and `std/lpkg`, which the manual labels "part of the toolchain" and not `stable` or `tested`: an exception to ADR-004.
+**Why:** what the service takes must be what `lume pkg install` takes; a second reader of the same format here would drift from it.
+**Cost, accepted:** a delivery may change them without a word in its notes; the tests of `pkgs` and an installation by hand are run at each delivery.

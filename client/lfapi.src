@@ -234,6 +234,7 @@ type LfapiGap = {
     text: str,
     done_when: str,
     issue: str,
+    projects: int,
     cases: [int],
     states: [LfapiGapState]
 }

@@ -34,14 +34,14 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `vectors` | A program that runs Wycheproof files (ACVP: planned) | nothing of LumeForge | `json`, `lcrypto_tls`, `encoding` | 10 |
 | `billing` | The plan a team pays for, by the signed messages of Stripe; payment and invoices are pages of Stripe | `store` | `webhook`, `json` | 11 |
 | `notify` | The mail of a forgotten password | `store`, `hooks` | `smtp`, `session`, `hash` | 11 |
-| `sso` | A member signs in at the identity provider of the server | `store`, `auth` | `oidc` | 11 |
+| `sso` | A member signs in at the identity provider of the server | `store`, `auth` | `oidc`, `saml` | 11 |
 | `passkeys` | Passkeys of a member; the page is `web/key.src` | `store`, `auth` | `webauthn`, `ctap` (CBOR) | 11 |
 | (in `api/main`) | Where keys come from: the environment, then a vault | — | `config`, `vault` | 11 |
 | `cli` | The `lumeforge` command | the API only | `lume new client` (`apiclient`), `keychain`, `sh` | 12 |
 | `mcp` | MCP tools over the API | the API only | command `lume mcp` | 12 |
 | `desk` | Desktop client | the API only | `uikit`, `winsys`, `cocoa` | 12 |
 | `plugins` | The check a team writes itself, as WebAssembly with limits | nothing of LumeForge | `wasmrun` | 16 |
-| `pkgs` | A package registry for Lume | `store`, `blob` | commands `pkg`, `registry` | 16 |
+| `pkgs` | A package registry for Lume | `store`, `forgedb` | `lpkgreg`, `lpkg` (part of the toolchain: the rules of the format are its own); command `pkg` | 16 |
 
 ## Rules
 

@@ -34,6 +34,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 19 | Sem bytes aleatórios em `wasm32-wasi` | Sessões, senhas e JWT param em execução; a construção não avisa | 35 | [#48](https://github.com/OmegaSoftDLL/LumeForge/issues/48) |
 | 20 | O cliente que o `lume new client` escreve não compila para uma página | A página escreve à mão caminhos, campos e leitura do JSON que o gerador já conhece | 40 | [#52](https://github.com/OmegaSoftDLL/LumeForge/issues/52) |
 | 21 | Uma promessa falsa para todo texto não é recusada pelo `lume prove`, só fica sem decisão, com status 0 | Quem lê só o status acha que passou; `--strict` recusa, sem o contraexemplo | 41 | [#53](https://github.com/OmegaSoftDLL/LumeForge/issues/53) |
+| 22 | O que o navegador entrega de uma passkey nova não é o que o `std/webauthn` recebe | Falta uma peça no meio, que existe em outro módulo e o manual não aponta | 42 | [#54](https://github.com/OmegaSoftDLL/LumeForge/issues/54) |
 
 ## Itens abertos
 
@@ -484,6 +485,15 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **De onde veio.** Negamos, um por vez, os 19 contratos de `core/rules.src` e dos exemplos de `lume explain`: 12 recusados com V0001, **nenhum dado como provado**, 7 sem decisão (2 sobre texto, 5 sobre registro com `@model`, exemplos V0020 a V0024).
 - **Por que importa aqui.** Um caso com o comando `prove` passa mesmo quando um contrato deixou de ser provado. Criamos o comando `proven` (`lume prove --strict`), que não deixa passar; falta a recusa com o exemplo.
 - **Pronto quando:** `lume prove study/v2.src` diz `refuted` com um texto que mostra o erro, e o mesmo vale para os cinco `.fixed.src` com a promessa negada.
+
+### 42. Passkey nova: o que `web_passkey_create` entrega não é o que `webauthn_verify_registration` recebe — [#54](https://github.com/OmegaSoftDLL/LumeForge/issues/54)
+
+- **Programa:** `study/z1.src` (`lume run study/z1.src`), entrega 2026.52.8, Windows e Linux
+- **Esperado:** o manual diz de `web_passkey_create` que "`std/webauthn` checks them on the server".
+- **Aconteceu:** a página entrega `response.attestationObject`, um mapa em CBOR; a função do servidor pede os dados do autenticador, que são um campo (`authData`) desse mapa, e responde "malformed authenticator data". Com o campo tirado de dentro, responde ok.
+- **O que existe:** `cbor_decode`, mas em `std/ctap`, o módulo das chaves USB; `lume manual ai for cbor` não acha nada. O LumeForge usa essa função, que é pública e de um módulo `tested`.
+- **Pedido:** uma função de `std/webauthn` que receba o que o navegador entrega, ou `web_passkey_create` entregando os dados do autenticador; e a palavra `cbor` no manual.
+- **Pronto quando:** a resposta de `web_passkey_create` vai direto a uma função de `std/webauthn`, e um exemplo das duas metades roda na bateria da Lume.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

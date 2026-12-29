@@ -17,6 +17,9 @@ use ../evidence/evidence
 use ../cli/forge
 use ../client/lfapi
 use ../passkeys/passkeys
+use ../sso/sso
+use ../pkgs/pkgs
+use std/lpkgreg
 use ../desktop/desk
 use ../runner/runner
 use ../runner/given
@@ -29,6 +32,10 @@ use std/hash
 use std/websocket
 use std/webhook
 use std/oidc
+use std/datetime
+use std/saml
+use std/xmldsig
+use std/lcrypto_tls
 use std/jwt
 use std/totp
 use std/encoding
@@ -234,7 +241,7 @@ fn ok_gaps(p: int) =
     let b = ok_go(p, "GET", "/api/gaps", cb, Nil) in
     ok_is(str(viewer.status) + " " + str(nodone.status) + " " + str(g.status) + " " + str(l.status) + str(l2.status) + " " + str(nocase.status) + " " + str(theirs.status) + " " + str(run.status) + " " + d1.body + d2.body + " " + b.body,
           "403 422 201 201201 404 404 201 {\"outcome\":\"pass\"}{\"outcome\":\"pass\"} []") and
-    ok_has(half.body, "\"cases\":[1,2],\"states\":[]") and ok_has(all.body, "\"states\":[{\"delivery\":\"2026.53\",\"state\":\"closed\",\"run\":3}]") and
+    ok_has(half.body, "\"cases\":[1,2],\"projects\":1,\"states\":[]") and ok_has(all.body, "\"states\":[{\"delivery\":\"2026.53\",\"state\":\"closed\",\"run\":3}]") and
     ok_has(out.body, "## 1. lume inside the box — issue #1\n\no compilador não roda confinado\n\n- **Pronto quando:** the two cases pass\n- **Casos:** 1, 2\n- **Estado por entrega:** 2026.53 fechada (execução 3)")
 
 ## the pages: a person sees the cases, the runs, a comparison and the gaps of their team, and of no other
@@ -851,6 +858,109 @@ fn ok_keys(p: int) =
     ok_is(str(bare) + " " + str(wrong) + " " + str(q.status) + " " + str(add.status) + " " + str(good.status) + " " + str(forged) + " " + str(gone), "401 403 200 201 200 401 401") and ok_has(mine.body, "my phone") and ok_has(into, "may@example.com") and
     ok_has(ok_go(p, "GET", "/", "", Nil).body, "/key/") and ok_has(ok_go(p, "GET", "/key/start.js", "", Nil).body, "/key/app.wasm")
 
+## the same by SAML, on a server of its own over the same data. The provider is this test: it reads the number of the request, and signs an answer
+fn ok_pem(kind: str, der: str) -> str = "-----BEGIN " + kind + "-----\n" + base64_encode(der) + "\n-----END " + kind + "-----\n"
+fn ok_ec(seed: str) =
+    let k = lcs_sha256(seed) in
+    let alg = lcs_unhex("301306072a8648ce3d020106082a8648ce3d030107") in
+    {key: ok_pem("PRIVATE KEY", lcs_unhex("3041020100") + alg + lcs_unhex("042730250201010420") + k), pub: ok_pem("PUBLIC KEY", lcs_unhex("3059") + alg + lcs_unhex("034200") + lcs_p256_public(k))}
+fn ok_unesc(s: str, i: int, acc) -> str =
+    if i >= count(s) then
+        strb_text(acc)
+    else if at(s, i) == "%" then
+        ok_unesc(s, i + 3, strb_add(acc, lcs_unhex(slice(s, i + 1, i + 3))))
+    else
+        ok_unesc(s, i + 1, strb_add(acc, at(s, i)))
+fn ok_saml_answer(l, seed: str, email: str) = ok_saml_answer_at("/enter", l, seed, email)
+## at: the address of the way in, the one of the server or of a team
+fn ok_saml_answer_at(at: str, l, seed: str, email: str) =
+    let to = http_header(l, "location") + "&" in
+    let raw = (base64_decode(ok_unesc(str_between(to, "SAMLRequest=", "&"), 0, strb_new()))).bytes in
+    let x = inflate_buf(buf_from_str(raw), 0, count(raw)) in
+    let id = str_between(buf_to_str(x.buf, 0, x.n), " ID=\"", "\"") in
+    let now = os_unix_time() in
+    let until = " NotOnOrAfter=\"" + dt_iso(now + 300) + "\"" in
+    let a = "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_a" + session_key() + "\" Version=\"2.0\" IssueInstant=\"" + dt_iso(now) + "\"><saml:Issuer>https://idp.example</saml:Issuer><saml:Subject><saml:NameID>" + email +
+            "</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Recipient=\"https://forge.example" + at + "/back\" InResponseTo=\"" + id + "\"" + until +
+            "/></saml:SubjectConfirmation></saml:Subject><saml:Conditions" + until + "><saml:AudienceRestriction><saml:Audience>https://forge.example" + at + "/metadata</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"" + dt_iso(now) + "\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion>" in
+    let sg = xmldsig_sign(a, str_between(a, " ID=\"", "\""), xmldsig_signer((ok_ec(seed)).key, ""), {uri: "urn:oasis:names:tc:SAML:2.0:assertion", name: "Issuer"}) in
+    let r = "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_r1\" Version=\"2.0\" IssueInstant=\"" + dt_iso(now) + "\" Destination=\"https://forge.example" + at + "/back\" InResponseTo=\"" + id + "\"><saml:Issuer>https://idp.example</saml:Issuer><samlp:Status><samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>" + sg.text + "</samlp:Response>" in
+    [ok_kv("SAMLResponse", base64_encode(r)), ok_kv("RelayState", ok_unesc(str_between(to, "RelayState=", "&"), 0, strb_new()))]
+fn ok_idp_xml(seed: str) -> str = "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"https://idp.example\"><md:IDPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\"><md:KeyDescriptor use=\"signing\"><ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>" + (ok_ec(seed)).pub + "</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://own.example/sso\"/></md:IDPSSODescriptor></md:EntityDescriptor>"
+## a team with a provider of its own: the one of the server lets nobody in there any more, and the one of a team lets nobody into another
+fn ok_saml_team(p: int) =
+    let one = ok_signup(p, "ownidp", "With its own", "oto@example.com", "a long pass 1") in
+    let two = ok_signup(p, "nextdoor", "Next door", "oto@example.com", "a long pass 1") in
+    let co = ok_cookie(one) in
+    let adm = ok_go(p, "POST", "/app/members", co, [ok_kv("email", "adm@example.com"), ok_kv("role", "admin"), ok_kv("password", "a long pass 2")]) in
+    let ac = ok_cookie(ok_go(p, "POST", "/login", "", [ok_kv("slug", "ownidp"), ok_kv("email", "adm@example.com"), ok_kv("password", "a long pass 2")])) in
+    let set = fn(cookie, xml, pw) => str((ok_go(p, "POST", "/app/provider", cookie, [ok_kv("metadata", xml), ok_kv("attribute", ""), ok_kv("password", pw)])).status) in
+    let before = ok_go(p, "GET", "/enter/ownidp", "", Nil) in
+    let tried = set(ac, ok_idp_xml("eve"), "a long pass 2") + " " + set(co, ok_idp_xml("own"), "wrong pass 1") + " " + set(co, "<a/>", "a long pass 1") + " " + set(co, ok_idp_xml("own"), "a long pass 1") in
+    let back = fn(slug, l, seed, email, at) => (ht_go("POST", "http://127.0.0.1:" + str(p) + "/enter/" + slug + "/back", [ok_kv("Content-Type", "application/x-www-form-urlencoded"), ok_kv("Origin", "https://own.example"), ok_kv("Sec-Fetch-Site", "cross-site"), ok_kv("Cookie", ok_cookie(l))], ok_form(ok_saml_answer_at(at, l, seed, email)), http_policy(10000, 0, "any"), 5)) in
+    let go = fn(u) => ok_go(p, "GET", "/enter/ownidp", "", Nil) in
+    let a = go(0) in
+    let good = back("ownidp", a, "own", "oto@example.com", "/enter/ownidp") in
+    let page = ok_go(p, "GET", "/app", ok_cookie(good), Nil) in
+    let b = go(0) in
+    let server = back("ownidp", b, "idp", "oto@example.com", "/enter/ownidp") in
+    let c = go(0) in
+    let other = back("nextdoor", c, "own", "oto@example.com", "/enter/nextdoor") in
+    let d = go(0) in
+    let stranger = back("ownidp", d, "own", "zoe@example.com", "/enter/ownidp") in
+    let e = go(0) in
+    let main = (ht_go("POST", "http://127.0.0.1:" + str(p) + "/enter/back", [ok_kv("Content-Type", "application/x-www-form-urlencoded"), ok_kv("Cookie", ok_cookie(e))], ok_form(ok_saml_answer(e, "own", "oto@example.com")), http_policy(10000, 0, "any"), 5)) in
+    ## the neighbour starts at the door of the first team and signs the answer with a provider of its own: it enters its own team and no other
+    let evil = str((ok_go(p, "POST", "/app/provider", ok_cookie(two), [ok_kv("metadata", ok_idp_xml("eve")), ok_kv("attribute", ""), ok_kv("password", "a long pass 1")])).status) in
+    let f = go(0) in
+    let crossed = back("nextdoor", f, "eve", "oto@example.com", "/enter/nextdoor") in
+    let where = ok_go(p, "GET", "/app", ok_cookie(crossed), Nil) in
+    let off = str((ok_go(p, "POST", "/app/provider/off", co, [ok_kv("password", "a long pass 1")])).status) in
+    let after = go(0) in
+    ok_is(tried + " " + off, "403 403 422 303 303") and
+    ok_has(http_header(before, "location"), "https://idp.example/sso") and ok_has(http_header(a, "location"), "https://own.example/sso") and ok_has(http_header(after, "location"), "https://idp.example/sso") and
+    ok_is(str(good.status) + " " + str(server.status) + " " + str(other.status) + " " + str(stranger.status) + " " + str(main.status), "303 401 404 401 401") and ok_has(page.body, "With its own") and ok_is(evil + str(contains(where.body, "With its own")), "3030")
+fn ok_saml(dir: str) =
+    let f = dir + ".saml" in
+    let s = {session_new("lumeforge", session_keys(session_key())) with plain: true} in
+    let co = sso_teams(sso_saml(saml_new(s, "https://forge.example/enter/metadata", "https://forge.example/enter/back", saml_provider_by_hand("https://idp.example", "https://idp.example/sso", (ok_ec("idp")).pub)), ""), s, "https://forge.example") in
+    let pid = (unsafe os_fork()) in
+    if pid == 0 then
+        (let r = httpd_run({httpd_options("127.0.0.1", 0) with workers: 1, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))},
+                           forge_app(s, {sk: "", pk: ""}, {js: "", wasm: "", key: ""}, {link: "", portal: "", keys: Nil, mail: false, site: pk_site("")}, co)) in let e = os_exit(0) in false)
+    else
+        let p = ok_port(f, 200) in
+        let one = ok_signup(p, "xml", "The other company", "zoe@example.com", "a long pass 1") in
+        let left = fn(u) => ok_go(p, "GET", "/enter/xml", "", Nil) in
+        ## as a browser sends it from the page of the provider
+        let back = fn(l, seed, email, cookie) => ht_go("POST", "http://127.0.0.1:" + str(p) + "/enter/back", [ok_kv("Content-Type", "application/x-www-form-urlencoded"), ok_kv("Origin", "https://idp.example"), ok_kv("Sec-Fetch-Site", "cross-site"), ok_kv("Cookie", cookie)], ok_form(ok_saml_answer(l, seed, email)), http_policy(10000, 0, "any"), 5) in
+        let a = left(0) in
+        let good = back(a, "idp", "Zoe@Example.com", ok_cookie(a)) in
+        let b = left(0) in
+        let forged = back(b, "eve", "zoe@example.com", ok_cookie(b)) in
+        let c = left(0) in
+        let other = back(c, "idp", "ana@example.com", ok_cookie(c)) in
+        let d = left(0) in
+        let bare = back(d, "idp", "zoe@example.com", "") in
+        let meta = ok_go(p, "GET", "/enter/metadata", "", Nil) in
+        let cross = ht_go("POST", "http://127.0.0.1:" + str(p) + "/login", [ok_kv("Content-Type", "application/x-www-form-urlencoded"), ok_kv("Sec-Fetch-Site", "cross-site")], "slug=xml", http_policy(10000, 0, "any"), 5) in
+        let its = ok_saml_team(p) in
+        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) in
+        its and ok_is(str(a.status) + " " + str(good.status) + " " + str(forged.status) + " " + str(other.status) + " " + str(bare.status) + " " + str(cross.status), "303 303 401 401 401 403") and ok_is(http_header(good, "location"), "/app") and ok_has(meta.body, "https://forge.example/enter/back")
+
+## a package goes in by a member and comes out to anybody, as the tool of Lume reads it
+fn ok_packages(p: int) =
+    let co = ok_cookie(ok_signup(p, "pack", "Who packs", "pat@example.com", "a long pass 1")) in
+    let k = pkgt_new("tiny", "0.1.0", "pat", "fn n() = 1\n") in
+    let put = fn(cookie, data) => ht_go("PUT", "http://127.0.0.1:" + str(p) + "/api/packages?entry=" + ok_esc(lpr_ix_block(k.e), 0, strb_new()), [ok_kv("Cookie", cookie), ok_kv("Content-Type", "application/gzip")], data, http_policy(10000, 0, "any"), 0) in
+    let out = put("", k.archive) in
+    let bad = put(co, "x") in
+    let good = put(co, k.archive) in
+    let index = ok_go(p, "GET", "/registry/lume-index.toml", "", Nil) in
+    let file = ok_go(p, "GET", "/registry/tiny/tiny-0.1.0.tar.gz", "", Nil) in
+    let none = ok_go(p, "GET", "/registry/tiny/tiny-0.2.0.tar.gz", "", Nil) in
+    ok_is(str(out.status) + " " + str(bad.status) + " " + str(good.status) + " " + str(index.status) + " " + str(file.status) + str(file.body == k.archive) + " " + str(none.status), "401 422 201 200 2001 404") and ok_has(index.body, "tiny/tiny-0.1.0.tar.gz")
+
 ## the plan pro is there when Stripe says it is paid, and not by a message somebody else signed
 fn ok_plan(p: int) =
     let co = ok_cookie(ok_signup(p, "payer", "Who pays", "rui@example.com", "a long pass 1")) in
@@ -990,9 +1100,9 @@ fn test_two_teams_over_http() =
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
     if pid == 0 then
-        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module", key: "the keys"}, {link: "https://buy.example/lumeforge", portal: "https://portal.example", keys: ["whsec_test"], mail: true, site: pk_site("http://localhost")}, [{oidc_new(s, "http://127.0.0.1:" + str(pp), "lumeforge", "k", "http://127.0.0.1/enter/back") with transport: "https+loopback"}])) in let e = os_exit(0) in false)
+        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module", key: "the keys"}, {link: "https://buy.example/lumeforge", portal: "https://portal.example", keys: ["whsec_test"], mail: true, site: pk_site("http://localhost")}, sso_oidc({oidc_new(s, "http://127.0.0.1:" + str(pp), "lumeforge", "k", "http://127.0.0.1/enter/back") with transport: "https+loopback"}))) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_plugin(p, dir) and ok_forgot(p, dir) and ok_company(p, dir) and ok_keys(p) and ok_plan(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_plugin(p, dir) and ok_forgot(p, dir) and ok_company(p, dir) and ok_keys(p) and ok_saml(dir) and ok_packages(p) and ok_plan(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
         let z = os_kill(pid, 15) + os_waitpid(pid) + os_kill(prov, 15) + os_waitpid(prov) + fs_remove(f) + fs_remove(fp) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

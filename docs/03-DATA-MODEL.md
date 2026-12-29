@@ -56,6 +56,8 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `subscription` | Shared: the id of a subscription at Stripe, the team, the plan it gives now, when Stripe said so. The amounts stay at Stripe |
 | `passkey` | Shared: the id of a key, its team and member, the public half, the count of its uses, the name |
 | `challenge` | Shared: the hash of a question a device is to sign, until when; taken once |
+| `package` | Shared: a version of a package, its team, the key that signed it, the blob of its archive and its entry in the index |
+| `provider` | Of the team: the metadata of its identity provider (SAML) and the attribute with the address |
 | `reset` | Shared: who forgot a password; `asked` or `sent`, the hash of the code, until when it is good, the tries |
 | `audit_event` | Who did what, when, from where. Only ever added to |
 | `hook_out` | Shared: the webhooks to send, so that sending is retried and never lost (the mails are in `reset`) |

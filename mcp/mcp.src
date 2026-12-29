@@ -16,7 +16,7 @@ use ../answers/answers
 fn fmcp_states(xs: [StGapState]) -> str = match xs
     Nil        => "not judged yet: none of its cases has run"
     Cons(s, t) => s.delivery + " " + s.state + " (run " + str(s.run) + ")" + (if t == Nil then "" else "; " + fmcp_states(t))
-fn fmcp_gap(g: GapsGap) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + "\n  done when: " + g.done_when + "\n  state: " + fmcp_states(g.states) + "\n"
+fn fmcp_gap(g: GapsGap) -> str = "gap " + str(g.number) + ": " + g.title + (if g.issue == "" then "" else " [" + g.issue + "]") + "\n  done when: " + g.done_when + "\n  cases: " + str(list_len(g.cases)) + " of " + str(g.projects) + " projects\n  state: " + fmcp_states(g.states) + "\n"
 fn fmcp_gaps(gs: [GapsGap]) -> str = match gs
     Nil        => ""
     Cons(g, t) => fmcp_gap(g) + fmcp_gaps(t)
