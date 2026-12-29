@@ -8,7 +8,7 @@
 ##   hooks | hook ADDRESS | hook-off N | hook-sent N   the https addresses told when a run ends: list, add (the secret is shown
 ##                                                  once), turn off, and what was sent to one
 ##   log HASH                                       what the tool wrote in a job; a result names it by its hash
-##   shrink CASE DELIVERY                           asks for the program of a case to be made smaller on a delivery (of several files, the one the tool is run on)
+##   shrink CASE DELIVERY                           asks for the program of a case to be made smaller on a delivery (of several files, all of them)
 ##   mutants CASE PROJECT MAX                       makes at most MAX programs with one error put in from a case that passes, as cases of PROJECT
 ##   soundness RUN                                  which of those the compiler refused in a run, and which it accepted in silence
 ##   claim PROJECT FILE                             the sentences of a document of Lume (`lume manual ref`, `lume explain CODE`) that a program can test, as cases

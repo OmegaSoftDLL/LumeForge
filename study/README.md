@@ -42,6 +42,7 @@ Small Lume programs that were run to learn how Lume 1.3.0 (delivery 2026.52) beh
 | `v2.src` | Issue 53: a promise false for every text is left undecided by `lume prove` |
 | `z1.src` | Issue 54: what the browser gives for a new passkey is not what `std/webauthn` takes |
 | `z2.src` | Issue 55: a page of `std/web` stops in `lume test --target=wasm32-web-dom`, which runs in Node |
+| `z3.src` | Issue 56: a `cell[int]` where `int` is asked, and `int` where `cell[int]` is asked, pass `lume check`; the program stops when it runs |
 | `cases.txt` | The gaps given to LumeForge itself: issue, program, command, what is expected once the gap is answered, code and text of the failure |
 | `w4.src` | Issue 52: the client `lume new client` writes, used in a page |
 | `b3.src` | Issue 50: a box that is not closed leaves its row in the access list of the folder (Windows) |

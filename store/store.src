@@ -50,7 +50,7 @@ fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_
 ## for forgedb's backup
 fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_passkey_def(), st_challenge_def(), st_package_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
-fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_provider_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
+fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_provider_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_shrink_tree_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
 ## --- tenants ----------------------------------------------------------------------------------------------------------------------
 fn st_no_tenant(err: str) -> StTenant = {ok: false, err: err, number: 0, slug: "", name: "", plan: ""}
@@ -567,6 +567,16 @@ fn st_shrink(h: FdbTeam, number: int) -> StShrink =
 fn st_shrink_set_in(d: FdbTable, number: int, state: str, before: int, after: int, source: str, note: str) = match persist_get(d, [str(number)])
     {ok: 1, row: [n, item, delivery, "asked", _, _, _, _]} => persist_put(d, [n, item, delivery, state, str(before), str(after), source, note])
     _                                                      => persist_refuse(d, "not asked")
+## the files of the smaller program, a tree as a case has, in a table of its own; written before the answer it belongs to
+fn st_shrink_tree_def() -> FdbDef = fdb_def("shrink_tree", [st_col("number", "int"), st_col("tree", "str")], 1)
+fn st_shrink_tree_set(h: FdbTeam, number: int, tree: str) -> bool =
+    let t = fdb_table(h, st_shrink_tree_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(d, [str(number), tree])).ok == 1
+fn st_shrink_tree(h: FdbTeam, number: int) -> str =
+    let t = fdb_table(h, st_shrink_tree_def()) in
+    if t.ok != 1 then "" else match persist_get(t, [str(number)])
+        {ok: 1, row: [_, tree]} => tree
+        _                       => ""
 fn st_shrink_set(h: FdbTeam, number: int, state: str, before: int, after: int, source: str, note: str) -> bool =
     let t = fdb_table(h, st_shrink_def()) in
     t.ok == 1 and persist_change(t, fn(d) => st_shrink_set_in(d, number, state, before, after, source, note)).ok == 1

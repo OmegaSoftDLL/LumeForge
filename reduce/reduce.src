@@ -5,13 +5,15 @@
 ## limit of the box). A reducer over the tree comes when a program of 400 lines takes more than a few minutes.
 ##
 ##   red_shrink(lines, fails) -> lines      fails: fn(lines) => bool. The lines as given when they do not fail
-##   red_fails_with(box, path, lume, home, command, code, text, ms) -> fn(lines) => bool
-##        the question asked of Lume itself, inside a box of std/confine: `lume COMMAND PATH` ends with a failure whose output
-##        holds the code and the piece of text ("" for any). A program that fails in another way does not count.
-##   red_in_box(box, path, lume, home, command, code, text, ms) -> {ok, err, source, before, after}
-##        a box that holds a program of several files: the file `path` is made smaller, the others stay
-##   red_in_box_with(.., ms, tick)          the same; tick: fn() => int, called before every run of the tool
-##   red_program(source, lume, home, command, code, text, ms) -> the same, for a program of one file
+##   red_files(files, fails) -> files       a program of several files, the one the tool is run on first: its lines, then whole files, then
+##        the lines of the others, again until a round takes nothing. fails: fn(files) => bool. A package (lume_modules) and what is not
+##        a .src go whole or stay as they were
+##   red_in_box(box, files, lume, home, command, code, text, ms, more) -> {ok, err, whole, files, before, after}
+##        the question asked of Lume itself, inside a box of std/confine that holds the files: `lume COMMAND ENTRY` ends with a failure
+##        whose output holds the code and the piece of text ("" for any). A program that fails in another way does not count. before,
+##        after: lines of all its programs. more: fn() => bool, called before every run of the tool; from its first false nothing more
+##        is taken away, and whole is false
+##   red_program(source, lume, home, command, code, text, ms) -> {ok, err, source, before, after}, for a program of one file
 use std/confine
 use std/text
 use ../runner/given
@@ -69,35 +71,103 @@ fn red_shrink(lines: [str], fails: fn([str]) -> bool) =
         let n = red_len(lines) in
         red_small(red_loop(lines, fails, if n >= 2 then n / 2 else 1), fails)
 fn red_text(lines: [str]) -> str = str_join(lines, "\n") + "\n"
-fn red_fails_with(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
-    fn(lines) => let w = fs_write_sync(box.dir + "/" + path, red_text(lines)) in
-        let r = confine_run_in(box, lume, if command == "proven" then ["prove", "--strict", path] else [command, path], "", given_limits(ms, home)) in
-        let said = r.out + r.err in
-        w == 1 and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
-## the file `path` of a box that already holds the program: it alone is made smaller, the other files stay as they are
-## a question with something said before it each time it is asked
-fn red_ticking(run: fn([str]) -> bool, tick: fn() -> int) = fn(ls) => let z = tick() in run(ls)
-fn red_in_box(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int) = red_in_box_with(box, path, lume, home, command, code, text, ms, fn() => 0)
-## the same; 	ick is called before every run of the tool, for who must say now and then that the work goes on
-fn red_in_box_with(box: RedBox, path: str, lume: str, home: str, command: str, code: str, text: str, ms: int, tick: fn() -> int) =
-    let source = fs_read_file(box.dir + "/" + path) in
-    let lines = str_lines(source) in
-    let run = red_fails_with(box, path, lume, home, command, code, text, ms) in
-    let fails = red_ticking(run, tick) in
-    let first = fails(lines) in
-    let small = if first then red_shrink(lines, fails) else lines in
-    if first then
-        {ok: true, err: "", source: red_text(small), before: red_len(lines), after: red_len(small)}
+
+## a file of the program: the first of a list is the one the tool is run on
+type RedFile = {path: str, data: str}
+fn red_file(path: str, data: str) -> RedFile = {path: path, data: data}
+fn red_paths(fs: [RedFile]) -> [str] = match fs
+    Nil        => Nil
+    Cons(f, t) => Cons(f.path, red_paths(t))
+## the files whose paths are in ps, which keeps the order of fs
+fn red_only(fs: [RedFile], ps: [str]) -> [RedFile] = match fs
+    Nil        => Nil
+    Cons(f, t) => match ps
+        Nil        => Nil
+        Cons(p, r) => if f.path == p then Cons(f, red_only(t, r)) else red_only(t, ps)
+fn red_put(fs: [RedFile], path: str, data: str) -> [RedFile] = match fs
+    Nil        => Nil
+    Cons(f, t) => if f.path == path then Cons(red_file(path, data), t) else Cons(f, red_put(t, path, data))
+fn red_ends(s: str, end: str) -> bool = count(s) >= count(end) and slice(s, count(s) - count(end), count(s)) == end
+fn red_ours(path: str) -> bool = red_ends(path, ".src") and str_find("/" + path, "/lume_modules/", 0) < 0
+fn red_count(fs: [RedFile]) -> int = match fs
+    Nil        => 0
+    Cons(f, t) => (if red_ends(f.path, ".src") then red_len(str_lines(f.data)) else 0) + red_count(t)
+fn red_cut(fs: [RedFile], f: RedFile, fails: fn([RedFile]) -> bool) -> [RedFile] =
+    let lines = str_lines(f.data) in
+    let small = red_shrink(lines, fn(ls) => fails(red_put(fs, f.path, red_text(ls)))) in
+    if red_len(small) < red_len(lines) then
+        red_put(fs, f.path, red_text(small))
     else
-        {ok: false, err: "the program does not fail that way", source: source, before: red_len(lines), after: red_len(lines)}
+        fs
+fn red_others(fs: [RedFile], left: [RedFile], fails: fn([RedFile]) -> bool) -> [RedFile] = match left
+    Nil        => fs
+    Cons(f, t) => red_others(if red_ours(f.path) then red_cut(fs, f, fails) else fs, t, fails)
+fn red_files(fs: [RedFile], fails: fn([RedFile]) -> bool) -> [RedFile] = match fs
+    Nil            => Nil
+    Cons(entry, t) => let a = red_cut(fs, entry, fails) in
+        if t == Nil then
+            a
+        else
+            let b = red_only(a, red_shrink(red_paths(a), fn(ps) => match ps
+                Cons(p, _) => p == entry.path and fails(red_only(a, ps))
+                Nil        => false)) in
+            let c = match b
+                Cons(_, rest) => red_others(b, rest, fails)
+                Nil           => b in
+            if red_count(c) + red_len(red_paths(c)) < red_count(fs) + red_len(red_paths(fs)) then
+                red_files(c, fails)
+            else
+                c
+
+## what is in the box (now) becomes what is wanted: both are parts of `all`, in its order. false when a file could not be written or removed
+fn red_fill(dir: str, all: [RedFile], now: [RedFile], want: [RedFile]) -> bool = match all
+    Nil        => true
+    Cons(f, t) => let had = red_only([f], red_paths(red_first(now))) != Nil in
+        let has = red_only([f], red_paths(red_first(want))) != Nil in
+        let same = had and has and red_first(now) == red_first(want) in
+        let at = dir + "/" + f.path in
+        let ok = if same or (not had and not has) then 1 else if has then fs_write_sync(at, red_data(want)) else fs_remove(at) in
+        ok == 1 and red_fill(dir, t, if had then red_rest(now) else now, if has then red_rest(want) else want)
+fn red_first(fs: [RedFile]) -> [RedFile] = match fs
+    Nil        => Nil
+    Cons(f, _) => [f]
+fn red_rest(fs: [RedFile]) -> [RedFile] = match fs
+    Nil        => Nil
+    Cons(_, t) => t
+fn red_data(fs: [RedFile]) -> str = match fs
+    Nil        => ""
+    Cons(f, _) => f.data
+fn red_asks(box: RedBox, all: [RedFile], entry: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
+    let now = cell(all) in
+    fn(fs) => let w = red_fill(box.dir, all, now.get(), fs) in
+        let z = now.set(fs) in
+        let r = confine_run_in(box, lume, if command == "proven" then ["prove", "--strict", entry] else [command, entry], "", given_limits(ms, home)) in
+        let said = r.out + r.err in
+        w and r.timed_out != 1 and (r.ok != 1 or r.status != 0) and (code == "" or str_find(said, code, 0) >= 0) and (text == "" or str_find(said, text, 0) >= 0)
+## a question with something asked before it each time; once that says no, the answer is no and nothing is run
+fn red_while(run: fn([RedFile]) -> bool, more: fn() -> bool, whole: cell[bool]) =
+    fn(fs) => if whole.get() and more() then
+            run(fs)
+        else
+            let z = whole.set(false) in
+            false
+fn red_in_box(box: RedBox, files: [RedFile], lume: str, home: str, command: str, code: str, text: str, ms: int, more: fn() -> bool) =
+    let whole = cell(true) in
+    let entry = str_join(red_paths(red_first(files)), "") in
+    let fails = red_while(red_asks(box, files, entry, lume, home, command, code, text, ms), more, whole) in
+    if fails(files) then
+        let small = red_files(files, fails) in
+        {ok: true, err: "", whole: whole.get(), files: small, before: red_count(files), after: red_count(small)}
+    else
+        {ok: false, err: "the program does not fail that way", whole: true, files: files, before: red_count(files), after: red_count(files)}
 fn red_program(source: str, lume: str, home: str, command: str, code: str, text: str, ms: int) =
     let box = confine_box() in
     if box.ok != 1 or fs_write_sync(box.dir + "/main.src", source) != 1 then
         {ok: false, err: "no box: " + box.err, source: source, before: 0, after: 0}
     else
-        let r = red_in_box(box, "main.src", lume, home, command, code, text, ms) in
+        let r = red_in_box(box, [red_file("main.src", source)], lume, home, command, code, text, ms, fn() => true) in
         let z = confine_box_close(box) in
-        r
+        {ok: r.ok, err: r.err, source: red_data(r.files), before: r.before, after: r.after}
 ## --- tests: the question is played by a function, so no tool is run -------------------------------------------------------------------
 fn rt_has(xs: [str], w: str) -> bool = match xs
     Nil        => false
@@ -123,12 +193,44 @@ fn rt_whole(xs: [str], a: int, last: int) -> bool =
         true
     else
         (rt_n(xs, a) == 0 or rt_n(xs, a) == 3) and rt_whole(xs, a + 3, last)
-## tick is called once before every question, and the answer is the one of the question
-fn test_every_question_is_told_before_it_is_asked() =
-    let ticks = cell(0) in
+fn rt_said(fs: [RedFile]) -> str = match fs
+    Nil        => ""
+    Cons(f, t) => f.path + "=" + str_replace(f.data, "\n", ";") + " " + rt_said(t)
+fn rt_data(fs: [RedFile], path: str) -> str = match fs
+    Nil        => ""
+    Cons(f, t) => if f.path == path then f.data else rt_data(t, path)
+fn rt_case() -> [RedFile] = [red_file("main.src", "use a\nuse b\nx\ncall\n"), red_file("b.src", "1\n2\n"), red_file("a.src", "3\nbad\n4\nuse c\n"), red_file("c.src", "5\n"), red_file("lume_modules/p/p.src", "6\n7\n"), red_file("lume.toml", "8\n9\n"), red_file("notes.txt", "10")]
+## a name used must be there; the failure asked for is the call of what is bad in a.src, with the package and its lume.toml beside it
+fn rt_fails(fs: [RedFile]) -> bool =
+    let m = rt_data(fs, "main.src") in
+    let a = rt_data(fs, "a.src") in
+    str_find(m, "use a\n", 0) >= 0 and str_find(m, "call\n", 0) >= 0 and str_find(a, "bad\n", 0) >= 0 and (str_find(m, "use b\n", 0) < 0 or rt_data(fs, "b.src") != "") and (str_find(a, "use c\n", 0) < 0 or rt_data(fs, "c.src") != "") and str_find(rt_data(fs, "lume_modules/p/p.src"), "7\n", 0) >= 0 and str_find(rt_data(fs, "lume.toml"), "9\n", 0) >= 0
+## c.src is needed until a.src loses the line that uses it: only a second round takes it. A package and lume.toml stay whole
+fn test_the_other_files_go_or_get_smaller() =
+    rt_is(rt_said(red_files(rt_case(), rt_fails)), "main.src=use a;call; a.src=bad; lume_modules/p/p.src=6;7; lume.toml=8;9; ") and rt_is(rt_said(red_files(rt_case(), fn(fs) => false)), rt_said(rt_case())) and
+    red_ends(rt_said(red_files(rt_case(), fn(fs) => false)), "notes.txt=10 ")
+
+## when no more may be asked, what is left still fails, nothing more is run, and the search says it is not whole
+fn test_a_search_that_is_stopped_gives_what_it_has() =
+    let left = cell(6) in
     let asked = cell(0) in
-    let small = red_shrink(rt_lines(9, Nil), red_ticking(fn(xs) => let z = asked.set(asked.get() + 1) in rt_has(xs, "line 3"), fn() => ticks.set(ticks.get() + 1))) in
-    rt_is(str_join(small, ";"), "line 3") and ticks.get() == asked.get() and asked.get() > 1
+    let whole = cell(true) in
+    let q = red_while(fn(fs) => let z = asked.set(asked.get() + 1) in rt_fails(fs), fn() => let z = left.set(left.get() - 1) in left.get() >= 0, whole) in
+    let r = red_files(rt_case(), q) in
+    rt_fails(r) and not whole.get() and asked.get() == 6 and red_count(r) < red_count(rt_case()) and red_count(r) > 5
+
+## the box holds what is asked for and nothing else, from one question to the next
+fn test_the_box_follows_the_question() =
+    let dir = "red_box_" + str(os_getpid()) in
+    let all = [red_file("a", "1"), red_file("b", "2"), red_file("c", "3")] in
+    let next = [red_file("a", "9"), red_file("c", "3")] in
+    let m = fs_mkdir(dir) in
+    let ok = red_fill(dir, all, Nil, all) and red_fill(dir, all, all, next) in
+    let first = str(fs_path_exists(dir + "/b")) + fs_read_file(dir + "/a") + fs_read_file(dir + "/c") in
+    let back = red_fill(dir, all, next, [red_file("b", "2")]) in
+    let second = str(fs_path_exists(dir + "/a")) + fs_read_file(dir + "/b") + str(fs_path_exists(dir + "/c")) in
+    let z = fs_remove(dir + "/b") + fs_rmdir(dir) in
+    ok and back and rt_is(first + " " + second + " " + str(z), "093 020 2")
 
 fn test_a_function_of_three_lines_goes_whole() =
     rt_is(str_join(red_shrink(rt_lines(61, Nil), fn(xs) => rt_has(xs, "line 30") and rt_whole(xs, 2, 59)), ";"), "line 29;line 30;line 31") and

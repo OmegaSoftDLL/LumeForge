@@ -10,6 +10,8 @@
 ##        a whole project as one case: data is a tar archive, plain or in gzip (tar.src). err as above, or "archive: " and why
 ##   corpus_add_archive_at(.., text, entry)   the same, the tool being run on the file `entry` of the archive; err "entry" when it has none such
 ##   corpus_tree(h, tree) -> [{path, hash}]     the files of a case, for who will run it; Nil when the tree is not of this tenant
+##   corpus_smaller(h, tree, source, paths, data) -> tree     a smaller program of the case with that tree, kept: its entry with `source`,
+##        and of its other files the ones in paths, each with data(path), or as it was when that is "". "" when a path is not one of them
 use std/text
 use ../core/rules
 use ../forgedb/forgedb
@@ -92,6 +94,19 @@ fn corpus_file_of(h: FdbTeam, tree: str, hash: str) =
         fdb_blob_get(h, hash)
     else
         {ok: false, data: ""}
+fn corpus_smaller_list(h: FdbTeam, fs: [CorpusLine], paths: [str], data: fn(str) -> str, acc: str) -> str = match paths
+    Nil        => acc
+    Cons(p, r) => match fs
+        Nil        => ""
+        Cons(f, t) => if f.path != p then corpus_smaller_list(h, t, paths, data, acc) else
+            let d = data(p) in
+            let k = if d == "" then f.hash else if count(d) > 1048576 then "" else fdb_blob_put(h, d) in
+            if k == "" then "" else corpus_smaller_list(h, t, r, data, acc + k + " " + p + "\n")
+fn corpus_smaller(h: FdbTeam, tree: str, source: str, paths: [str], data: fn(str) -> str) -> str = match corpus_tree(h, tree)
+    Nil            => ""
+    Cons(entry, t) => let k = fdb_blob_put(h, source) in
+        let list = if k == "" then "" else corpus_smaller_list(h, t, paths, data, k + " " + entry.path + "\n") in
+        if list == "" then "" else fdb_blob_put(h, list)
 ## what a tool wrote, kept by its hash; at most 64 KiB of it
 fn corpus_log(h: FdbTeam, text: str) -> str = fdb_blob_put(h, if count(text) > 65536 then slice(text, 0, 65536) else text)
 ## --- tests ------------------------------------------------------------------------------------------------------------------------
@@ -126,6 +141,22 @@ fn test_a_case_is_kept_by_the_hash_of_its_files() =
                   str(corpus_tree(fdb_tenant(db, 2), cp_tree(cs, 1)) == Nil), "12 main.src=print 42;lib/util.src=fn two() = 2; 164 1") in
     let z = fdb_drop(dir) in
     r and cp_is(bad, "project command expect files files files files project")
+
+## of a smaller program each file is one of the case: as it was, or with what is new in it
+fn test_a_smaller_program_is_a_part_of_its_case() =
+    let dir = "corpus_t3_" + str(os_getpid()) in
+    let h = fdb_tenant(fdb_open(dir), 1) in
+    let p = st_project_add(h, "free", "one", "", "") in
+    let a = corpus_add_case(h, "free", 1, [corpus_file("m.src", "1"), corpus_file("a.src", "2"), corpus_file("b.src", "3"), corpus_file("c.src", "4")], "run", "fail", "", "x") in
+    let tree = cp_tree(st_cases(h, 1), 1) in
+    let new = fn(path) => if path == "c.src" then "5" else if path == "b.src" then strb_text(cp_long(1048577, strb_new())) else "" in
+    let good = corpus_smaller(h, tree, "0", ["a.src", "c.src"], new) in
+    let alone = corpus_smaller(h, tree, "0", Nil, new) in
+    let bad = corpus_smaller(h, tree, "0", ["d.src"], new) + corpus_smaller(h, tree, "0", ["c.src", "a.src"], new) + corpus_smaller(h, tree, "0", ["m.src"], new) + corpus_smaller(h, tree, "0", ["b.src"], new) + corpus_smaller(fdb_tenant({dir: dir}, 2), tree, "0", Nil, new) in
+    let r = cp_is(p + a.err + cp_paths(h, corpus_tree(h, good)) + " " + cp_paths(h, corpus_tree(h, alone)) + " " + bad, "m.src=0;a.src=2;c.src=5; m.src=0; ") in
+    let z = fdb_drop(dir) in
+    r
+fn cp_long(n: int, acc) = if n <= 0 then acc else cp_long(n - 1, strb_add(acc, "x"))
 
 fn test_a_project_comes_as_an_archive() =
     let dir = "corpus_t2_" + str(os_getpid()) in

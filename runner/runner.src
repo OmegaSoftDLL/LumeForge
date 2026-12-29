@@ -147,17 +147,38 @@ fn run_no(err: str, job: int) -> RunDone = {did: true, err: err, job: job, outco
 ## When the service refuses (the job went to another), the work goes on and its answer is refused at the end
 fn run_renew(cfg: RunCfg, job: int, claim: str, last: cell[int], now: int) -> int =
     if now - last.get() < 120 then 0 else let z = last.set(now) in if run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/renew", [run_kv("claim", claim)]).status == 200 then 1 else 0
-## a job that asks for a smaller program: the files of the case go into a box, the first one (the entry) is made smaller there
-## (reduce) with the others as they are, and the answer goes to /shrunk
+## the files of the job as they are in the box, the entry first
+fn run_read(dir: str, files, i: int) -> [RedFile] =
+    if i >= json_len(files) then
+        Nil
+    else
+        let path = json_str(json_get(json_at(files, i), "path")) in
+        Cons(red_file(path, fs_read_file(dir + "/" + path)), run_read(dir, files, i + 1))
+## the other files of the smaller program, for the service: every path that stays, and what it holds when that changed
+fn run_changed(now: [RedFile], was: [RedFile]) -> [{k: str, v: str}] = match now
+    Nil        => Nil
+    Cons(f, t) => if red_only(was, [f.path]) == [f] then
+            run_changed(t, was)
+        else
+            Cons(run_kv("file_" + f.path, f.data), run_changed(t, was))
+## a job that asks for a smaller program: the files of the case go into a box and are made smaller there (reduce) for half an hour at
+## most, and the answer goes to /shrunk
 fn run_shrink_job(cfg: RunCfg, j, job: int, claim: str) -> RunDone =
     let files = json_get(j, "files") in
     let box = confine_box() in
     let e = if box.ok != 1 then "no box: " + box.err else run_files(cfg, box, job, claim, files, 0) in
-    let last = cell(os_unix_time()) in
-    let r = if e == "" then red_in_box_with(box, json_str(json_get(json_at(files, 0), "path")), cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms, fn() => run_renew(cfg, job, claim, last, os_unix_time()))
-            else {ok: false, err: e, source: "", before: 0, after: 0} in
+    let start = os_unix_time() in
+    let last = cell(start) in
+    let was = if e == "" then run_read(box.dir, files, 0) else Nil in
+    let r = if e == "" then red_in_box(box, was, cfg.lume, cfg.home, json_str(json_get(j, "command")), json_str(json_get(j, "code")), json_str(json_get(j, "text")), cfg.ms,
+                                       fn() => let z = run_renew(cfg, job, claim, last, os_unix_time()) in
+                                           os_unix_time() - start < 1800)
+            else {ok: false, err: e, whole: true, files: Nil, before: 0, after: 0} in
     let z = if box.ok == 1 then confine_box_close(box) else 0 in
-    let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", [run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then r.source else ""), run_kv("before", str(r.before)), run_kv("after", str(r.after)), run_kv("note", r.err)]) in
+    let others = if r.ok then red_rest(r.files) else Nil in
+    let p = run_ask(cfg, "POST", "/runner/jobs/" + str(job) + "/shrunk", run_both([run_kv("claim", claim), run_kv("ok", if r.ok then "1" else "0"), run_kv("source", if r.ok then red_data(r.files) else ""), run_kv("before", str(r.before)),
+                                                                                  run_kv("after", str(r.after)), run_kv("note", if r.whole then r.err else "half an hour was over: a longer search may find a smaller one"),
+                                                                                  run_kv("files", str_join(red_paths(others), "\n"))], run_changed(others, was))) in
     if p.ok and p.status == 200 then {did: true, err: "", job: job, outcome: if r.ok then "shrunk to " + str(r.after) + " lines of " + str(r.before) else "no: " + r.err}
     else run_no("the answer was not taken: " + (if p.ok then "status " + str(p.status) else p.err), job)
 fn run_job(cfg: RunCfg, j) -> RunDone =
@@ -200,6 +221,9 @@ fn test_more_time_is_asked_every_two_minutes() =
     let cfg = run_cfg("http://127.0.0.1:9", "k", "", "", "") in
     run_renew(cfg, 1, "c", last, 1119) == 0 and last.get() == 1000 and run_renew(cfg, 1, "c", last, 1120) == 0 and last.get() == 1120 and run_renew(cfg, 1, "c", last, 1121) == 0
 
+fn test_only_what_changed_is_sent() =
+    let was = [red_file("m.src", "1\n"), red_file("a.src", "2\n3\n"), red_file("b.src", "4\n")] in
+    run_changed([red_file("a.src", "3\n"), red_file("b.src", "4\n")], was) == [run_kv("file_a.src", "3\n")]
 fn test_the_arguments_of_a_fuzz() =
     let a = run_args("fuzz", "a.src", run_fuzz_time("fn fuzz_a(d) = true\nfn fuzz_b(d) = true\n", 60), 7, run_modules(["use std/json", "use std/a/b", "use lib", "use std/csv"], "")) in
     a == ["fuzz", "a.src", "--time=30", "--seed=7", "--max=4096", "--coverage=json,csv"] and run_args("replay", "a.src", 0, 7, "") == ["fuzz", "a.src", "--replay=crash.input"] and run_kept(".", "\n         kept in fuzz_a/../../x\n         kept in fuzz_none.input\n", 0) == Nil

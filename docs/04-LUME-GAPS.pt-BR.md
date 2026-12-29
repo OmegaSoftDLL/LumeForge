@@ -36,6 +36,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 21 | Uma promessa falsa para todo texto não é recusada pelo `lume prove`, só fica sem decisão, com status 0 | Quem lê só o status acha que passou; `--strict` recusa, sem o contraexemplo | 41 | [#53](https://github.com/OmegaSoftDLL/LumeForge/issues/53) |
 | 22 | O que o navegador entrega de uma passkey nova não é o que o `std/webauthn` recebe | Falta uma peça no meio, que existe em outro módulo e o manual não aponta | 42 | [#54](https://github.com/OmegaSoftDLL/LumeForge/issues/54) |
 | 23 | Uma página de `std/web` não tem teste: `lume test --target=wasm32-web-dom` diz navegador e roda em Node | As telas em WebAssembly são conferidas à mão | 43 | [#55](https://github.com/OmegaSoftDLL/LumeForge/issues/55) |
+| 24 | `lume check` aceita uma `cell[T]` onde se pede `T`, e `T` onde se pede `cell[T]` | Esquecer o `.get()` passa em silêncio, mesmo com todos os tipos escritos, e o programa para ao rodar | 44 | [#56](https://github.com/OmegaSoftDLL/LumeForge/issues/56) |
 
 ## Itens abertos
 
@@ -504,6 +505,15 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **Aconteceu:** roda em Node (`navigator.userAgent` é `Node.js/26`, como o `lume manual web` diz) e para em `document is not defined`, status 70. O `scripts/web_selftest.src`, que a Lume usa nas próprias páginas, não vem na instalação.
 - **Pedido:** o teste num navegador de verdade; ou, para `std/web`, o que o `std/uikit` tem (`ui_test`, `ui_press`, `ui_said`); ou o `web_selftest.src` como biblioteca. E a ajuda e o manual dizendo o mesmo.
 - **Pronto quando:** `lume test --target=wasm32-web-dom study/z2.src` passa, e um teste aperta o botão e lê `n 1`.
+
+### 44. Uma `cell[T]` passa por `T`, e `T` por `cell[T]` — [#56](https://github.com/OmegaSoftDLL/LumeForge/issues/56)
+
+- **Programa:** `study/z3.src`; **comando:** `lume check study/z3.src` e `lume run study/z3.src` (entrega 2026.52.8, Windows e Linux)
+- **Esperado:** três erros de tipo: `6` onde se pede `cell[int]`, uma `cell[int]` como resposta de uma função `-> int`, e uma `cell[int]` onde se pede `int`.
+- **Aconteceu:** `OK`. O programa escreve `6`, depois `<opaque>`, e para com status 3 (`arithmetic needs integers`). `lume check --undecided` diz `0 undecided`.
+- **O que mais vimos:** o mesmo com `str`, `bool` e registros, e sem tipo nenhum escrito (`print c + 1`). A conferência conhece o tipo: com `-> str` ela recusa e diz `returns cell[int]`. Com `[int]` e com `atomic[int]` no lugar da célula, recusa certo.
+- **Por que importa aqui.** Apareceu num teste nosso, que comparava com um número o que `c.set(v)` devolve. Esquecer o `.get()` é o erro comum com células, e é justamente o que passa.
+- **Pronto quando:** `lume check study/z3.src` recusa as três chamadas, cada uma na sua linha.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

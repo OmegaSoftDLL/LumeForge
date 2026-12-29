@@ -465,7 +465,19 @@ fn fa_job_done(q: AuthAsked, r: StRunner) =
         httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(outcome))])))
     else fa_down("the result of job " + str(j.number) + " was not written")
 
-## the answer to a request for a smaller program: ok 1 with the program and its lines before and after, or ok 0 and why in note
+## the answer to a request for a smaller program: ok 1 with the program (source; files, the paths of the others that stay, one in a line;
+## file_PATH, what one of them holds when it changed) and its lines before and after, or ok 0 and why in note
+fn fa_paths(s: str) -> [str] = if s == "" then Nil else str_split(s, "\n")
+fn fa_entry_hash(fs: [CorpusLine]) -> str = match fs
+    Nil        => ""
+    Cons(f, _) => f.hash
+## the other files of a smaller program, with what each holds
+fn fa_shrunk_files(h: FdbTeam, fs: [CorpusLine]) -> [CorpusFile] = match fs
+    Nil        => Nil
+    Cons(f, t) => Cons(corpus_file(f.path, (fdb_blob_get(h, f.hash)).data), fa_shrunk_files(h, t))
+fn fa_shrunk_others(h: FdbTeam, number: int) -> [CorpusFile] = match corpus_tree(h, st_shrink_tree(h, number))
+    Nil        => Nil
+    Cons(_, t) => fa_shrunk_files(h, t)
 fn fa_job_shrunk(q: AuthAsked, r: StRunner) =
     let j = q_job(q.env, httpd_int(q, "id"), httpd_form(q, "claim")) in
     let h = auth_job_handle(q.env, j) in
@@ -475,8 +487,9 @@ fn fa_job_shrunk(q: AuthAsked, r: StRunner) =
     let after = toint(httpd_form(q, "after")) in
     if not j.ok or j.run >= 0 then fa_err(409, "the job is not yours, or it does not ask for a smaller program")
     else if good and (src == "" or count(src) > 1048576 or after < 1 or after > before) then fa_err(422, "a program of at most 1 MiB, and no more lines after than before")
-    else let kept = if good then fdb_blob_put(h, src) else "" in
-        if (good and kept == "") or not (st_shrink_set(h, 0 - j.run, if good then "done" else "no", if good then before else 0, if good then after else 0, kept, if good then "" else slice(httpd_form(q, "note"), 0, 500)) and
+    else let tree = if good then corpus_smaller(h, st_case(h, j.item).tree, src, fa_paths(httpd_form(q, "files")), fn(p) => httpd_form(q, "file_" + p)) else "" in
+        if good and tree == "" then fa_err(422, "the other files are of the case, in its order, each of at most 1 MiB")
+        else if (good and not st_shrink_tree_set(h, 0 - j.run, tree)) or not (st_shrink_set(h, 0 - j.run, if good then "done" else "no", if good then before else 0, if good then after else 0, fa_entry_hash(corpus_tree(h, tree)), slice(httpd_form(q, "note"), 0, 500)) and
                                          q_done(q.env, j.number, j.claim)) then fa_down("the answer of job " + str(j.number) + " was not written")
         else httpd_json(200, json_write(jv_obj([jv_field("outcome", jv_str(if good then "shrunk" else "no"))])))
 ## a member asks for the program of a case to be made smaller on a delivery
@@ -672,7 +685,8 @@ fn fa_shrink(q: AuthAsked, w: CoreWho) =
     let s = st_shrink(h, httpd_int(q, "id")) in
     if not s.ok then fa_err(404, "no such request")
     else httpd_json(200, json_write(jv_obj([jv_field("number", jv_int(s.number)), jv_field("case", jv_int(s.item)), jv_field("delivery", jv_str(s.delivery)), jv_field("state", jv_str(s.state)), jv_field("before", jv_int(s.before)),
-                                            jv_field("after", jv_int(s.after)), jv_field("source", jv_str(if s.source == "" then "" else fdb_blob_get(h, s.source).data)), jv_field("note", jv_str(s.note))])))
+                                            jv_field("after", jv_int(s.after)), jv_field("source", jv_str(if s.source == "" then "" else fdb_blob_get(h, s.source).data)), jv_field("note", jv_str(s.note)),
+                                            jv_field("files", jv_arr(fa_map(fa_shrunk_others(h, s.number), fn(f) => jv_obj([jv_field("path", jv_str(f.path)), jv_field("source", jv_str(f.data))]))))])))
 
 ## --- results and comparisons, for the team ----------------------------------------------------------------------------------------------
 fn fa_result_json(r: StResult) = jv_obj([jv_field("case", jv_int(r.item)), jv_field("attempt", jv_int(r.attempt)), jv_field("outcome", jv_str(r.outcome)), jv_field("ms", jv_int(r.ms)), jv_field("log", jv_str(r.log))])
@@ -800,7 +814,7 @@ fn fa_shrink_web(q: AuthAsked, w: CoreWho) =
 fn fa_shrink_page(q: AuthAsked, w: CoreWho) =
     let h = auth_handle(q.env, w) in
     let s = st_shrink(h, httpd_int(q, "id")) in
-    if not s.ok then fa_none() else httpd_html(200, pg_shrink_page(w, s, st_case(h, s.item).project, if s.source == "" then "" else fdb_blob_get(h, s.source).data))
+    if not s.ok then fa_none() else httpd_html(200, pg_shrink_page(w, s, st_case(h, s.item).project, if s.source == "" then "" else fdb_blob_get(h, s.source).data, fa_shrunk_others(h, s.number)))
 fn fa_compare_web(q: AuthAsked, w: CoreWho) =
     if not core_may_write(w.role) then fa_no()
     else let r = fa_cmp(q, w) in

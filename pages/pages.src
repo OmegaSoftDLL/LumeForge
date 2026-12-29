@@ -77,14 +77,16 @@ fn pg_project_page(w: CoreWho, p: StProject, cases: [StCase], runs: [StRun], msg
         pg_form("/app/projects/" + str(p.number) + "/shrinks", [pg_field("A failing case", "case", "number"), pg_field("Delivery of Lume where it fails", "delivery", "text")], "Make its program smaller")]))])
 
 ## a request for a smaller program: what was asked, and the program when a runner has answered
-fn pg_shrink_page(w: CoreWho, s: StShrink, project: int, source: str) = pg_page("Smaller program " + str(s.number), [
+fn pg_shrink_page(w: CoreWho, s: StShrink, project: int, source: str, others: [CorpusFile]) = pg_page("Smaller program " + str(s.number), [
     pg_top(w),
     h_h1([], [h_text("Case " + str(s.item) + " on Lume " + s.delivery)]),
     h_p([], [pg_link("/app/projects/" + str(project), "its project")]),
     h_p([], [h_text(if s.state == "asked" then "Asked: a runner of that delivery has not answered yet."
                     else if s.state == "done" then str(s.after) + " lines of " + str(s.before) + " still fail the same way:"
                     else "It was not made smaller: " + s.note)]),
-    html_when(s.state == "done", h_pre([], [h_text(source)]))])
+    html_when(s.state == "done" and s.note != "", h_p([], [h_text("The search was stopped: " + s.note)])),
+    html_when(s.state == "done", h_pre([], [h_text(source)])),
+    h_section([], html_each(others, fn(f) => h_section([], [h_h2([], [h_text(f.path)]), h_pre([], [h_text(f.data)])])))])
 
 fn pg_run_page(w: CoreWho, run: StRunRow, results: [StResult]) = pg_page("Run " + str(run.number), [
     pg_top(w),

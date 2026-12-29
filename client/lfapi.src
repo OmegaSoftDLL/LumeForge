@@ -187,7 +187,14 @@ type LfapiShrink = {
     before: int,
     after: int,
     source: str,
-    note: str
+    note: str,
+    files: [LfapiSourceFile]
+}
+
+@derive(Serde)
+type LfapiSourceFile = {
+    path: str,
+    source: str
 }
 
 @derive(Serde)

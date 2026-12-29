@@ -1,0 +1,8 @@
+## z3.src -- a cell where its value is asked, and a value where a cell is asked: lume check says nothing (issue 56)
+fn z3_next(n: int) -> int = n + 1
+fn z3_read(c: cell[int]) -> int = c.get()
+fn z3_inside(c: cell[int]) -> int = c
+let c = cell(6)
+print z3_read(6)
+print z3_inside(c)
+print z3_next(c)

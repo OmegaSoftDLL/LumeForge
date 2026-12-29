@@ -57,6 +57,7 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `passkey` | Shared: the id of a key, its team and member, the public half, the count of its uses, the name |
 | `challenge` | Shared: the hash of a question a device is to sign, until when; taken once |
 | `package` | Shared: a version of a package, its team, the key that signed it, the blob of its archive and its entry in the index |
+| `shrink`, `shrink_tree` | Of the team: a request for a smaller program of a case, its answer and lines before and after; the tree of the files that stay |
 | `provider` | Of the team: the metadata of its identity provider (SAML) and the attribute with the address |
 | `reset` | Shared: who forgot a password; `asked` or `sent`, the hash of the code, until when it is good, the tries |
 | `audit_event` | Who did what, when, from where. Only ever added to |
