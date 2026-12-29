@@ -1,0 +1,115 @@
+## key.src -- the page of the passkeys, in WebAssembly: who is signed in adds one and takes one away, who is not enters with one. The device
+## keeps the key; this page carries the question of the server to it and what it signed back.
+##   lume build web/key.src --target wasm32-web-dom -o site/key/      beside the playground (web/play.src -o site/); the server gives it at /key/
+use std/web
+use std/json
+use std/encoding
+use std/text
+
+type WkKey = {id: str, name: str}
+type WkState = {signed: bool, ready: bool, keys: [WkKey], name: str, password: str, waits: bool, say: str}
+type Msg = enum Mine(any) | Name(str) | Password(str) | Add | NewAsked(any) | Made(str, any) | Added(any) | Off(str) | Gone(any) | Enter | Asked(any) | Signed(str, any) | Entered(any)
+
+fn wk_new() -> WkState = {signed: false, ready: false, keys: Nil, name: "", password: "", waits: false, say: ""}
+fn wk_hex(n: int) -> str = slice("0123456789ABCDEF", n, n + 1)
+fn wk_esc(s: str, i: int, acc) -> str =
+    if i >= count(s) then
+        strb_text(acc)
+    else
+        let c = ord_at(s, i) in
+        wk_esc(s, i + 1, strb_add(acc, if c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 95 then chr(c) else "%" + wk_hex(c / 16) + wk_hex(c % 16)))
+fn wk_form(kv: [{k: str, v: str}]) -> str = match kv
+    Nil        => ""
+    Cons(h, t) => h.k + "=" + wk_esc(h.v, 0, strb_new()) + (if t == Nil then "" else "&" + wk_form(t))
+fn wk_kv(k: str, v: str) = {k: k, v: v}
+fn wk_post(path: str, kv: [{k: str, v: str}], f) = web_fetch("POST", path, [{key: "Content-Type", val: "application/x-www-form-urlencoded"}], wk_form(kv), f)
+fn wk_json(r: any) = let j = json_parse(r.body) in if j.ok then j.value else jv_null()
+fn wk_why(r: any) -> str =
+    let e = json_str(json_get(wk_json(r), "error")) in
+    if e != "" then
+        e
+    else if r.status == 0 then
+        "the service did not answer"
+    else
+        "the service said " + str(r.status)
+fn wk_in(s: str) = let d = base64url_decode(s) in buf_from_str(if d.ok then d.bytes else "")
+fn wk_out(b) -> str = base64url_encode(buf_to_str(b, 0, buf_len(b)))
+fn wk_given(challenge: str, a: any) = [wk_kv("challenge", challenge), wk_kv("id", wk_out(a.raw)), wk_kv("data", wk_out(a.data)), wk_kv("client", wk_out(a.client)), wk_kv("sig", wk_out(a.sig))]
+fn wk_keys(v, i: int) -> [WkKey] =
+    if i >= json_len(v) then
+        Nil
+    else
+        Cons({id: json_str(json_get(json_at(v, i), "id")), name: json_str(json_get(json_at(v, i), "name"))}, wk_keys(v, i + 1))
+fn wk_mine() = web_get("/key/mine", fn(r) => Mine(r))
+fn wk_stop(st: WkState, why: str) -> WkState = {st with waits: false, say: why}
+fn wk_create(st: WkState, r: any) =
+    let v = wk_json(r) in
+    let c = json_str(json_get(v, "challenge")) in
+    let name = json_str(json_get(v, "name")) in
+    if r.status != 200 then wk_stop(st, wk_why(r))
+    else web_do({st with password: ""}, [web_passkey_create(json_str(json_get(v, "rp")), {id: wk_in(json_str(json_get(v, "user"))), name: name, shown: name}, wk_in(c), fn(a) => Made(c, a))])
+fn wk_get(st: WkState, r: any) =
+    let v = wk_json(r) in
+    let c = json_str(json_get(v, "challenge")) in
+    if r.status != 200 then wk_stop(st, wk_why(r)) else web_do(st, [web_passkey_get(json_str(json_get(v, "rp")), wk_in(c), Nil, fn(a) => Signed(c, a))])
+fn wk_update(st: WkState, msg: Msg) = match msg
+    Mine(r)      => {st with ready: true, signed: r.status == 200, keys: if r.status == 200 then wk_keys(wk_json(r), 0) else Nil}
+    Name(s)      => {st with name: s}
+    Password(s)  => {st with password: s}
+    Add          => if st.waits then
+            st
+        else
+            web_do({st with waits: true, say: ""}, [wk_post("/key/new", [wk_kv("password", st.password)], fn(r) => NewAsked(r))])
+    NewAsked(r)  => wk_create(st, r)
+    Made(c, a)   => if a.ok != 1 then
+            wk_stop(st, "the device made no key: " + a.err)
+        else
+            web_do(st, [wk_post("/key/add", Cons(wk_kv("name", st.name), wk_given(c, a)), fn(r) => Added(r))])
+    Added(r)     => if r.status == 201 then
+            web_do({st with waits: false, name: "", say: "The passkey is kept."}, [wk_mine()])
+        else
+            wk_stop(st, wk_why(r))
+    Off(id)      => web_do(st, [wk_post("/key/off", [wk_kv("id", id)], fn(r) => Gone(r))])
+    Gone(r)      => if r.status == 200 then
+            web_do({st with say: "The passkey is gone from here."}, [wk_mine()])
+        else
+            wk_stop(st, wk_why(r))
+    Enter        => if st.waits then
+            st
+        else
+            web_do({st with waits: true, say: ""}, [wk_post("/key/ask", Nil, fn(r) => Asked(r))])
+    Asked(r)     => wk_get(st, r)
+    Signed(c, a) => if a.ok != 1 then
+            wk_stop(st, "the device signed nothing: " + a.err)
+        else
+            web_do(st, [wk_post("/key/enter", wk_given(c, a), fn(r) => Entered(r))])
+    Entered(r)   => if r.status == 200 then
+            web_do(st, [web_call(JsRef(0), "location.assign", [JsStr("/app")])])
+        else
+            wk_stop(st, wk_why(r))
+fn wk_rows(ks: [WkKey]) = match ks
+    Nil        => Nil
+    Cons(k, t) => Cons(h_li([h_key(k.id)], [h_text(k.name + " "), h_button([h_click(Off(k.id))], [h_text("Remove")])]), wk_rows(t))
+fn wk_body(st: WkState) =
+    if not st.ready then h_p([], [h_text("…")])
+    else if st.signed then h_section([], [
+        h_p([], [h_text("A passkey enters in place of your password and of your second factor. The device asks for your finger, your face or its PIN.")]),
+        h_el("ul", [], wk_rows(st.keys)),
+        h_form([h_submit(Add)], [
+            h_label([], [h_text("Name of the device"), h_input([h_attr("required", ""), h_value(st.name), h_input_to(fn(s) => Name(s))])]),
+            h_label([], [h_text("Your password"), h_input([h_attr("required", ""), h_attr("type", "password"), h_value(st.password), h_input_to(fn(s) => Password(s))])]),
+            h_button([h_flag("disabled", st.waits)], [h_text("Add a passkey")])])])
+    else h_p([], [h_button([h_flag("disabled", st.waits), h_click(Enter)], [h_text("Sign in with a passkey")])])
+fn wk_view(st: WkState) = h_main([], [h_h1([], [h_text("Passkeys")]), wk_body(st), web_live(st.say), h_p([], [h_a([h_attr("href", if st.signed then "/app" else "/")], [h_text(if st.signed then "Your team" else "Other ways to sign in")])])])
+
+fn wk_state(a) -> WkState = a
+fn test_what_the_page_does() =
+    let r = fn(status, body) => {status: status, body: body, ok: if status == 200 then 1 else 0, err: ""} in
+    let a = wk_state(wk_update(wk_new(), Mine(r(200, "[{{\"id\":\"k1\",\"name\":\"phone\",\"at\":1}]")))) in
+    let b = wk_state(wk_update({a with waits: true}, NewAsked(r(403, "{{\"error\":\"the password is not right\"}")))) in
+    let c = wk_state(wk_update({a with waits: true}, Made("c", {ok: 0, err: "NotAllowedError"}))) in
+    let bytes = fn(s) => buf_from_str(s) in
+    let sent = wk_form(wk_given("Yw", {raw: bytes("id"), data: bytes("\0\xff"), client: bytes("c&"), sig: bytes("")})) in
+    let d = wk_state(wk_update(wk_new(), Mine(r(401, "")))) in
+    a.signed and a.keys == [{id: "k1", name: "phone"}] and b.say == "the password is not right" and not b.waits and c.say == "the device made no key: NotAllowedError" and sent == "challenge=Yw&id=aWQ&data=AP8&client=YyY&sig=" and d.ready and not d.signed
+let z = (if os_platform() == "web" then web_app("#app", web_do(wk_new(), [wk_mine()]), wk_update, wk_view) else 0)

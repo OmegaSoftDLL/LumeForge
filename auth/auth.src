@@ -103,15 +103,17 @@ fn auth_login(db: FdbData, slug: str, email: str, pw: str, code: str, now: int) 
         auth_no(if t.err != "" then t.err else m.err)
 
 ## a member changes their password: the one of now is asked, and a wrong one counts as a wrong sign-in. new: the hash of the new one
-fn auth_password(db: FdbData, w: CoreWho, pw: str, new: str, now: int) -> bool =
+fn auth_password(db: FdbData, w: CoreWho, pw: str, new: str, now: int) -> bool = new != "" and auth_confirm(db, w, pw, now) and st_pass_set(auth_handle(db, w), w.email, new)
+## the password of who is signed in, asked again before what a stolen session must not do
+fn auth_confirm(db: FdbData, w: CoreWho, pw: str, now: int) -> bool =
     let h = auth_handle(db, w) in
     let m = st_member(h, w.email) in
     let f = st_signin(h, w.email) in
     let good = m.ok and password_verify(m.pass, pw) in
-    if core_signin_wait(f.fails, f.last, now) > 0 or new == "" then
+    if core_signin_wait(f.fails, f.last, now) > 0 then
         false
     else if good then
-        st_pass_set(h, w.email, new) and (f.fails == 0 or st_signin_clear(h, w.email))
+        f.fails == 0 or st_signin_clear(h, w.email)
     else
         let z = st_signin_failed(h, w.email, now) in
         false

@@ -34,7 +34,9 @@ Each module is a folder with its own tests. A module imports only the ones liste
 | `vectors` | A program that runs Wycheproof files (ACVP: planned) | nothing of LumeForge | `json`, `lcrypto_tls`, `encoding` | 10 |
 | `billing` | The plan a team pays for, by the signed messages of Stripe; payment and invoices are pages of Stripe | `store` | `webhook`, `json` | 11 |
 | `notify` | The mail of a forgotten password | `store`, `hooks` | `smtp`, `session`, `hash` | 11 |
-| `secrets` | Where keys come from | — | `config`, `vault`, `kms`, `keychain` | 11 |
+| `sso` | A member signs in at the identity provider of the server | `store`, `auth` | `oidc` | 11 |
+| `passkeys` | Passkeys of a member; the page is `web/key.src` | `store`, `auth` | `webauthn`, `ctap` (CBOR) | 11 |
+| (in `api/main`) | Where keys come from: the environment, then a vault | — | `config`, `vault` | 11 |
 | `cli` | The `lumeforge` command | the API only | `lume new client` (`apiclient`), `keychain`, `sh` | 12 |
 | `mcp` | MCP tools over the API | the API only | command `lume mcp` | 12 |
 | `desk` | Desktop client | the API only | `uikit`, `winsys`, `cocoa` | 12 |

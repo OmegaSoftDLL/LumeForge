@@ -16,6 +16,7 @@ use std/deflate
 use ../evidence/evidence
 use ../cli/forge
 use ../client/lfapi
+use ../passkeys/passkeys
 use ../desktop/desk
 use ../runner/runner
 use ../runner/given
@@ -27,6 +28,8 @@ use std/oaclient
 use std/hash
 use std/websocket
 use std/webhook
+use std/oidc
+use std/jwt
 use std/totp
 use std/encoding
 use app
@@ -119,7 +122,7 @@ fn ok_bare(p: int, dir: str) =
     let health = ok_go(p, "GET", "/health", "", Nil) in
     let ready = ok_go(p, "GET", "/ready", "", Nil) in
     let css = ok_go(p, "GET", "/app.css", "", Nil) in
-    ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
+    ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(http_header(home, "content-security-policy"), "script-src 'self';") and ok_is(http_header(css, "x-content-type-options") + " " + http_header(home, "referrer-policy"), "nosniff no-referrer") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
 
 ## cases and runs: of the project "by caio" (2) of acme; project 1 was removed, beta has no project 2
 fn ok_case(p: int, cookie: str, project: str, path: str, command: str) = ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", path), ok_kv("source", "print 42"), ok_kv("command", command),
@@ -684,7 +687,7 @@ fn ok_play(p: int) =
     let project = str(json_int(json_get(json_at(ps, 0), "number"))) in
     let kept = ok_go(p, "POST", "/api/plays/" + n + "/keep", cb, [ok_kv("project", project), ok_kv("expect", "pass")]) in
     let wasm = ok_go(p, "GET", "/play/app.wasm", "", Nil) in
-    ok_is(wasm.body + http_header(wasm, "content-type"), "the moduleapplication/wasm") and ok_has(ok_go(p, "GET", "/play/", "", Nil).body, "/play/lume.js") and
+    ok_is(wasm.body + http_header(wasm, "content-type"), "the moduleapplication/wasm") and ok_has(ok_go(p, "GET", "/play/", "", Nil).body, "/play/start.js") and ok_has(ok_go(p, "GET", "/play/start.js", "", Nil).body, "/play/lume.js") and
     ok_is(str(a.status) + " " + str(d) + " " + str(theirs.status) + " " + str(odd.status) + " " + str(kept.status), "303 1 404 422 201") and ok_has(waits.body, "Waiting for a runner") and ok_is(http_header(waits, "refresh") + http_header(seen, "refresh"), "2") and
     ok_has(ok_live(p, n, cb), "\"left\":0,\"result\":") and ok_has(ok_live(p, n, cb), " close") and ok_is(ok_live(p, n, ca), "refused 404") and ok_is(ok_live(p, n, ""), "refused 401") and
     ok_has(seen.body, "42 &lt;b&gt;") and ok_has(api.body, "\"done\":true,\"passed\":true") and ok_has(api.body, "\"log\":\"42 <b>")
@@ -792,6 +795,61 @@ fn ok_forgot(p: int, dir: str) =
     let z = fs_remove(seen) in
     ok_is(str(a.status) + " " + str(a.body == b.body) + " " + str(n) + " " + str(page.status) + " | " + str(short) + " " + str(done) + " " + str(twice) + " " + str(before) + " " + str(old) + " | " + str(no.status) + " " + str(yes.status) + " " + str(ends) + " " + str(stays) + " " + str(into("a long pass 4")),
           "200 1 1 200 | 422 200 410 303 401 | 403 200 303 200 303") and ok_has(page.body, code)
+
+## an identity provider for the test: the code it is given back is what it says of the person, in JSON (nonce, email, email_verified)
+fn ok_provider(f: str) =
+    let k = jwt_new("ES256", "k1") in
+    let at = fn(q) => "http://" + httpd_header(q, "host") in
+    let token = fn(q) => let c = (json_parse((base64url_decode(httpd_form(q, "code"))).bytes)).value in
+        let more = [jv_field("nonce", json_get(c, "nonce")), jv_field("email", json_get(c, "email")), jv_field("email_verified", json_get(c, "verified"))] in
+        httpd_json(200, json_write(jv_obj([jv_field("access_token", jv_str("a")), jv_field("token_type", jv_str("Bearer")), jv_field("id_token", jv_str(jwt_issue(k, at(q), "lumeforge", "p1", 300, more)))]))) in
+    let conf = fn(q) => httpd_json(200, json_write(jv_obj([jv_field("issuer", jv_str(at(q))), jv_field("authorization_endpoint", jv_str(at(q) + "/ask")), jv_field("token_endpoint", jv_str(at(q) + "/token")), jv_field("jwks_uri", jv_str(at(q) + "/keys"))]))) in
+    let r = httpd_run({httpd_options("127.0.0.1", 0) with workers: 1, log: 0, ready: fn(p) => fs_write_sync(f, str(p))},
+                      httpd_app([httpd_route("GET", "/.well-known/openid-configuration", conf), httpd_route("GET", "/keys", fn(q) => httpd_json(200, jwt_public([k]))), httpd_route("POST", "/token", token)], Nil)) in
+    os_exit(0)
+## a member signs in at the provider: the address must be verified there and a member here; an answer without the cookie of who left is refused
+fn ok_company(p: int, dir: str) =
+    let c0 = ok_signup(p, "corp", "The company", "leo@example.com", "a long pass 1") in
+    let left = fn(u) => ok_go(p, "GET", "/enter/corp", "", Nil) in
+    let back = fn(l, cookie, email, verified) =>
+        let to = http_header(l, "location") + "&" in
+        let code = base64url_encode(json_write(jv_obj([jv_field("nonce", jv_str(str_between(to, "&nonce=", "&"))), jv_field("email", jv_str(email)), jv_field("verified", jv_bool(verified))]))) in
+        ok_go(p, "GET", "/enter/back?code=" + code + "&state=" + str_between(to, "&state=", "&"), cookie, Nil) in
+    let a = left(0) in
+    let good = back(a, ok_cookie(a), "leo@example.com", true) in
+    let b = left(0) in
+    let unsure = back(b, ok_cookie(b), "leo@example.com", false) in
+    let c = left(0) in
+    let other = back(c, ok_cookie(c), "ana@example.com", true) in
+    let d = left(0) in
+    let bare = back(d, "", "leo@example.com", true) in
+    let crossed = back(d, ok_cookie(c), "leo@example.com", true) in
+    let go = ok_go(p, "GET", "/enter/go?slug=corp", "", Nil) in
+    ok_is(str(a.status) + " " + str(good.status) + " " + str(unsure.status) + " " + str(other.status) + " " + str(bare.status) + " " + str(crossed.status) + " " + http_header(go, "refresh"), "303 303 401 401 401 401 0; url=/enter/corp") and
+    ok_has(ok_go(p, "GET", "/", "", Nil).body, "/enter") and ok_is(http_header(good, "location"), "/app")
+
+## a member adds a passkey with their password, leaves, and comes back with the key alone; a token may not add one, and a removed member's is gone
+fn ok_keys(p: int) =
+    let site = pk_site("http://localhost") in
+    let co = ok_cookie(ok_signup(p, "keys", "Who has keys", "kim@example.com", "a long pass 1")) in
+    let m = ok_member(p, co, "may@example.com", "a long pass 2", "member") in
+    let cm = ok_cookie(ok_login(p, "keys", "may@example.com", "a long pass 2")) in
+    let sent = fn(a) => [ok_kv("id", base64url_encode(a.id)), ok_kv("challenge", base64url_encode(a.challenge)), ok_kv("data", base64url_encode(a.data)), ok_kv("client", base64url_encode(a.client)), ok_kv("sig", base64url_encode(a.sig)), ok_kv("name", "my phone")] in
+    let asked = fn(r) => (base64url_decode(json_str(ok_sj(r, "challenge")))).bytes in
+    let bare = (ok_go(p, "POST", "/key/new", "", Nil)).status in
+    let wrong = (ok_go(p, "POST", "/key/new", cm, [ok_kv("password", "a long pass 1")])).status in
+    let q = ok_go(p, "POST", "/key/new", cm, [ok_kv("password", "a long pass 2")]) in
+    let add = ok_go(p, "POST", "/key/add", cm, sent(pkt_new(site, "may", "key-1", asked(q), 5))) in
+    let mine = ok_go(p, "GET", "/key/mine", cm, Nil) in
+    let enter = fn(seed, n) => ok_go(p, "POST", "/key/enter", "", sent(pkt_sign(site, seed, "key-1", asked(ok_go(p, "POST", "/key/ask", "", Nil)), 5, n))) in
+    let good = enter("may", 1) in
+    let forged = (enter("eve", 2)).status in
+    let into = (ok_go(p, "GET", "/app/plan", ok_cookie(good), Nil)).body in
+    let out = ok_go(p, "POST", "/app/members/remove", co, [ok_kv("email", "may@example.com")]) in
+    let back = ok_member(p, co, "may@example.com", "a long pass 3", "member") in
+    let gone = (enter("may", 3)).status in
+    ok_is(str(bare) + " " + str(wrong) + " " + str(q.status) + " " + str(add.status) + " " + str(good.status) + " " + str(forged) + " " + str(gone), "401 403 200 201 200 401 401") and ok_has(mine.body, "my phone") and ok_has(into, "may@example.com") and
+    ok_has(ok_go(p, "GET", "/", "", Nil).body, "/key/") and ok_has(ok_go(p, "GET", "/key/start.js", "", Nil).body, "/key/app.wasm")
 
 ## the plan pro is there when Stripe says it is paid, and not by a message somebody else signed
 fn ok_plan(p: int) =
@@ -925,12 +983,16 @@ fn test_two_teams_over_http() =
     let up = schema_up(fdb_open(dir)) in
     let rn = st_runner_add(fdb_open(dir), sha256("test-runner-key"), "r1", "linux") in
     let s = {session_new("lumeforge", session_keys(session_key())) with plain: true} in
+    let fp = dir + ".idp" in
+    let prov = (unsafe os_fork()) in
+    let served = if prov == 0 then ok_provider(fp) else 0 in
+    let pp = ok_port(fp, 200) in
     let o = {httpd_options("127.0.0.1", 0) with workers: 2, log: 0, setup: fn(k) => fdb_open(dir), ready: fn(p) => fs_write_sync(f, str(p))} in
     let pid = (unsafe os_fork()) in
     if pid == 0 then
-        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module"}, {link: "https://buy.example/lumeforge", portal: "https://portal.example", keys: ["whsec_test"], mail: true})) in let e = os_exit(0) in false)
+        (let r = httpd_run(o, forge_app(s, sign, {js: "boot", wasm: "the module", key: "the keys"}, {link: "https://buy.example/lumeforge", portal: "https://portal.example", keys: ["whsec_test"], mail: true, site: pk_site("http://localhost")}, [{oidc_new(s, "http://127.0.0.1:" + str(pp), "lumeforge", "k", "http://127.0.0.1/enter/back") with transport: "https+loopback"}])) in let e = os_exit(0) in false)
     else
         let p = ok_port(f, 200) in
-        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_plugin(p, dir) and ok_forgot(p, dir) and ok_plan(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
-        let z = os_kill(pid, 15) + os_waitpid(pid) + fs_remove(f) + so_rm(dir) in
+        let r = up.ok == 1 and p > 0 and ok_bare(p, dir) and ok_two_teams(p) and ok_roles_and_plan(p) and ok_cases(p) and ok_archive(p) and ok_runner(p) and ok_compare(p) and ok_gaps(p) and ok_pages(p) and ok_evidence(p, sign.pk) and ok_tokens(p) and ok_removal(p) and ok_audit(p) and ok_cli(p) and ok_mcp(p) and ok_answers(p) and ok_client(p) and ok_desk(p) and ok_real_runner(p) and ok_shrinks(p) and ok_mutants(p) and ok_claims(p) and ok_fuzz(p) and ok_factor(p, dir) and ok_contracts(p) and ok_plugin(p, dir) and ok_forgot(p, dir) and ok_company(p, dir) and ok_keys(p) and ok_plan(p) and ok_play(p) and ok_deliveries(p) and ok_same(p) and ok_hooks(p, dir) and ok_guessing(p, dir) in
+        let z = os_kill(pid, 15) + os_waitpid(pid) + os_kill(prov, 15) + os_waitpid(prov) + fs_remove(f) + fs_remove(fp) + so_rm(dir) in
         r and ok_is(str(fs_path_exists(dir)), "0")

@@ -11,13 +11,19 @@
 ##   lumeforge                  the server; it does not start on data of another layout
 ## Settings (std/config): FORGE_DATA (the folder, "data"), FORGE_SESSION_KEYS (`session_key()`; "new,old" to change them),
 ## FORGE_PORT (8080), FORGE_WORKERS (0: one for each processor), FORGE_PLAIN (true only for http on a test machine),
-## FORGE_WEB (the folder `lume build web/play.src --target wasm32-web-dom -o FOLDER/` wrote: the playground at /play/),
+## FORGE_WEB (the folder `lume build web/play.src --target wasm32-web-dom -o FOLDER/` wrote: the playground at /play/; and web/key.src -o FOLDER/key/:
+## the passkeys at /key/, which want FORGE_SITE too),
 ## FORGE_PAY_LINK (the Payment Link of Stripe for the plan pro), FORGE_PAY_PORTAL (where a payment is stopped) and FORGE_STRIPE_KEYS (what
 ## signs the messages of Stripe, whsec_..; "new,old" to change it), all three of billing/billing.src,
 ## FORGE_SITE (the address people type, https://..), FORGE_MAIL_HOST, FORGE_MAIL_PORT (465), FORGE_MAIL_HOW (tls, or starttls, or plain to this
 ## machine only), FORGE_MAIL_USER, FORGE_MAIL_KEY and FORGE_MAIL_FROM: the mail of who forgot a password. `--send-hooks` sends it too,
+## FORGE_OIDC_ISSUER (https://..), FORGE_OIDC_ID and FORGE_OIDC_KEY: the identity provider members may sign in at (sso); the address to give it is
+## FORGE_SITE/enter/back,
+## FORGE_VAULT_URL, FORGE_VAULT_TOKEN and FORGE_VAULT_PATH (secret/lumeforge): a vault that has the settings the environment does not say,
 ## FORGE_TLS_CERT and FORGE_TLS_KEY (PEM files; without them the server speaks http, for a proxy in front that speaks https).
 use std/httpd
+use std/oidc
+use std/vault
 use std/session
 use std/config
 use std/hash
@@ -27,25 +33,36 @@ use ../store/store
 use ../evidence/evidence
 use ../openapi/openapi
 use ../notify/notify
+use ../passkeys/passkeys
 use ../hooks/hooks
 use std/text
 use app
 
+## what was asked was not done: said on the error output, and the program ends with status 1, so that a script or a service manager can tell
+fn fm_no(why: str) -> str = let z = os_fd_write(2, "lumeforge: " + why + "\n") in let e = os_exit(1) in why
+
 ## the settings of the server, read once from the environment (std/config)
+type FmOidc = {iss: str, id: str, key: str}
 type FmMail = {host: str, port: int, how: str, user: str, key: str, from: str}
-type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str, web: str, pay: str, portal: str, stripe: str, site: str, mail: FmMail}
+type FmSettings = {data: str, keys: str, port: int, workers: int, plain: bool, sign: str, cert: str, key: str, web: str, pay: str, portal: str, stripe: str, site: str, mail: FmMail, oidc: FmOidc}
 fn fm_settings(c) -> FmSettings = {data: config_text(c, "data", ["data"]), keys: config_secret(c, "session.keys", [""]), port: config_port(c, "port", [8080]),
                      workers: config_int(c, "workers", 0, 256, [0]), plain: config_bool(c, "plain", [false]),
                      sign: config_text(c, "sign.key", [""]), cert: config_text(c, "tls.cert", [""]), key: config_text(c, "tls.key", [""]), web: config_text(c, "web", [""]), pay: config_text(c, "pay.link", [""]), portal: config_text(c, "pay.portal", [""]), stripe: config_secret(c, "stripe.keys", [""]),
                      site: config_text(c, "site", [""]), mail: {host: config_text(c, "mail.host", [""]), port: config_port(c, "mail.port", [465]), how: config_text(c, "mail.how", ["tls"]),
-                                                               user: config_text(c, "mail.user", [""]), key: config_secret(c, "mail.key", [""]), from: config_text(c, "mail.from", [""])}}
+                                                               user: config_text(c, "mail.user", [""]), key: config_secret(c, "mail.key", [""]), from: config_text(c, "mail.from", [""])},
+                     oidc: {iss: config_text(c, "oidc.issuer", [""]), id: config_text(c, "oidc.id", [""]), key: config_secret(c, "oidc.key", [""])}}
 fn fm_migrate(st: FmSettings) =
     let r = schema_up(fdb_open(st.data)) in
     if r.ok == 1 then
         "applied: " + str(r.done)
     else
-        "the change of layout failed: " + r.err
+        fm_no("the change of layout failed: " + r.err)
 fn fm_hooks_said(r: HkCount) -> str = "hooks: sent " + str(r.sent) + ", later " + str(r.later) + ", failed " + str(r.failed)
+fn fm_company(s, st: FmSettings) =
+    if st.oidc.iss == "" then
+        Nil
+    else
+        [oidc_new(s, st.oidc.iss, st.oidc.id, st.oidc.key, st.site + "/enter/back")]
 fn fm_mails(st: FmSettings) -> bool = st.mail.host != "" and st.mail.from != "" and st.site != ""
 ## the mails that wait (notify): how many went out
 fn fm_mail(st: FmSettings) -> int =
@@ -68,24 +85,24 @@ fn fm_hooks(st: FmSettings, how: str) -> str =
 fn fm_backup(st: FmSettings, to: str) =
     let n = if to == "" then 0 - 1 else fdb_backup(fdb_open(st.data), to, Cons(schema_def(), st_shared_defs()), st_tenant_defs(), st_run_defs()) in
     if n < 0 then
-        "the backup failed (the folder must not exist yet)"
+        fm_no("the backup failed (the folder must not exist yet)")
     else
         "tables copied: " + str(n)
 fn fm_factor_off(st: FmSettings, slug: str, email: str) =
     let db = fdb_open(st.data) in
     let t = st_tenant(db, slug) in
     let h = fdb_tenant(db, t.number) in
-    if not t.ok or not (st_member(h, email)).ok then "no such member: lumeforge --factor-off TEAM E-MAIL"
+    if not t.ok or not (st_member(h, email)).ok then fm_no("no such member: lumeforge --factor-off TEAM E-MAIL")
     else if st_factor_off(h, email) then "the second factor of " + email + " is off"
-    else "the second factor was not turned off"
+    else fm_no("the second factor was not turned off")
 fn fm_runner(st: FmSettings, name: str, system: str) =
     let key = session_key() in
     if name == "" or system == "" then
-        "a name and a system, please: lumeforge --runner-add NAME SYSTEM"
+        fm_no("a name and a system, please: lumeforge --runner-add NAME SYSTEM")
     else if st_runner_add(fdb_open(st.data), sha256(key), name, system) then
         "the key of the runner " + name + " (it is not shown again): " + key
     else
-        "the runner was not written"
+        fm_no("the runner was not written")
 ## the key that signs reports is a file of two lines, the secret key and the public key in hex (FORGE_SIGN_KEY names it)
 fn fm_no_sign() = {sk: "", pk: ""}
 fn fm_sign(path: str) = if path == "" or fs_path_exists(path) != 1 then fm_no_sign() else match str_lines(fs_read_file(path))
@@ -95,13 +112,13 @@ fn fm_sign(path: str) = if path == "" or fs_path_exists(path) != 1 then fm_no_si
 fn fm_sign_new(path: str) =
     let k = ev_key_new() in
     if path == "" then
-        "a file for the key, please: lumeforge --sign-key FILE"
+        fm_no("a file for the key, please: lumeforge --sign-key FILE")
     else if fs_path_exists(path) == 1 then
-        "that file is there already; a key is not written over"
+        fm_no("that file is there already; a key is not written over")
     else if fs_write_sync(path, k.sk + "\n" + k.pk + "\n") == 1 then
         "keep " + path + " secret and set FORGE_SIGN_KEY to it. The public key, for who checks reports:\n" + k.pk
     else
-        "the key was not written"
+        fm_no("the key was not written")
 fn fm_good() = "good: the report is whole and signed by that key"
 ## KEY: a file that holds the public key in hex (GET /api/key), or the key file itself is not needed: only the public half
 fn fm_first(lines: [str]) = match lines
@@ -109,32 +126,40 @@ fn fm_first(lines: [str]) = match lines
     Cons(l, _) => str_trim(l)
 fn fm_verify(report: str, key: str) =
     if report == "" or key == "" or fs_path_exists(report) != 1 or fs_path_exists(key) != 1 then
-        "a report and the public key, please: lumeforge verify REPORT KEY"
+        fm_no("a report and the public key, please: lumeforge verify REPORT KEY")
     else
         let e = ev_check(fs_read_file(report), fm_first(str_lines(fs_read_file(key)))) in
         if e == "" then
             fm_good()
         else
-            "refused: " + e
+            fm_no("refused: " + e)
 fn fm_run(st: FmSettings) =
     let db = fdb_open(st.data) in
     let why = schema_check(db) in
-    if st.keys == "" then "FORGE_SESSION_KEYS is not set"
-    else if why != "" then why
-    else if not st_repair(db) then "the table of tenants cannot be read"
-    else if st.pay != "" and st.stripe == "" then "FORGE_PAY_LINK without FORGE_STRIPE_KEYS: who paid would keep the plan free"
-    else if st.mail.host != "" and not fm_mails(st) then "FORGE_MAIL_HOST wants FORGE_MAIL_FROM and FORGE_SITE too"
-    else if st.web != "" and (fa_web(st.web)).wasm == "" then "FORGE_WEB names a folder without lume.js and app.wasm"
-    else if st.sign != "" and fm_sign(st.sign).sk == "" then "FORGE_SIGN_KEY names a file that holds no key"
+    if st.keys == "" then fm_no("FORGE_SESSION_KEYS is not set")
+    else if why != "" then fm_no(why)
+    else if not st_repair(db) then fm_no("the table of tenants cannot be read")
+    else if st.pay != "" and st.stripe == "" then fm_no("FORGE_PAY_LINK without FORGE_STRIPE_KEYS: who paid would keep the plan free")
+    else if st.mail.host != "" and not fm_mails(st) then fm_no("FORGE_MAIL_HOST wants FORGE_MAIL_FROM and FORGE_SITE too")
+    else if st.oidc.iss != "" and (st.oidc.id == "" or st.site == "") then fm_no("FORGE_OIDC_ISSUER wants FORGE_OIDC_ID and FORGE_SITE too")
+    else if st.web != "" and (fa_web(st.web)).wasm == "" then fm_no("FORGE_WEB names a folder without lume.js and app.wasm")
+    else if st.sign != "" and fm_sign(st.sign).sk == "" then fm_no("FORGE_SIGN_KEY names a file that holds no key")
     else
         let s = {session_new("lumeforge", session_keys(st.keys)) with plain: st.plain} in
         let o = {httpd_options("0.0.0.0", st.port) with workers: st.workers, setup: fn(k) => fdb_open(st.data),
                  tls: if st.cert == "" then Nil else [httpd_cert(st.cert, st.key)]} in
-        httpd_run(o, forge_app(s, fm_sign(st.sign), fa_web(st.web), {link: st.pay, portal: st.portal, keys: if st.stripe == "" then Nil else str_split(st.stripe, ","), mail: fm_mails(st)}))
+        httpd_run(o, forge_app(s, fm_sign(st.sign), fa_web(st.web), {link: st.pay, portal: st.portal, keys: if st.stripe == "" then Nil else str_split(st.stripe, ","), mail: fm_mails(st), site: pk_site(st.site)}, fm_company(s, st)))
 
-let st = config_load([config_env("FORGE_")], fm_settings)
+## the environment first, then a secret of a vault (HashiCorp Vault, OpenBao) when there is one: its fields have the names of the settings,
+## {{"session": {{"keys": ".."}, "stripe": {{"keys": ".."} }
+fn fm_sources(url: str, path: str) =
+    let i = str_find(path, "/", 0) in
+    if url == "" then [config_env("FORGE_")]
+    else let v = vault_open(url, os_getenv("FORGE_VAULT_TOKEN")) in
+        let c = vault_config(v, slice(path, 0, if i < 0 then count(path) else i), if i < 0 then "" else slice(path, i + 1, count(path))) in
+        let z = vault_forget(v) in
+        [config_env("FORGE_"), c]
+let st = config_load(fm_sources(os_getenv("FORGE_VAULT_URL"), os_getenv("FORGE_VAULT_PATH")), fm_settings)
 let what = (if os_arg_count() > 1 then os_arg_at(1) else "")
-let out = (if what == "--migrate" then fm_migrate(st) else if what == "--factor-off" then fm_factor_off(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--openapi" then oa_describe() else if what == "--send-hooks" then fm_hooks(st, if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else fm_run(st))
+let out = (if what == "--migrate" then fm_migrate(st) else if what == "--factor-off" then fm_factor_off(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--runner-add" then fm_runner(st, if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--sign-key" then fm_sign_new(if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "verify" then fm_verify(if os_arg_count() > 2 then os_arg_at(2) else "", if os_arg_count() > 3 then os_arg_at(3) else "") else if what == "--openapi" then oa_describe() else if what == "--send-hooks" then fm_hooks(st, if os_arg_count() > 2 then os_arg_at(2) else "") else if what == "--backup" then fm_backup(st, if os_arg_count() > 2 then os_arg_at(2) else "") else if what != "" then fm_no("no such command: " + what) else fm_run(st))
 print out
-## a report that is refused ends the program with status 1, so a script can tell
-let status = (if what == "verify" and out != fm_good() then os_exit(1) else 0)

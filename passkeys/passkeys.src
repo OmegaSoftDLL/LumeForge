@@ -1,0 +1,118 @@
+## passkeys.src -- a member signs in with a passkey (WebAuthn, std/webauthn): a key pair the device of the person keeps, unlocked by a finger, a
+## face or a PIN. Only the public key is here. It stands for the password and the second factor, so the device must say it knew the person.
+##
+##   pk_site(address) -> {ok, rp, origin}         from the address people type (FORGE_SITE), never from a request; https, or this machine
+##   pk_ask(db, now) -> str                       32 random bytes to sign, good once and for 5 minutes; "" when they were not written
+##   pk_add(db, site, w, name, a, now) -> str     "" kept, or why not; a: what the browser gave (PkGiven); ten for each member at most
+##   pk_enter(db, site, a, now) -> auth           whose key signed
+use std/lcrypto_tls
+use std/webauthn
+use std/ctap
+use std/session
+use std/encoding
+use std/hash
+use std/text
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+use ../auth/auth
+
+type PkSite = {ok: bool, rp: str, origin: str}
+## bytes, all of them; data: the attestation of a new key, or what the authenticator signed
+type PkGiven = {id: str, challenge: str, data: str, client: str, sig: str}
+fn pk_host(s: str) -> str = let i = str_find(s, ":", 0) in if i < 0 then s else slice(s, 0, i)
+fn pk_site(address: str) -> PkSite =
+    let i = str_find(address, "://", 0) in
+    let rest = if i < 0 then "" else slice(address, i + 3, count(address)) in
+    let j = str_find(rest, "/", 0) in
+    let at = if j < 0 then rest else slice(rest, 0, j) in
+    let rp = pk_host(at) in
+    {ok: rp != "" and (slice(address, 0, 8) == "https://" or slice(address, 0, 7) == "http://" and rp == "localhost"), rp: rp, origin: (if i < 0 then "" else slice(address, 0, i + 3)) + at}
+fn pk_ask(db: FdbData, now: int) -> str =
+    let c = (base64url_decode(session_key())).bytes in
+    if count(c) == 32 and st_challenge_add(db, sha256(c), now + 300, now) then
+        c
+    else
+        ""
+fn pk_field(kvs, name: str) -> str = match kvs
+    Nil        => ""
+    Cons(h, t) => match h.k
+        CbText(k) => if k == name then match h.v
+            CbBytes(b) => b
+            _          => "" else pk_field(t, name)
+        _         => pk_field(t, name)
+## the browser gives a new key inside a map of CBOR; what the authenticator says is its field authData
+fn pk_auth_data(attestation: str) -> str = let d = cbor_decode(attestation) in if d.ok != 1 then "" else match d.v
+    CbMap(kvs) => pk_field(kvs, "authData")
+    _          => ""
+fn pk_verified(data: str) -> bool = let p = webauthn_parse_auth_data(data) in p.ok == 1 and p.user_verified == 1
+fn pk_add(db: FdbData, site: PkSite, w: CoreWho, name: str, a: PkGiven, now: int) -> str =
+    let data = pk_auth_data(a.data) in
+    let r = webauthn_verify_registration(site.rp, a.challenge, site.origin, data, a.client) in
+    if not site.ok or not w.signed then "this server takes no passkeys"
+    else if not core_name_ok(name) then "the name takes 1 to 100 characters"
+    else if not st_challenge_take(db, sha256(a.challenge), now) then "the question was used or is too old: try again"
+    else if r.ok != 1 then r.err
+    else if not pk_verified(data) then "the device did not check who you are"
+    else st_passkey_add(db, {id: base64url_encode(r.cred_id), slug: w.slug, email: w.email, key: base64url_encode(r.public_key), used: r.sign_count, name: name, at: now})
+fn pk_enter(db: FdbData, site: PkSite, a: PkGiven, now: int) =
+    let k = st_passkey(db, base64url_encode(a.id)) in
+    let t = st_tenant(db, if k.slug == "" then "-" else k.slug) in
+    let m = if t.ok then st_member(fdb_tenant(db, t.number), k.email) else st_no_member("") in
+    if t.err != "" or m.err != "" then auth_no(t.err + m.err)
+    else if not site.ok or not st_challenge_take(db, sha256(a.challenge), now) then auth_no("challenge")
+    else if not m.ok then auth_no("key")
+    else
+        let r = webauthn_verify_assertion((base64url_decode(k.key)).bytes, site.rp, a.challenge, site.origin, a.data, a.client, a.sig) in
+        if r.ok != 1 then auth_no(r.err)
+        else if r.user_verified != 1 then auth_no("the device did not check who it was")
+        else if not st_passkey_used(db, k.id, r.sign_count) then auth_no("the count of the key went back: there may be a copy of it")
+        else {ok: true, err: "", who: auth_person(t, m.number, k.email, m.role)}
+
+## --- a device of the test: its key signs what a real one would -----------------------------------------------------------------------------
+fn pkt_be(v: int, k: int, acc: str) -> str = if k == 0 then acc else pkt_be(v / 256, k - 1, chr(v % 256) + acc)
+fn pkt_zeros(n: int) -> str = if n == 0 then "" else "\0" + pkt_zeros(n - 1)
+fn pkt_data(rp: str, flags: int, used: int) -> str = lcs_sha256(rp) + chr(flags) + pkt_be(used, 4, "")
+fn pkt_new(site: PkSite, seed: str, id: str, challenge: str, flags: int) -> PkGiven =
+    let pub = lcs_p256_public(lcs_sha256(seed)) in
+    let cose = cbor_encode(CbMap([{k: CbInt(1), v: CbInt(2)}, {k: CbInt(3), v: CbInt(-7)}, {k: CbInt(-1), v: CbInt(1)}, {k: CbInt(-2), v: CbBytes(slice(pub, 1, 33))}, {k: CbInt(-3), v: CbBytes(slice(pub, 33, 65))}])) in
+    let data = pkt_data(site.rp, flags + 64, 0) + pkt_zeros(16) + pkt_be(count(id), 2, "") + id + cose in
+    {id: id, challenge: challenge, data: cbor_encode(CbMap([{k: CbText("fmt"), v: CbText("none")}, {k: CbText("attStmt"), v: CbMap(Nil)}, {k: CbText("authData"), v: CbBytes(data)}])),
+     client: webauthn_client_data("webauthn.create", challenge, site.origin), sig: ""}
+fn pkt_sign(site: PkSite, seed: str, id: str, challenge: str, flags: int, used: int) -> PkGiven =
+    let data = pkt_data(site.rp, flags, used) in
+    let client = webauthn_client_data("webauthn.get", challenge, site.origin) in
+    {id: id, challenge: challenge, data: data, client: client, sig: lcs_p256_sign(lcs_sha256(seed), data + lcs_sha256(client))}
+fn pkt_is(got: str, want: str) -> bool =
+    if got == want then
+        true
+    else
+        let z = os_fd_write(2, "got:  " + got + "\nwant: " + want + "\n") in
+        false
+fn test_the_site() =
+    let show = fn(a) => let s = pk_site(a) in str(s.ok) + s.rp + " " + s.origin in
+    pkt_is(show("https://forge.example:8443/x") + "|" + show("http://localhost:80") + "|" + show("http://forge.example") + "|" + show(""), "1forge.example https://forge.example:8443|1localhost http://localhost:80|0forge.example http://forge.example|0 ")
+fn test_a_key_is_kept_and_enters() =
+    let dir = "passkeys_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let w = (auth_signup(db, "acme", "Acme", "ana@example.com", "a long pass 1")).who in
+    let site = pk_site("https://forge.example") in
+    let evil = pk_site("https://forge.example.evil") in
+    let add = fn(at, seed, id, flags) => pk_add(db, site, w, "phone", pkt_new(at, seed, id, pk_ask(db, 100), flags), 110) in
+    let one = pkt_new(site, "s1", "cred-1", pk_ask(db, 100), 5) in
+    let late = pk_add(db, site, w, "phone", one, 500) in
+    let kept = add(site, "s1", "cred-1", 5) in
+    let bad = add(site, "s2", "cred-1", 5) + "; " + add(evil, "s2", "cred-2", 5) + "; " + add(site, "s2", "cred-2", 1) in
+    let enter = fn(at, seed, id, flags, used) => let r = pk_enter(db, site, pkt_sign(at, seed, id, pk_ask(db, 100), flags, used), 110) in if r.ok then r.who.slug + "/" + r.who.email else r.err in
+    let good = enter(site, "s1", "cred-1", 5, 3) in
+    let no = enter(site, "s1", "cred-1", 5, 3) + "; " + enter(site, "s2", "cred-1", 5, 4) + "; " + enter(site, "s1", "cred-9", 5, 4) + "; " + enter(evil, "s1", "cred-1", 5, 4) + "; " + enter(site, "s1", "cred-1", 1, 4) in
+    let g = pkt_sign(site, "s1", "cred-1", pk_ask(db, 100), 5, 9) in
+    let first = (pk_enter(db, site, g, 110)).ok in
+    let again = (pk_enter(db, site, g, 110)).err in
+    let other = st_passkey_off(db, "beta", "ana@example.com", base64url_encode("cred-1")) in
+    let off = st_passkey_off(db, "acme", "ana@example.com", base64url_encode("cred-1")) in
+    let gone = enter(site, "s1", "cred-1", 5, 20) in
+    let z = fdb_drop(dir) in
+    pkt_is(late + " | " + kept + " | " + bad, "the question was used or is too old: try again |  | that key is here already; client data does not match the type, challenge or origin; the device did not check who you are") and
+    pkt_is(good + " | " + no, "acme/ana@example.com | the count of the key went back: there may be a copy of it; the signature does not verify; key; client data does not match the type, challenge or origin; the device did not check who it was") and
+    pkt_is(str(first) + " " + again + " " + str(other) + str(off) + " " + gone, "1 challenge 01 key")

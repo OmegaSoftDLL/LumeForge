@@ -2,6 +2,8 @@
 use std/encoding
 use std/qr
 use std/httpd
+use std/oidc
+use std/html
 use std/session
 use std/json
 use std/password
@@ -27,6 +29,8 @@ use ../metrics/measure
 use ../play/play
 use ../billing/billing
 use ../notify/notify
+use ../sso/sso
+use ../passkeys/passkeys
 use ../openapi/openapi
 use ../pages/pages
 
@@ -124,11 +128,11 @@ fn fa_unmember_by(s, q: AuthAsked, w: CoreWho) =
     else if email == w.email then fa_panel(s, q, "Nobody removes themselves.", 422)
     else if not m.ok then fa_panel(s, q, "No such member.", 404)
     else if not core_may_give(w.role, m.role) then fa_no()
-    else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then (let z = st_factor_off(auth_handle(q.env, w), email) in fa_back()) else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
+    else let e = st_member_remove(auth_handle(q.env, w), email) in if e == "" then (let z = st_factor_off(auth_handle(q.env, w), email) in let y = st_passkeys_drop(q.env, w.slug, email) in fa_back()) else if e == "owner" or e == "none" then fa_panel(s, q, "That member cannot be removed.", 409) else fa_fail(e)
 
 ## the plan: link is where a team pays (a Payment Link of Stripe), portal where it stops paying, keys what signs the messages of Stripe
 ## mail: this server sends mail (notify)
-type FaPay = {link: str, portal: str, keys: [str], mail: bool}
+type FaPay = {link: str, portal: str, keys: [str], mail: bool, site: PkSite}
 fn fa_plan(q: AuthAsked, w: CoreWho, pay: FaPay) =
     let may = w.role == "owner" in
     httpd_html(200, pg_plan_page(w, if may and pay.link != "" and w.plan == "free" then bil_link(pay.link, w.slug) else "", if may and w.plan != "free" then pay.portal else ""))
@@ -148,6 +152,64 @@ fn fa_password(s, q: AuthAsked, w: CoreWho) =
     if not core_password_ok(pw) then httpd_html(422, pg_password_page(w, "The password takes 10 to 200 characters."))
     else if auth_password(q.env, w, httpd_form(q, "old"), password_hash(pw), os_unix_time()) then auth_start(s, q, httpd_html(200, pg_password_page(w, "The password is changed.")), w)
     else httpd_html(403, pg_password_page(w, "The password of now is not right. After five wrong ones in a row an account waits 15 minutes."))
+## co: the identity provider of this server (oidc_new), in a list of one or none
+fn fa_go(q: AuthAsked) =
+    let to = sso_at(str_trim(httpd_query(q, "slug"))) in
+    httpd_with(httpd_html(200, pg_enter_page(to)), "Refresh", "0; url=" + to)
+fn fa_back_from(s, q: AuthAsked, o) =
+    let r = oidc_back(o, q) in
+    let a = if r.ok then sso_who(q.env, r.claims, r.to) else auth_no(r.err) in
+    if a.ok then
+        oidc_done(r, fa_entered(s, q, a.who))
+    else
+        let z = os_fd_write(2, "lumeforge: a sign-in by the identity provider was refused: " + a.err + "\n") in
+        oidc_done(r, fa_home(401, if a.err == "factor" then "You turned a second factor on: sign in with your password and its code." else "That account is no member of that team, or the sign-in did not end well."))
+fn fa_company(co, f) = match co
+    [o] => f(o)
+    _   => fa_none()
+## passkeys: what is asked and answered is in base64url, as the page of them (web/key.src) sends it
+fn fa_keys(web: FaWeb, pay: FaPay) -> bool = web.key != "" and pay.site.ok
+fn fa_bytes(q: AuthAsked, name: str) -> str =
+    let d = base64url_decode(httpd_form(q, name)) in
+    if d.ok then
+        d.bytes
+    else
+        ""
+fn fa_given(q: AuthAsked) -> PkGiven = {id: fa_bytes(q, "id"), challenge: fa_bytes(q, "challenge"), data: fa_bytes(q, "data"), client: fa_bytes(q, "client"), sig: fa_bytes(q, "sig")}
+fn fa_key_asked(q: AuthAsked, pay: FaPay, more) =
+    let c = if pay.site.ok then pk_ask(q.env, os_unix_time()) else "" in
+    if c == "" then
+        fa_err(503, "this server takes no passkeys")
+    else
+        httpd_json(200, json_write(jv_obj(Cons(jv_field("rp", jv_str(pay.site.rp)), Cons(jv_field("challenge", jv_str(base64url_encode(c))), more)))))
+## the device is told a number of the member, not the address
+fn fa_key_new(q: AuthAsked, w: CoreWho, pay: FaPay) =
+    if auth_confirm(q.env, w, httpd_form(q, "password"), os_unix_time()) then fa_key_asked(q, pay, [jv_field("user", jv_str(base64url_encode(sha256(w.slug + "/" + w.email)))), jv_field("name", jv_str(w.email))])
+    else fa_err(403, "the password is not right")
+fn fa_key_add(q: AuthAsked, w: CoreWho, pay: FaPay) =
+    let e = pk_add(q.env, pay.site, w, str_trim(httpd_form(q, "name")), fa_given(q), os_unix_time()) in
+    if e == "" then
+        httpd_json(201, "{{}")
+    else
+        fa_err(422, e)
+fn fa_key_enter(s, q: AuthAsked, pay: FaPay) =
+    let a = pk_enter(q.env, pay.site, fa_given(q), os_unix_time()) in
+    if a.ok then
+        let z = fa_trail(q, a.who) in
+        auth_start(s, q, httpd_json(200, "{{}"), a.who)
+    else
+        let z = os_fd_write(2, "lumeforge: a passkey was refused: " + a.err + "\n") in
+        fa_err(401, "that passkey does not enter here")
+fn fa_key_json(k: StPasskey) = jv_obj([jv_field("id", jv_str(k.id)), jv_field("name", jv_str(k.name)), jv_field("at", jv_int(k.at))])
+fn fa_key_off(q: AuthAsked, w: CoreWho) =
+    if st_passkey_off(q.env, w.slug, w.email, httpd_form(q, "id")) then
+        httpd_json(200, "{{}")
+    else
+        fa_err(404, "no such passkey")
+## only a session, never a token: a program that speaks for a member may not make a way in
+fn fa_self(s, q: AuthAsked, f: fn(CoreWho)) =
+    let w = auth_who(s, q) in
+    if w.signed then session_keep(s, q, fa_noted(q, w, f(w))) else fa_err(401, "sign in first")
 fn fa_stripe(q: AuthAsked, pay: FaPay) =
     let e = bil_event(q.env, pay.keys, httpd_header(q, "stripe-signature"), q.body, os_unix_time()) in
     if e == "" then
@@ -721,15 +783,21 @@ fn fa_mcp(s, q: AuthAsked) =
 
 ## the playground as an application of the page (web/play.src, built by `lume build --target wasm32-web-dom`): its loader and its module,
 ## read once when the server starts; empty when the server was given none
-type FaWeb = {js: str, wasm: str}
+## key: the page of the passkeys, in the folder key/ of the same one
+type FaWeb = {js: str, wasm: str, key: str}
 fn fa_web(dir: str) -> FaWeb =
     if dir == "" or fs_path_exists(dir + "/lume.js") != 1 or fs_path_exists(dir + "/app.wasm") != 1 then
-        {js: "", wasm: ""}
+        {js: "", wasm: "", key: ""}
     else
-        {js: fs_read_file(dir + "/lume.js"), wasm: fs_read_file(dir + "/app.wasm")}
+        {js: fs_read_file(dir + "/lume.js"), wasm: fs_read_file(dir + "/app.wasm"), key: if fs_path_exists(dir + "/key/app.wasm") == 1 then fs_read_file(dir + "/key/app.wasm") else ""}
 fn fa_web_file(kind: str, data: str) = if data == "" then fa_none() else httpd_answer(200, kind, data)
-fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay) = httpd_app([
-    httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else fa_home(200, "")),
+## on every answer: only what this service serves runs in a page of it, no other site shows it in a frame, and no address of it (the one of a new
+## password has its code) is told to another. The two pages that are programs of WebAssembly may make one, and they alone
+fn fa_guard(q, next) =
+    let csp = str_replace(html_csp(""), "script-src 'self'", if q.path == "/play/" or q.path == "/key/" then "script-src 'self' 'wasm-unsafe-eval'" else "script-src 'self'") in
+    httpd_with(httpd_with(httpd_with(next(q), "Content-Security-Policy", csp), "X-Content-Type-Options", "nosniff"), "Referrer-Policy", "no-referrer")
+fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay, co) = httpd_app([
+    httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else httpd_html(200, pg_home_by("", co != Nil, fa_keys(web, pay)))),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
     httpd_route("POST", "/signup", fn(q) => fa_signup(s, q)),
     httpd_route("POST", "/login", fn(q) => fa_login(s, q)),
@@ -754,9 +822,23 @@ fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay) = httpd_app([
     httpd_route("GET", "/api/plays/<id:int>", fn(q) => fa_api(s, q, fn(w) => fa_play(q, w))),
     httpd_route("POST", "/api/plays/<id:int>/keep", fn(q) => fa_api(s, q, fn(w) => fa_play_keep(q, w))),
     httpd_route("GET", "/play/", fn(q) => if web.wasm == "" then fa_none() else httpd_html(200, pg_web())),
+    httpd_route("GET", "/play/start.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", if web.wasm == "" then "" else pg_web_start())),
     httpd_route("GET", "/play/lume.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", web.js)),
     httpd_route("GET", "/play/app.wasm", fn(q) => fa_web_file("application/wasm", web.wasm)),
     httpd_route("GET", "/app/plan", fn(q) => fa_in(s, q, fn(w) => fa_plan(q, w, pay))),
+    httpd_route("GET", "/enter", fn(q) => fa_company(co, fn(o) => httpd_html(200, pg_enter_page("")))),
+    httpd_route("GET", "/enter/go", fn(q) => fa_company(co, fn(o) => fa_go(q))),
+    httpd_route("GET", "/enter/back", fn(q) => fa_company(co, fn(o) => fa_back_from(s, q, o))),
+    httpd_route("GET", "/enter/<slug>", fn(q) => fa_company(co, fn(o) => oidc_login(o, q, sso_at(httpd_param(q, "slug"))))),
+    httpd_route("GET", "/key/", fn(q) => if fa_keys(web, pay) then httpd_html(200, pg_key()) else fa_none()),
+    httpd_route("GET", "/key/start.js", fn(q) => fa_web_file("text/javascript; charset=utf-8", if fa_keys(web, pay) then pg_key_start() else "")),
+    httpd_route("GET", "/key/app.wasm", fn(q) => fa_web_file("application/wasm", web.key)),
+    httpd_route("GET", "/key/mine", fn(q) => fa_self(s, q, fn(w) => httpd_json(200, json_write(jv_arr(fa_map(st_passkeys(q.env, w.slug, w.email), fa_key_json)))))),
+    httpd_route("POST", "/key/new", fn(q) => fa_self(s, q, fn(w) => fa_key_new(q, w, pay))),
+    httpd_route("POST", "/key/add", fn(q) => fa_self(s, q, fn(w) => fa_key_add(q, w, pay))),
+    httpd_route("POST", "/key/off", fn(q) => fa_self(s, q, fn(w) => fa_key_off(q, w))),
+    httpd_route("POST", "/key/ask", fn(q) => fa_key_asked(q, pay, Nil)),
+    httpd_route("POST", "/key/enter", fn(q) => fa_key_enter(s, q, pay)),
     httpd_route("GET", "/forgot", fn(q) => httpd_html(200, pg_forgot_page("", true))),
     httpd_route("POST", "/forgot", fn(q) => fa_forgot(q, pay)),
     httpd_route("GET", "/reset", fn(q) => httpd_html(200, pg_reset_page(httpd_query(q, "code"), ""))),
@@ -827,4 +909,4 @@ fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay) = httpd_app([
     httpd_route("POST", "/app/gaps/<id:int>/cases", fn(q) => fa_in(s, q, fn(w) => fa_gap_case_web(q, w))),
     httpd_health("/health"),
     httpd_ready("/ready", fn(q) => schema_check(q.env))
-  ], [session_same_site(Nil)])
+  ], [fa_guard, session_same_site(Nil)])

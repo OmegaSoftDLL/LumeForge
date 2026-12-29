@@ -1,0 +1,42 @@
+## sso.src -- a member signs in at the identity provider of the server (OpenID Connect, std/oidc) in place of a password. The provider says who
+## the person is; who is a member of what is said here and nowhere else: nobody becomes a member by signing in.
+##
+##   sso_at(slug) -> str                 the local address that goes through the provider and back; it carries the team
+##   sso_who(db, claims, to) -> auth     the member with the address of the claims in the team of `to`. Refused: an address the provider does
+##                                       not call verified, one that is no member, and a member who turned a second factor on (their password
+##                                       and code are asked, or the provider would be a way around the factor)
+use std/json
+use ../core/rules
+use ../forgedb/forgedb
+use ../store/store
+use ../auth/auth
+
+fn sso_at(slug: str) -> str = "/enter/" + (if core_slug_ok(slug) then slug else "-")
+fn sso_free(factor: str) -> bool = factor == "" or factor == "asked"
+fn sso_who(db: FdbData, claims, to: str) =
+    let slug = if slice(to, 0, 7) == "/enter/" then slice(to, 7, count(to)) else "" in
+    let email = core_email_norm(json_str(json_get(claims, "email"))) in
+    let t = st_tenant(db, if core_slug_ok(slug) then slug else "-") in
+    let h = fdb_tenant(db, t.number) in
+    let m = if t.ok then st_member(h, email) else st_no_member("") in
+    if t.err != "" or m.err != "" then auth_no(t.err + m.err)
+    else if not json_bool(json_get(claims, "email_verified")) then auth_no("verified")
+    else if not m.ok then auth_no("member")
+    else if not sso_free((st_factor(h, email)).state) then auth_no("factor")
+    else {ok: true, err: "", who: auth_person(t, m.number, email, m.role)}
+
+fn sst_claims(email: str, verified: bool) = jv_obj([jv_field("sub", jv_str("1")), jv_field("email", jv_str(email)), jv_field("email_verified", jv_bool(verified))])
+fn test_who_the_provider_says() =
+    let dir = "sso_t1_" + str(os_getpid()) in
+    let db = fdb_open(dir) in
+    let a = auth_signup(db, "acme", "Acme", "ana@example.com", "a long pass 1") in
+    let b = auth_signup(db, "beta", "Beta", "bia@example.com", "a long pass 1") in
+    let ask = fn(email, verified, to) => let r = sso_who(db, sst_claims(email, verified), to) in if r.ok then r.who.slug + ":" + r.who.role else r.err in
+    let said = ask("Ana@Example.com", true, sso_at("acme")) + " " + ask("ana@example.com", false, sso_at("acme")) + " " + ask("ana@example.com", true, sso_at("beta")) + " " + ask("ana@example.com", true, "/") + " " + ask("", true, sso_at("../acme")) in
+    let h = auth_handle(db, a.who) in
+    let k = auth_factor_ask(h, "ana@example.com") in
+    let asked = ask("ana@example.com", true, sso_at("acme")) in
+    let on = st_factor_take(h, "ana@example.com", k, 1) in
+    let last = ask("ana@example.com", true, sso_at("acme")) in
+    let z = fdb_drop(dir) in
+    if said + " " + asked + " " + last == "acme:owner verified member member member acme:owner factor" then true else let e = os_fd_write(2, said + " " + asked + " " + last + "\n") in false

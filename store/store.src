@@ -48,7 +48,7 @@ fn st_tenant_def() -> FdbDef = fdb_def("tenant", [st_col("slug", "str"), st_col(
 fn st_member_def() -> FdbDef = fdb_def("member", [st_col("email", "str"), st_col("number", "int"), st_col("pass", "str"), st_col("role", "str")], 1)
 fn st_project_def() -> FdbDef = fdb_def("project", [st_col("number", "int"), st_col("name", "str"), st_col("source", "str"), st_col("commands", "str"), st_col("state", "str"), st_col("created", "int")], 1)
 ## for forgedb's backup
-fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
+fn st_shared_defs() -> [FdbDef] = [st_tenant_def(), st_paid_def(), st_reset_def(), st_passkey_def(), st_challenge_def(), st_job_def(), st_runner_def(), st_token_def(), st_hook_out_def(), st_library_def(), st_number_def()]
 fn st_run_defs() -> [FdbDef] = [st_result_def(), st_verdict_def()]
 fn st_tenant_defs() -> [FdbDef] = [st_play_def(), st_factor_def(), st_member_def(), st_project_def(), st_case_def(), st_run_def(), st_comparison_def(), st_gap_def(), st_gap_case_def(), st_gap_state_def(), st_audit_def(), st_sig_def(), st_signin_def(), st_shrink_def(), st_hook_def(), st_mutant_def(), st_claim_def(), st_crash_def()]
 
@@ -679,6 +679,86 @@ fn st_pass_set_in(d: FdbTable, email: str, pass: str) = match persist_get(d, [em
 fn st_pass_set(h: FdbTeam, email: str, pass: str) -> bool =
     let t = fdb_table(h, st_member_def()) in
     t.ok == 1 and persist_change(t, fn(d) => st_pass_set_in(d, email, pass)).ok == 1
+
+## --- passkeys (passkeys): the public half of a key of a member, by its id, shared because who enters says only the id; and the questions given
+## to sign, by their hash, each taken once. The old ones go when a new one is written
+type StPasskey = {id: str, slug: str, email: str, key: str, used: int, name: str, at: int}
+fn st_passkey_def() -> FdbDef = fdb_def("passkey", [st_col("id", "str"), st_col("slug", "str"), st_col("email", "str"), st_col("key", "str"), st_col("used", "int"), st_col("name", "str"), st_col("at", "int")], 1)
+fn st_challenge_def() -> FdbDef = fdb_def("challenge", [st_col("hash", "str"), st_col("until", "int")], 1)
+fn st_challenge_old(d: FdbTable, rows: FdbRows, now: int) = match rows
+    Nil        => d
+    Cons(r, t) => match r
+        [h, until] => st_challenge_old(if toint(until) < now then persist_del(d, [h]) else d, t, now)
+        _          => st_challenge_old(d, t, now)
+fn st_challenge_add(db: FdbData, hash: str, until: int, now: int) -> bool =
+    let t = fdb_shared(db, st_challenge_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => persist_put(st_challenge_old(d, persist_rows(d), now), [hash, str(until)])).ok == 1
+fn st_challenge_take_in(d: FdbTable, hash: str, now: int) = match persist_get(d, [hash])
+    {ok: 1, row: [_, until]} => if toint(until) >= now then persist_del(d, [hash]) else persist_refuse(d, "old")
+    _                        => persist_refuse(d, "none")
+fn st_challenge_take(db: FdbData, hash: str, now: int) -> bool =
+    let t = fdb_shared(db, st_challenge_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_challenge_take_in(d, hash, now)).ok == 1
+fn st_passkey_of(r: [str]) -> StPasskey = match r
+    [id, slug, email, key, used, name, at] => {id: id, slug: slug, email: email, key: key, used: toint(used), name: name, at: toint(at)}
+    _                                      => {id: "", slug: "", email: "", key: "", used: 0, name: "", at: 0}
+fn st_passkey_row(k: StPasskey) -> [str] = [k.id, k.slug, k.email, k.key, str(k.used), k.name, str(k.at)]
+fn st_passkey(db: FdbData, id: str) -> StPasskey =
+    let t = fdb_shared(db, st_passkey_def()) in
+    if t.ok != 1 then st_passkey_of(Nil) else match persist_get(t, [id])
+        {ok: 1, row: r} => st_passkey_of(r)
+        _               => st_passkey_of(Nil)
+fn st_passkeys_in(rows: FdbRows, slug: str, email: str) -> [StPasskey] = match rows
+    Nil        => Nil
+    Cons(r, t) => let k = st_passkey_of(r) in
+        if k.slug == slug and k.email == email then
+            Cons(k, st_passkeys_in(t, slug, email))
+        else
+            st_passkeys_in(t, slug, email)
+fn st_passkeys(db: FdbData, slug: str, email: str) -> [StPasskey] =
+    let t = fdb_shared(db, st_passkey_def()) in
+    if t.ok != 1 then
+        Nil
+    else
+        st_passkeys_in(persist_rows(t), slug, email)
+fn st_passkey_add_in(d: FdbTable, k: StPasskey) = match persist_get(d, [k.id])
+    {ok: 1, row: _} => persist_refuse(d, "taken")
+    _               => if count(st_passkeys_in(persist_rows(d), k.slug, k.email)) >= 10 then
+            persist_refuse(d, "full")
+        else
+            persist_put(d, st_passkey_row(k))
+fn st_passkey_add(db: FdbData, k: StPasskey) -> str =
+    let t = fdb_shared(db, st_passkey_def()) in
+    let c = persist_change(t, fn(d) => st_passkey_add_in(d, k)) in
+    if t.ok == 1 and c.ok == 1 then "" else if c.err == "taken" then "that key is here already" else if c.err == "full" then "ten keys are the most" else "the key was not written"
+## a device that counts its uses must count up; one that does not count says 0 always
+fn st_passkey_used_in(d: FdbTable, id: str, used: int) = match persist_get(d, [id])
+    {ok: 1, row: r} => let k = st_passkey_of(r) in
+        if used > k.used or used == 0 and k.used == 0 then
+            persist_put(d, st_passkey_row({k with used: used}))
+        else
+            persist_refuse(d, "back")
+    _               => persist_refuse(d, "none")
+fn st_passkey_used(db: FdbData, id: str, used: int) -> bool =
+    let t = fdb_shared(db, st_passkey_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_passkey_used_in(d, id, used)).ok == 1
+fn st_passkey_none(d: FdbTable, ks: [StPasskey]) = match ks
+    Nil        => d
+    Cons(k, t) => st_passkey_none(persist_del(d, [k.id]), t)
+## every key of a member who is removed: who comes back later begins with none
+fn st_passkeys_drop(db: FdbData, slug: str, email: str) -> bool =
+    let t = fdb_shared(db, st_passkey_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_passkey_none(d, st_passkeys_in(persist_rows(d), slug, email))).ok == 1
+fn st_passkey_off_in(d: FdbTable, slug: str, email: str, id: str) = match persist_get(d, [id])
+    {ok: 1, row: r} => let k = st_passkey_of(r) in
+        if k.slug == slug and k.email == email then
+            persist_del(d, [id])
+        else
+            persist_refuse(d, "none")
+    _               => persist_refuse(d, "none")
+fn st_passkey_off(db: FdbData, slug: str, email: str, id: str) -> bool =
+    let t = fdb_shared(db, st_passkey_def()) in
+    t.ok == 1 and persist_change(t, fn(d) => st_passkey_off_in(d, slug, email, id)).ok == 1
 
 ## --- what is paid for (billing): a subscription at Stripe, the team, the plan it gives now, and when that was said there. What was said
 ## before the last word does not count: the messages may come in any order. A team has the best plan of its subscriptions

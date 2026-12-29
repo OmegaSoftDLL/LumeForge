@@ -18,13 +18,17 @@ fn pg_cat[T](xs: [T], ys: [T]) -> [T] = match xs
     Cons(h, t) => Cons(h, pg_cat(t, ys))
 fn pg_form(action: str, kids, button: str) = h_form([h_post(action), h_attr("method", "post")], pg_cat(kids, [h_button([h_type("submit")], [h_text(button)])]))
 
-fn pg_home(msg: str) = pg_page("LumeForge", [
+fn pg_home(msg: str) = pg_home_by(msg, false, false)
+## company: this server has an identity provider; key: it takes passkeys
+fn pg_home_by(msg: str, company: bool, key: bool) = pg_page("LumeForge", [
     h_h1([], [h_text("LumeForge")]),
     h_p([], [h_text("A regression lab for the Lume language.")]),
     pg_say(msg),
     h_h2([], [h_text("Sign in")]),
     pg_form("/login", [pg_field("Team address", "slug", "text"), pg_field("E-mail", "email", "email"), pg_field("Password", "password", "password"), pg_free("Code of your second factor, if you turned it on", "code")], "Sign in"),
     h_p([], [pg_link("/forgot", "I forgot my password")]),
+    html_when(company, h_p([], [pg_link("/enter", "Sign in with the account of your company")])),
+    html_when(key, h_p([], [pg_link("/key/", "Sign in with a passkey")])),
     h_h2([], [h_text("A new team")]),
     pg_form("/signup", [pg_field("Name of the team", "name", "text"), pg_field("Team address (a-z, 0-9, -)", "slug", "text"),
                         pg_field("Your e-mail", "email", "email"), pg_field("Password (10 characters or more)", "password", "password")], "Create the team")])
@@ -41,7 +45,7 @@ fn pg_panel(w: CoreWho, projects: [StProjectLine], people: [StPerson], msg: str,
     h_nav([], [h_text(w.email + " in " + w.name + " (" + w.plan + ", " + w.role + ") "), pg_form("/logout", [], "Sign out")]),
     h_h1([], [h_text(w.name)]),
     pg_say(msg),
-    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor"), h_text(" · "), pg_link("/app/password", "Password"), h_text(" · "), pg_link("/app/plan", "Plan")]),
+    h_p([], [pg_link("/app/gaps", "Gaps"), h_text(" · "), pg_link("/app/factor", "Second factor"), h_text(" · "), pg_link("/app/password", "Password"), h_text(" · "), pg_link("/key/", "Passkeys"), h_text(" · "), pg_link("/app/plan", "Plan")]),
     h_h2([], [h_text("Projects")]),
     h_section([], html_each(projects, fn(p) => pg_project(p, writer))),
     html_when(writer, pg_form("/app/projects", [pg_field("Name", "name", "text"), pg_free("Source (a git address and revision, or empty for an upload)", "source"),
@@ -94,6 +98,12 @@ fn pg_sound_page(w: CoreWho, run: StRunRow, s: SoundScore) = pg_page("Errors put
     h_h1([], [h_text("Errors put in, on Lume " + run.delivery)]),
     h_p([], [h_text(str(s.accepted) + " accepted in silence, " + str(s.refused) + " refused, " + str(s.not_judged) + " not judged. "), pg_link("/app/runs/" + str(run.number), "the run")]),
     pg_table(["Case", "Made from", "Error", "Line", "The line now", "The compiler"], html_each(s.mutants, fn(m) => pg_row([str(m.item), str(m.origin), m.kind, str(m.line), m.now, m.verdict])))])
+## the way through the identity provider: the team is asked first. The page between is there because a form of ours may not lead to another site
+fn pg_enter_page(to: str) = pg_page("Sign in", [
+    h_h1([], [h_text("Sign in with the account of your company")]),
+    html_when(to == "", h_form([h_attr("action", "/enter/go"), h_attr("method", "get")], [pg_field("Team address", "slug", "text"), h_button([h_type("submit")], [h_text("Go on")])])),
+    html_when(to != "", h_p([], [pg_link(to, "Go on to the sign-in page of your company")])),
+    h_p([], [pg_link("/", "The first page")])])
 ## a password: who forgot it asks for a mail, the mail brings a code to the page that takes the new one, and who is signed in changes it
 fn pg_forgot_page(msg: str, can: bool) = pg_page("A forgotten password", [
     h_h1([], [h_text("A forgotten password")]),
@@ -143,7 +153,10 @@ fn pg_play_keep(p: Play, projects: [StProjectLine]) = pg_form("/app/play/" + str
     h_label([], [h_text("It should"), h_select([h_name("expect")], [pg_opt("pass"), pg_opt("fail")], if p.passed then "pass" else "fail")]),
     pg_free("Code of the error", "code"), pg_free("A piece of the message", "text")], "Keep it")
 ## the page web/play.src draws in; the script is the loader `lume build` writes beside the module
-fn pg_web() -> str = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Playground</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><div id=\"app\"></div><script type=\"module\">import {{ boot } from \"/play/lume.js\"; boot(\"/play/app.wasm\");</script></body></html>\n"
+fn pg_web() -> str = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Playground</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><div id=\"app\"></div><script type=\"module\" src=\"/play/start.js\"></script></body></html>\n"
+fn pg_key() -> str = str_replace(str_replace(pg_web(), "Playground", "Passkeys"), "/play/start.js", "/key/start.js")
+fn pg_key_start() -> str = str_replace(pg_web_start(), "/play/app.wasm", "/key/app.wasm")
+fn pg_web_start() -> str = "import {{ boot } from \"/play/lume.js\"; boot(\"/play/app.wasm\");\n"
 fn pg_play_page(w: CoreWho, p: Play, projects: [StProjectLine], msg: str) = pg_page("Playground", [
     pg_top(w),
     h_h1([], [h_text("Playground")]),

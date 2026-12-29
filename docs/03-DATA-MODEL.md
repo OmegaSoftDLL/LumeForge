@@ -30,7 +30,7 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 
 | Table | Holds |
 |---|---|
-| `member` | E-mail, Argon2id hash, role (`owner`, `admin`, `member`, `viewer`); passkeys later |
+| `member` | E-mail, Argon2id hash, role (`owner`, `admin`, `member`, `viewer`) |
 | `factor` | The TOTP key of a member in base32, `asked` or `on`, and the step of the last code taken |
 | `api_token` | Hash of the token, scopes, expiry, last use |
 | `project` | Name, source (archive or git address and revision), the commands that judge it |
@@ -54,6 +54,8 @@ A tenant's number is made by the server. Nothing a person types becomes part of 
 | `shadow_diff` | A request answered differently by the shadow instance |
 | `fuzz_campaign`, `fuzz_crash` | Target function, seed, runs; signature, smallest input, first and last delivery where it reproduced |
 | `subscription` | Shared: the id of a subscription at Stripe, the team, the plan it gives now, when Stripe said so. The amounts stay at Stripe |
+| `passkey` | Shared: the id of a key, its team and member, the public half, the count of its uses, the name |
+| `challenge` | Shared: the hash of a question a device is to sign, until when; taken once |
 | `reset` | Shared: who forgot a password; `asked` or `sent`, the hash of the code, until when it is good, the tries |
 | `audit_event` | Who did what, when, from where. Only ever added to |
 | `hook_out` | Shared: the webhooks to send, so that sending is retried and never lost (the mails are in `reset`) |
