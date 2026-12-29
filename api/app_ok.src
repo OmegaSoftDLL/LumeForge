@@ -129,7 +129,7 @@ fn ok_bare(p: int, dir: str) =
     let health = ok_go(p, "GET", "/health", "", Nil) in
     let ready = ok_go(p, "GET", "/ready", "", Nil) in
     let css = ok_go(p, "GET", "/app.css", "", Nil) in
-    ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(http_header(home, "content-security-policy"), "script-src 'self';") and ok_is(http_header(css, "x-content-type-options") + " " + http_header(home, "referrer-policy"), "nosniff no-referrer") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
+    ok_is(str(home.status) + " " + str(bad.status) + " " + str(short.status) + " " + str(mail.status) + " " + str(health.status) + " " + str(ready.status) + " " + str(css.status), "200 422 422 422 200 200 200") and ok_has(home.body, "Create the team") and ok_has(http_header(home, "content-security-policy"), "script-src 'self';") and ok_is(http_header(css, "x-content-type-options") + " " + http_header(home, "referrer-policy"), "nosniff same-origin") and ok_has(bad.body, "3 to 32 of a-z") and ok_has(short.body, "10 to 200 characters") and ok_is(str((st_tenant(fdb_open(dir), "xyz")).ok), "0")
 
 ## cases and runs: of the project "by caio" (2) of acme; project 1 was removed, beta has no project 2
 fn ok_case(p: int, cookie: str, project: str, path: str, command: str) = ok_go(p, "POST", "/api/projects/" + project + "/cases", cookie, [ok_kv("path", path), ok_kv("source", "print 42"), ok_kv("command", command),

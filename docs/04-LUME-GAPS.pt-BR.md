@@ -35,6 +35,7 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 | 20 | O cliente que o `lume new client` escreve não compila para uma página | A página escreve à mão caminhos, campos e leitura do JSON que o gerador já conhece | 40 | [#52](https://github.com/OmegaSoftDLL/LumeForge/issues/52) |
 | 21 | Uma promessa falsa para todo texto não é recusada pelo `lume prove`, só fica sem decisão, com status 0 | Quem lê só o status acha que passou; `--strict` recusa, sem o contraexemplo | 41 | [#53](https://github.com/OmegaSoftDLL/LumeForge/issues/53) |
 | 22 | O que o navegador entrega de uma passkey nova não é o que o `std/webauthn` recebe | Falta uma peça no meio, que existe em outro módulo e o manual não aponta | 42 | [#54](https://github.com/OmegaSoftDLL/LumeForge/issues/54) |
+| 23 | Uma página de `std/web` não tem teste: `lume test --target=wasm32-web-dom` diz navegador e roda em Node | As telas em WebAssembly são conferidas à mão | 43 | [#55](https://github.com/OmegaSoftDLL/LumeForge/issues/55) |
 
 ## Itens abertos
 
@@ -402,10 +403,11 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 
 ### 31. O `lume fuzz` não é guiado por uma corrente de `and` — [#43](https://github.com/OmegaSoftDLL/LumeForge/issues/43)
 
-- **Programa:** `study/f1.src` (a mesma condição de três bytes, em `and` e em `if`s aninhados)
-- **Comando:** `lume fuzz study/f1.src --time=15 --seed=1` (e 2 e 3; entrega 2026.52.8, Windows)
+- **Programa:** `study/f1.src` (a mesma condição de seis bytes, em `and` e em `if`s aninhados)
+- **Comando:** `lume fuzz study/f1.src --time=30 --seed=1 --max=4096` (e 2 e 3; entrega 2026.52.8, Windows)
 - **Esperado:** as duas falham: é a mesma condição.
-- **Aconteceu:** `fuzz_nested` falha em 0,6 s ou menos (1.089 a 103.105 execuções). `fuzz_chain` recebe `ok` depois de 4,3 milhões de execuções com cada semente, 13 milhões ao todo: as partes de um `and` não contam como lugares alcançados.
+- **Aconteceu:** `fuzz_nested` falha em 2,4 a 8,0 s. `fuzz_chain` recebe `ok` depois de 20 milhões de execuções com cada semente, 62 milhões ao todo ("2 of 18 places ran"): as partes de um `and` não contam como lugares alcançados.
+- **Correção nossa (29/12):** o programa antigo pedia três bytes, que 30 s acham por sorte (um em 16 milhões); o próprio LumeForge mostrou isso ao dar a lacuna por fechada.
 - **Por que importa:** quase todo leitor de formato confere os primeiros bytes com uma corrente de `and`; o que vem depois dela é dado como `ok` sem ter rodado.
 - **O que não fazemos:** não reescrevemos condições como `if`s aninhados para agradar a ferramenta.
 - **Pronto quando:** `fuzz_chain` falha como `fuzz_nested`, ou a resposta diz que um lugar não foi alcançado por causa de uma condição com várias partes.
@@ -494,6 +496,14 @@ Os pontos fracos que sobraram depois de construir o LumeForge até aqui. Cada um
 - **O que existe:** `cbor_decode`, mas em `std/ctap`, o módulo das chaves USB; `lume manual ai for cbor` não acha nada. O LumeForge usa essa função, que é pública e de um módulo `tested`.
 - **Pedido:** uma função de `std/webauthn` que receba o que o navegador entrega, ou `web_passkey_create` entregando os dados do autenticador; e a palavra `cbor` no manual.
 - **Pronto quando:** a resposta de `web_passkey_create` vai direto a uma função de `std/webauthn`, e um exemplo das duas metades roda na bateria da Lume.
+
+### 43. Uma página de `std/web` não tem teste — [#55](https://github.com/OmegaSoftDLL/LumeForge/issues/55)
+
+- **Programa:** `study/z2.src`; **comando:** `lume test --target=wasm32-web-dom study/z2.src` (entrega 2026.52.8, Windows)
+- **Esperado:** `lume help --all` diz "the tests in a browser of this machine".
+- **Aconteceu:** roda em Node (`navigator.userAgent` é `Node.js/26`, como o `lume manual web` diz) e para em `document is not defined`, status 70. O `scripts/web_selftest.src`, que a Lume usa nas próprias páginas, não vem na instalação.
+- **Pedido:** o teste num navegador de verdade; ou, para `std/web`, o que o `std/uikit` tem (`ui_test`, `ui_press`, `ui_said`); ou o `web_selftest.src` como biblioteca. E a ajuda e o manual dizendo o mesmo.
+- **Pronto quando:** `lume test --target=wasm32-web-dom study/z2.src` passa, e um teste aperta o botão e lê `n 1`.
 
 ### Conferido na entrega 2026.52.2 (27/12/2026)
 

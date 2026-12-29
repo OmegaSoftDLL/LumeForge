@@ -107,3 +107,6 @@
 - After a change of `openapi/`, write the client again (see above) before the tests of `desktop` and `api`.
 - Issue 54 (gap 42): `passkeys` takes `authData` out of the attestation object with `cbor_decode` of `std/ctap`. Whether that stays until Lume answers is a question for the owner.
 - A provider for each team (2026-12-29): table `provider`, `sso_teams`, `sso_own`, `/app/provider`, `/enter/TEAM/back`. `saml_new` takes over 1 MiB of shared memory each time: never call it for a request. When a part of the test of the service is run alone, plant a defect first: a part that was cut out passes everything.
+- Our gaps in the product: `study/cases.txt`; on each delivery push its lines as cases, link each to its gap, run, and compare the states with the issues (done 2026-12-29 on 2026.52.8: 4 closed, 12 open, 3 minutes).
+- A shrink answers one source: making the other files of a case smaller touches the runner, the route, the table, the page and the client. Free to do, asked by no "done when".
+- Waiting for Lume: 7 (old deliveries, phases 3, 5, 7, 8), 11 (`lumb`), 17 (certificate), 52 and 55 (pages). Waiting for the owner: a model, real accounts, an ARM64 machine, a sibling project with `forgedb`, the old rows of permission on the installation, issue 54.

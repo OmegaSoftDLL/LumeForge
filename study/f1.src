@@ -1,13 +1,10 @@
-## f1.src -- the same three conditions, in a chain of `and` and in nested `if`s. `lume fuzz` counts the places of an `if`, not the parts
-## of an `and`, so it is led to the second and not to the first
-fn f1_chain(d: str) -> bool = count(d) > 2 and ord_at(d, 0) == 91 and ord_at(d, 1) == 93 and ord_at(d, 2) == 7
+## f1.src -- the same conditions, in a chain of `and` and in nested `if`s. `lume fuzz` counts the places of an `if`, not the parts of an
+## `and`, so it is led to the second and not to the first. Six bytes: three are found by luck in half a minute (one in 16 million)
+fn f1_chain(d: str) -> bool = count(d) > 5 and ord_at(d, 0) == 91 and ord_at(d, 1) == 93 and ord_at(d, 2) == 7 and ord_at(d, 3) == 200 and ord_at(d, 4) == 17 and ord_at(d, 5) == 64
 fn f1_nested(d: str) -> bool =
-    if count(d) > 2 then
-        if ord_at(d, 0) == 91 then
-            if ord_at(d, 1) == 93 then
-                if ord_at(d, 2) == 7 then true else false
-            else false
-        else false
-    else false
+    if count(d) > 5 then
+        (if ord_at(d, 0) == 91 then (if ord_at(d, 1) == 93 then (if ord_at(d, 2) == 7 then (if ord_at(d, 3) == 200 then (if ord_at(d, 4) == 17 then (if ord_at(d, 5) == 64 then true else false) else false) else false) else false) else false) else false)
+    else
+        false
 fn fuzz_chain(d: str) = not f1_chain(d)
 fn fuzz_nested(d: str) = not f1_nested(d)

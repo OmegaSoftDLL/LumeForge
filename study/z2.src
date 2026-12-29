@@ -1,0 +1,10 @@
+## z2.src -- a page of std/web cannot be tested by `lume test --target=wasm32-web-dom`, whose help says "in a browser of this machine":
+## it runs in Node, where there is no page, and the first command of web_app stops the program
+use std/web
+type Msg = enum More
+fn z2_update(n, m) = match m
+    More => n + 1
+fn z2_view(n) = h_button([h_click(More)], [h_text("n " + str(n))])
+fn test_the_page_shows_its_state() =
+    let a = web_app("#app", 0, z2_update, z2_view) in
+    js_text(js_get(js_document(), "body.textContent")) == "n 0"

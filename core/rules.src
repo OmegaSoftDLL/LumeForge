@@ -53,10 +53,10 @@ fn core_may_read(role: str) -> bool = core_rank_may(core_role_rank(role), 1)
 ## a role one member may give to another: never owner, and only by who manages
 fn core_may_give(giver: str, role: str) -> bool = core_may_manage(giver) and core_role_ok(role) and role != "owner"
 
-## the address of a tenant: 3 to 32 of a-z 0-9 and "-", neither first nor last
+## the address of a tenant: 3 to 32 of a-z 0-9 and "-", neither first nor last. /enter/back and /enter/metadata are addresses of the service
 fn core_slug_char(c: int) -> bool = c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 45
 fn core_slug_all(s: str, i: int) -> bool = i >= count(s) or core_slug_char(ord_at(s, i)) and core_slug_all(s, i + 1)
-fn core_slug_ok(s: str) -> bool = count(s) >= 3 and count(s) <= 32 and core_slug_all(s, 0) and ord_at(s, 0) != 45 and ord_at(s, count(s) - 1) != 45
+fn core_slug_ok(s: str) -> bool = count(s) >= 3 and count(s) <= 32 and core_slug_all(s, 0) and ord_at(s, 0) != 45 and ord_at(s, count(s) - 1) != 45 and s != "back" and s != "metadata"
 
 ## an e-mail address as it is kept: without spaces around, in lower case; one @ with something on both sides and a dot after it
 fn core_lower(s: str, i: int, acc) =
@@ -81,7 +81,7 @@ fn test_roles() = core_may_manage("owner") and core_may_manage("admin") and (not
     core_may_read("viewer") and (not core_may_read("")) and (not core_may_read("root")) and core_may_give("admin", "viewer") and (not core_may_give("admin", "owner")) and
     (not core_may_give("member", "viewer")) and (not core_may_give("owner", "king"))
 fn test_slugs() = core_slug_ok("acme") and core_slug_ok("a-1") and (not core_slug_ok("ab")) and (not core_slug_ok("-acme")) and (not core_slug_ok("acme-")) and (not core_slug_ok("Acme")) and
-    (not core_slug_ok("ac me")) and (not core_slug_ok("a_b_c")) and (not core_slug_ok("../etc"))
+    (not core_slug_ok("ac me")) and (not core_slug_ok("a_b_c")) and (not core_slug_ok("../etc")) and (not core_slug_ok("back")) and (not core_slug_ok("metadata")) and core_slug_ok("backs")
 fn test_emails() = core_email_norm("  Ana@Example.COM ") == "ana@example.com" and core_email_ok("ana@example.com") and (not core_email_ok("ana@example")) and (not core_email_ok("@example.com")) and
     (not core_email_ok("ana@@example.com")) and (not core_email_ok("ana@.com")) and (not core_email_ok("a na@example.com"))
 fn test_plans() = core_plan_members("free") == 3 and core_plan_members("pro") == 50 and core_plan_projects("free") == 5 and core_plan_ok("pro") and not core_plan_ok("gold")

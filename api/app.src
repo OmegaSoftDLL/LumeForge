@@ -857,7 +857,7 @@ fn fa_web_file(kind: str, data: str) = if data == "" then fa_none() else httpd_a
 ## password has its code) is told to another. The two pages that are programs of WebAssembly may make one, and they alone
 fn fa_guard(q, next) =
     let csp = str_replace(html_csp(""), "script-src 'self'", if q.path == "/play/" or q.path == "/key/" then "script-src 'self' 'wasm-unsafe-eval'" else "script-src 'self'") in
-    httpd_with(httpd_with(httpd_with(next(q), "Content-Security-Policy", csp), "X-Content-Type-Options", "nosniff"), "Referrer-Policy", "no-referrer")
+    httpd_with(httpd_with(httpd_with(next(q), "Content-Security-Policy", csp), "X-Content-Type-Options", "nosniff"), "Referrer-Policy", "same-origin")
 fn forge_app(s, sign: EvKey, web: FaWeb, pay: FaPay, co) = httpd_app([
     httpd_route("GET", "/", fn(q) => if auth_who(s, q).signed then fa_back() else httpd_html(200, pg_home_by("", fa_co(co), fa_keys(web, pay)))),
     httpd_route("GET", "/app.css", fn(q) => httpd_with(httpd_answer(200, "text/css", pg_css()), "Cache-Control", "max-age=3600")),
